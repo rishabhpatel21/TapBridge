@@ -8,7 +8,9 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/test/mobile.test.js"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -18,7 +20,10 @@
     "expo": "^58.1.0",
     "expo-blur": "~58.0.6",
     "expo-camera": "~58.0.14",
+    "expo-crypto": "~58.0.9",
+    "expo-device": "~58.0.5",
     "expo-linear-gradient": "~58.0.4",
+    "expo-secure-store": "~58.0.3",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
     "react-native": "0.88.1",

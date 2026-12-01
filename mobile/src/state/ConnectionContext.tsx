@@ -1,346 +1,488 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useWebSocketClient, ConnectionStatus } from '../hooks/useWebSocketClient';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
+import { Platform } from 'react-native';
+import { StatusVariant } from '../components/StatusPill';
+import { ConnectionPhase, useWebSocketClient } from '../hooks/useWebSocketClient';
+import { PairingHandle, startPairingWithPc } from '../services/pairingService';
+import { LegacyMigrationResult, savedPcsStore } from '../services/savedPcsStore';
+import { LaunchOutcome, PairingProgressStep, PairingQrPayload, SavedPcRecord } from '../types/pairing';
 import { AppEntry, ClientMessage, ServerMessage } from '../types/ws';
-
-const STORAGE_KEY = 'tapbridge_connection_v1';
-const DEFAULT_PORT = 5050;
 
 type ConnectionContextValue = {
   ip: string;
   port: number;
-  token: string;
-  useTls: boolean;
-  status: ConnectionStatus;
-  lastError?: string;
+  status: StatusVariant;
+  connectionPhase: ConnectionPhase;
+  error: string | null;
+  lastLaunchStatus: { outcome: LaunchOutcome; message?: string } | null;
+  savedPcs: SavedPcRecord[];
+  activePc: SavedPcRecord | null;
+  legacyMigration: LegacyMigrationResult;
+  isRevoked: boolean;
+  pairingStep: PairingProgressStep;
+  pairingMessage: string | null;
+  pairingTargetName: string | null;
+  connect: () => void;
+  connectToPc: (pcId: string) => Promise<void>;
+  disconnect: () => void;
+  pairNewPc: (qr: PairingQrPayload) => Promise<SavedPcRecord | null>;
+  cancelPairing: () => void;
+  dismissPairing: () => void;
+  forgetPc: (pcId: string) => Promise<void>;
+  renamePc: (pcId: string, pcName: string) => Promise<void>;
+  dismissLegacyNotice: () => void;
+  send: (message: ClientMessage) => boolean;
   apps: AppEntry[];
   appsLoading: boolean;
   iconsLoading: boolean;
   iconsTotal: number;
-  appsError?: string;
-  connect: (nextIp?: string, nextPort?: number, nextToken?: string, nextUseTls?: boolean) => void;
-  disconnect: () => void;
-  send: (message: ClientMessage) => boolean;
-  requestApps: (includeIcons?: boolean, forceRefresh?: boolean) => void;
-  setIp: (value: string) => void;
-  setPort: (value: number) => void;
-  setToken: (value: string) => void;
-  setUseTls: (value: boolean) => void;
+  appsError: string | undefined;
+  requestApps: (
+    optionsOrRefresh?: boolean | { refresh?: boolean; includeIcons?: boolean },
+    includeIcons?: boolean
+  ) => void;
 };
 
-const ConnectionContext = createContext<ConnectionContextValue | undefined>(undefined);
+const ConnectionContext = createContext<ConnectionContextValue | null>(null);
+
+const resolveDeviceInfo = (): {
+  deviceName: string;
+  devicePlatform: 'android' | 'ios' | 'unknown';
+} => {
+  const platform: 'android' | 'ios' | 'unknown' =
+    Platform.OS === 'android' || Platform.OS === 'ios' ? Platform.OS : 'unknown';
+  let deviceName = platform === 'ios' ? 'iPhone' : platform === 'android' ? 'Android Device' : 'Mobile Device';
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Device = require('expo-device') as { deviceName?: string | null; modelName?: string | null };
+    const candidate = (Device.deviceName || Device.modelName || '').trim();
+    if (candidate) {
+      deviceName = candidate.slice(0, 64);
+    }
+  } catch {
+    // ignore unavailable expo-device in test environments
+  }
+  return { deviceName, devicePlatform: platform };
+};
 
 export const ConnectionProvider = ({ children }: { children: React.ReactNode }) => {
-  const [ip, setIp] = useState('');
-  const [port, setPort] = useState(DEFAULT_PORT);
-  const [token, setToken] = useState('');
-  const [useTls, setUseTls] = useState(false);
+  const [savedPcs, setSavedPcs] = useState<SavedPcRecord[]>([]);
+  const [activePcId, setActivePcId] = useState<string | null>(null);
+  const [legacyMigration, setLegacyMigration] = useState<LegacyMigrationResult>({
+    migrated: false
+  });
+  const [isRevoked, setIsRevoked] = useState(false);
+  const [lastLaunchStatus, setLastLaunchStatus] = useState<{
+    outcome: LaunchOutcome;
+    message?: string;
+  } | null>(null);
+
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [appsLoading, setAppsLoading] = useState(false);
   const [iconsLoading, setIconsLoading] = useState(false);
   const [iconsTotal, setIconsTotal] = useState(0);
   const [appsError, setAppsError] = useState<string | undefined>(undefined);
-  const [iconCache, setIconCache] = useState<Record<string, string>>({});
-  const iconCacheRef = useRef<Record<string, string>>({});
-  const [pendingAppsRequest, setPendingAppsRequest] = useState<null | {
-    includeIcons: boolean;
-    forceRefresh: boolean;
-  }>(null);
-  const [pendingConnect, setPendingConnect] = useState<null | { ip: string; port: number }>(null);
-  const requestAppsRef = useRef<((includeIcons?: boolean, forceRefresh?: boolean) => void) | undefined>(undefined);
-  const lastAppsChangeRef = useRef(0);
+
+  const [pairingStep, setPairingStep] = useState<PairingProgressStep>('idle');
+  const [pairingMessage, setPairingMessage] = useState<string | null>(null);
+  const [pairingTargetName, setPairingTargetName] = useState<string | null>(null);
+
+  const pairingHandleRef = useRef<PairingHandle | null>(null);
+  const iconCacheRef = useRef<Map<string, string>>(new Map());
   const appsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const iconsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [hydrated, setHydrated] = useState(false);
 
-  const clearAppsTimeout = useCallback(() => {
+  const activePc = useMemo(
+    () => savedPcs.find((item) => item.pcId === activePcId) ?? null,
+    [savedPcs, activePcId]
+  );
+
+  const clearAppsTimeouts = useCallback(() => {
     if (appsTimeoutRef.current) {
       clearTimeout(appsTimeoutRef.current);
       appsTimeoutRef.current = null;
     }
-  }, []);
-
-  const clearIconsTimeout = useCallback(() => {
     if (iconsTimeoutRef.current) {
       clearTimeout(iconsTimeoutRef.current);
       iconsTimeoutRef.current = null;
     }
   }, []);
 
-  const armIconsTimeout = useCallback(() => {
-    clearIconsTimeout();
-    iconsTimeoutRef.current = setTimeout(() => {
-      setIconsLoading(false);
-    }, 15000);
-  }, [clearIconsTimeout]);
+  const resetAppsState = useCallback(() => {
+    clearAppsTimeouts();
+    iconCacheRef.current = new Map();
+    setApps([]);
+    setAppsLoading(false);
+    setIconsLoading(false);
+    setIconsTotal(0);
+    setAppsError(undefined);
+    setLastLaunchStatus(null);
+  }, [clearAppsTimeouts]);
 
-  const handleMessage = useCallback(
-    (message: ServerMessage) => {
-      if (message.type === 'apps') {
-        clearAppsTimeout();
-        const incoming = message.payload.apps;
-        const total = message.payload.iconsTotal ?? 0;
+  useEffect(() => {
+    const hydrate = async () => {
+      const migration = await savedPcsStore.migrateLegacyConnectionStorage();
+      setLegacyMigration(migration);
+      const [pcs, savedActiveId] = await Promise.all([
+        savedPcsStore.loadSavedPcs(),
+        savedPcsStore.getActivePcId()
+      ]);
+      setSavedPcs(pcs);
+      if (savedActiveId && pcs.some((p) => p.pcId === savedActiveId)) {
+        setActivePcId(savedActiveId);
+      } else if (pcs.length > 0) {
+        setActivePcId(pcs[0].pcId);
+      } else {
+        setActivePcId(null);
+      }
+      setHydrated(true);
+    };
+    void hydrate();
+  }, []);
 
-        const nextCache = { ...iconCacheRef.current };
-        const merged = incoming.map((app) => {
-          const serverUri = app.icon?.dataUri;
-          if (serverUri) {
-            nextCache[app.id] = serverUri;
-            return app;
-          }
-          return nextCache[app.id] ? { ...app, icon: { dataUri: nextCache[app.id] } } : app;
-        });
-
-        iconCacheRef.current = nextCache;
-        setIconCache(nextCache);
-        setApps(merged);
+  const handleServerMessage = useCallback(
+    (msg: ServerMessage) => {
+      if (msg.type === 'apps') {
+        if (appsTimeoutRef.current) {
+          clearTimeout(appsTimeoutRef.current);
+          appsTimeoutRef.current = null;
+        }
+        setAppsLoading(false);
         setAppsError(undefined);
-        setAppsLoading(false);
-        setIconsTotal(total);
-
-        const loadedCount = merged.filter((app) => Boolean(app.icon?.dataUri)).length;
-        if (total === 0 || loadedCount >= total) {
-          clearIconsTimeout();
-          setIconsLoading(false);
+        const merged = msg.payload.apps.map((entry) => {
+          const cached = iconCacheRef.current.get(entry.id);
+          if (entry.icon?.dataUri) {
+            iconCacheRef.current.set(entry.id, entry.icon.dataUri);
+            return entry;
+          }
+          if (cached) {
+            return { ...entry, icon: { dataUri: cached } };
+          }
+          return entry;
+        });
+        setApps(merged);
+        const totalIcons = msg.payload.iconsTotal ?? 0;
+        setIconsTotal(totalIcons);
+        setIconsLoading(totalIcons > 0);
+        if (totalIcons > 0) {
+          if (iconsTimeoutRef.current) clearTimeout(iconsTimeoutRef.current);
+          iconsTimeoutRef.current = setTimeout(() => {
+            setIconsLoading(false);
+          }, 15_000);
         }
+        return;
       }
 
-      if (message.type === 'app_icons') {
-        const icons = message.payload.icons;
-        if (icons.length === 0) return;
-        armIconsTimeout();
-        const iconMap = new Map(icons.map((icon) => [icon.id, icon.dataUri]));
-        const nextCache = { ...iconCacheRef.current };
-        for (const icon of icons) {
-          nextCache[icon.id] = icon.dataUri;
-        }
-        iconCacheRef.current = nextCache;
-        setIconCache(nextCache);
-        setApps((current) =>
-          current.map((app) =>
-            iconMap.has(app.id) ? { ...app, icon: { dataUri: iconMap.get(app.id)! } } : app
-          )
+      if (msg.type === 'app_icons') {
+        const updates = new Map<string, string>();
+        msg.payload.icons.forEach((icon) => {
+          iconCacheRef.current.set(icon.id, icon.dataUri);
+          updates.set(icon.id, icon.dataUri);
+        });
+        setApps((prev) =>
+          prev.map((app) => {
+            const dataUri = updates.get(app.id);
+            return dataUri ? { ...app, icon: { dataUri } } : app;
+          })
         );
+        return;
       }
 
-      if (message.type === 'app_icons_done') {
-        clearIconsTimeout();
+      if (msg.type === 'app_icons_done') {
+        if (iconsTimeoutRef.current) {
+          clearTimeout(iconsTimeoutRef.current);
+          iconsTimeoutRef.current = null;
+        }
         setIconsLoading(false);
+        return;
       }
-      if (message.type === 'apps_changed') {
-        const now = Date.now();
-        if (now - lastAppsChangeRef.current < 2000) return;
-        lastAppsChangeRef.current = now;
-        requestAppsRef.current?.(true, false);
+
+      if (msg.type === 'apps_changed') {
+        setApps((prev) => prev);
+        return;
       }
-      if (message.type === 'error' && appsLoading) {
-        clearAppsTimeout();
-        setAppsLoading(false);
-        setAppsError(message.payload.message);
+
+      if (msg.type === 'status') {
+        if (msg.payload.launchStatus) {
+          setLastLaunchStatus({
+            outcome: msg.payload.launchStatus,
+            message: msg.payload.message
+          });
+        }
+        return;
       }
-      if (message.type === 'error' && iconsLoading) {
-        clearIconsTimeout();
-        setIconsLoading(false);
-        setAppsError(message.payload.message);
+
+      if (msg.type === 'error') {
+        if (appsLoading) {
+          setAppsLoading(false);
+          setAppsError(msg.payload.message);
+        }
       }
     },
-    [appsLoading, iconsLoading, clearAppsTimeout, clearIconsTimeout, armIconsTimeout]
+    [appsLoading]
   );
 
-  const { status, lastError, connect, disconnect, send } = useWebSocketClient({
-    onMessage: handleMessage,
-    authToken: token,
-    scheme: useTls ? 'wss' : 'ws'
+  const handleAuthenticated = useCallback(
+    (info: { pcId: string; pcName: string; deviceId: string; credentialVersion: number }) => {
+      setIsRevoked(false);
+      void savedPcsStore
+        .updateSavedPc(info.pcId, {
+          pcName: info.pcName,
+          lastConnectedAt: Date.now(),
+          credentialVersion: info.credentialVersion
+        })
+        .then((updated) => setSavedPcs(updated));
+    },
+    []
+  );
+
+  const handleRevoked = useCallback(() => {
+    setIsRevoked(true);
+    resetAppsState();
+  }, [resetAppsState]);
+
+  const {
+    status,
+    connectionPhase,
+    error,
+    connect: wsConnect,
+    disconnect: wsDisconnect,
+    send
+  } = useWebSocketClient({
+    targetPc: activePc,
+    autoConnect: hydrated && Boolean(activePc) && !isRevoked,
+    onMessage: handleServerMessage,
+    onAuthenticated: handleAuthenticated,
+    onRevoked: handleRevoked
   });
 
   useEffect(() => {
-    if (status !== 'connected') {
-      clearAppsTimeout();
-      clearIconsTimeout();
+    if (status === 'disconnected' || connectionPhase === 'revoked') {
+      clearAppsTimeouts();
       setAppsLoading(false);
       setIconsLoading(false);
     }
-  }, [status, clearAppsTimeout, clearIconsTimeout]);
-
-  useEffect(() => {
-    let mounted = true;
-    const load = async () => {
-      try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (!mounted || !raw) return;
-        const parsed = JSON.parse(raw) as { ip?: string; port?: number; token?: string; useTls?: boolean };
-        if (parsed.ip) setIp(parsed.ip);
-        if (parsed.port) setPort(parsed.port);
-        if (parsed.token) setToken(parsed.token);
-        if (typeof parsed.useTls === 'boolean') setUseTls(parsed.useTls);
-        if (parsed.ip) {
-          setPendingConnect({ ip: parsed.ip, port: parsed.port ?? DEFAULT_PORT });
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    load();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!pendingConnect) return;
-    if (!pendingConnect.ip) {
-      setPendingConnect(null);
-      return;
-    }
-    if (!token) {
-      setPendingConnect(null);
-      return;
-    }
-    connect(pendingConnect.ip, pendingConnect.port);
-    setPendingConnect(null);
-  }, [pendingConnect, token, connect]);
-
-  const persist = useCallback(async (nextIp: string, nextPort: number, nextToken: string, nextUseTls: boolean) => {
-    await AsyncStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ ip: nextIp, port: nextPort, token: nextToken, useTls: nextUseTls })
-    );
-  }, []);
-
-  const connectToServer = useCallback(
-    (nextIp = ip, nextPort = port, nextToken = token, nextUseTls = useTls) => {
-      setIp(nextIp);
-      setPort(nextPort);
-      setToken(nextToken);
-      setUseTls(nextUseTls);
-      if (nextIp) {
-        setPendingConnect({ ip: nextIp, port: nextPort });
-      }
-      persist(nextIp, nextPort, nextToken, nextUseTls);
-    },
-    [ip, port, token, useTls, persist]
-  );
+  }, [status, connectionPhase, clearAppsTimeouts]);
 
   const requestApps = useCallback(
-    (includeIcons = true, forceRefresh = false) => {
-      if (status === 'connecting') {
-        setPendingAppsRequest({ includeIcons, forceRefresh });
-        setAppsError(undefined);
-        return;
-      }
+    (
+      optionsOrRefresh?: boolean | { refresh?: boolean; includeIcons?: boolean },
+      includeIconsArg?: boolean
+    ) => {
       if (status !== 'connected') {
-        if (!ip) {
-          setAppsError('Not connected');
-          setAppsLoading(false);
-          setIconsLoading(false);
-          return;
-        }
-        setPendingAppsRequest({ includeIcons, forceRefresh });
-        setAppsError(undefined);
-        connect(ip, port);
-        return;
-      }
-      if (!forceRefresh && includeIcons && apps.length > 0 && iconsTotal > 0) {
-        const loadedCount = apps.filter((app) => iconCache[app.id]).length;
-        if (loadedCount >= iconsTotal) {
-          setAppsLoading(false);
-          setIconsLoading(false);
-          setAppsError(undefined);
-          return;
-        }
-      }
-      const needsAppsResponse = forceRefresh || !includeIcons || apps.length === 0;
-      if (includeIcons) {
-        if (forceRefresh || apps.length === 0) {
-          setAppsLoading(true);
-        }
-        setIconsLoading(true);
-      } else {
-        setAppsLoading(true);
-      }
-      setAppsError(undefined);
-      const ok = send({
-        type: 'list_apps',
-        payload: forceRefresh ? { includeIcons, refresh: true } : { includeIcons }
-      });
-      if (!ok) {
+        setAppsError('Connect and authenticate with your PC first.');
         setAppsLoading(false);
-        setIconsLoading(false);
-        setAppsError('Not connected');
-        clearAppsTimeout();
-        clearIconsTimeout();
         return;
       }
+      const refresh =
+        typeof optionsOrRefresh === 'boolean'
+          ? optionsOrRefresh
+          : Boolean(optionsOrRefresh?.refresh);
+      const includeIcons =
+        typeof optionsOrRefresh === 'boolean'
+          ? includeIconsArg ?? true
+          : optionsOrRefresh?.includeIcons ?? includeIconsArg ?? true;
 
-      if (needsAppsResponse) {
-        clearAppsTimeout();
-        appsTimeoutRef.current = setTimeout(() => {
-          setAppsLoading(false);
-          setIconsLoading(false);
-          setAppsError('No response from PC. Check that the server is running and reachable.');
-        }, 20000);
+      setAppsError(undefined);
+      setAppsLoading(true);
+      const sent = send({
+        type: 'list_apps',
+        payload: {
+          refresh,
+          includeIcons
+        }
+      });
+      if (!sent) {
+        setAppsLoading(false);
+        setAppsError('Authenticated connection not ready.');
+        return;
       }
-      if (includeIcons) {
-        armIconsTimeout();
-      }
+      if (appsTimeoutRef.current) clearTimeout(appsTimeoutRef.current);
+      appsTimeoutRef.current = setTimeout(() => {
+        setAppsLoading(false);
+        setAppsError('Timed out loading apps from PC.');
+      }, 15_000);
     },
-    [send, status, apps, iconCache, iconsTotal, ip, port, connect, clearAppsTimeout, clearIconsTimeout, armIconsTimeout]
+    [send, status]
   );
 
-  useEffect(() => {
-    requestAppsRef.current = requestApps;
-  }, [requestApps]);
+  const connect = useCallback(() => {
+    setIsRevoked(false);
+    wsConnect();
+  }, [wsConnect]);
 
-  useEffect(() => {
-    if (status === 'connected' && pendingAppsRequest) {
-      const { includeIcons, forceRefresh } = pendingAppsRequest;
-      setPendingAppsRequest(null);
-      requestApps(includeIcons, forceRefresh);
-    }
-  }, [status, pendingAppsRequest, requestApps]);
+  const connectToPc = useCallback(
+    async (pcId: string) => {
+      const target = savedPcs.find((p) => p.pcId === pcId);
+      if (!target) return;
+      setIsRevoked(false);
+      resetAppsState();
+      setActivePcId(pcId);
+      await savedPcsStore.setActivePcId(pcId);
+      wsConnect(target);
+    },
+    [savedPcs, resetAppsState, wsConnect]
+  );
 
-  const memo = useMemo(
+  const disconnect = useCallback(() => {
+    wsDisconnect();
+    resetAppsState();
+  }, [wsDisconnect, resetAppsState]);
+
+  const pairNewPc = useCallback(
+    async (qr: PairingQrPayload): Promise<SavedPcRecord | null> => {
+      pairingHandleRef.current?.cancel();
+      setIsRevoked(false);
+      setPairingTargetName(qr.pcName);
+      setPairingStep('connecting');
+      setPairingMessage(`Connecting to ${qr.pcName}...`);
+
+      const { deviceName, devicePlatform } = resolveDeviceInfo();
+      const handle = startPairingWithPc({
+        qr,
+        deviceName,
+        devicePlatform,
+        onStep: (step, message) => {
+          setPairingStep(step);
+          setPairingMessage(message ?? null);
+        }
+      });
+      pairingHandleRef.current = handle;
+
+      const result = await handle.promise;
+      if (pairingHandleRef.current === handle) {
+        pairingHandleRef.current = null;
+      }
+
+      if (!result.ok) {
+        return null;
+      }
+
+      const refreshed = await savedPcsStore.loadSavedPcs();
+      setSavedPcs(refreshed);
+      resetAppsState();
+      setActivePcId(result.pcRecord.pcId);
+      await savedPcsStore.setActivePcId(result.pcRecord.pcId);
+      wsConnect(result.pcRecord);
+      return result.pcRecord;
+    },
+    [resetAppsState, wsConnect]
+  );
+
+  const cancelPairing = useCallback(() => {
+    pairingHandleRef.current?.cancel();
+    pairingHandleRef.current = null;
+  }, []);
+
+  const dismissPairing = useCallback(() => {
+    pairingHandleRef.current?.cancel();
+    pairingHandleRef.current = null;
+    setPairingStep('idle');
+    setPairingMessage(null);
+    setPairingTargetName(null);
+  }, []);
+
+  const forgetPc = useCallback(
+    async (pcId: string) => {
+      if (activePcId === pcId) {
+        wsDisconnect();
+        resetAppsState();
+      }
+      const next = await savedPcsStore.forgetPc(pcId);
+      setSavedPcs(next);
+      if (activePcId === pcId) {
+        const nextId = next[0]?.pcId ?? null;
+        setActivePcId(nextId);
+        await savedPcsStore.setActivePcId(nextId);
+        setIsRevoked(false);
+      }
+    },
+    [activePcId, wsDisconnect, resetAppsState]
+  );
+
+  const renamePc = useCallback(async (pcId: string, pcName: string) => {
+    const trimmed = pcName.trim();
+    if (!trimmed) return;
+    const next = await savedPcsStore.updateSavedPc(pcId, { pcName: trimmed });
+    setSavedPcs(next);
+  }, []);
+
+  const dismissLegacyNotice = useCallback(() => {
+    setLegacyMigration({ migrated: false });
+  }, []);
+
+  const value = useMemo<ConnectionContextValue>(
     () => ({
-      ip,
-      port,
-      token,
-      useTls,
+      ip: activePc?.ip ?? '',
+      port: activePc?.port ?? 5050,
       status,
-      lastError,
+      connectionPhase,
+      error,
+      lastLaunchStatus,
+      savedPcs,
+      activePc,
+      legacyMigration,
+      isRevoked,
+      pairingStep,
+      pairingMessage,
+      pairingTargetName,
+      connect,
+      connectToPc,
+      disconnect,
+      pairNewPc,
+      cancelPairing,
+      dismissPairing,
+      forgetPc,
+      renamePc,
+      dismissLegacyNotice,
+      send,
       apps,
       appsLoading,
       iconsLoading,
       iconsTotal,
       appsError,
-      connect: connectToServer,
-      disconnect,
-      send,
-      requestApps,
-      setIp,
-      setPort,
-      setToken,
-      setUseTls
+      requestApps
     }),
     [
-      ip,
-      port,
-      token,
-      useTls,
+      activePc,
       status,
-      lastError,
+      connectionPhase,
+      error,
+      lastLaunchStatus,
+      savedPcs,
+      legacyMigration,
+      isRevoked,
+      pairingStep,
+      pairingMessage,
+      pairingTargetName,
+      connect,
+      connectToPc,
+      disconnect,
+      pairNewPc,
+      cancelPairing,
+      dismissPairing,
+      forgetPc,
+      renamePc,
+      dismissLegacyNotice,
+      send,
       apps,
       appsLoading,
       iconsLoading,
       iconsTotal,
       appsError,
-      connectToServer,
-      disconnect,
-      send,
       requestApps
     ]
   );
 
-  return <ConnectionContext.Provider value={memo}>{children}</ConnectionContext.Provider>;
+  return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>;
 };
 
 export const useConnectionContext = () => {

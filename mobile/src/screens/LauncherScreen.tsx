@@ -8,6 +8,7 @@ import { RootStackParamList } from '../../App';
 import { AddEditModal } from '../components/AddEditModal';
 import { FloatingActionButton } from '../components/FloatingActionButton';
 import { LauncherTile } from '../components/LauncherTile';
+import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { StatusPill } from '../components/StatusPill';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
@@ -64,9 +65,22 @@ const AnimatedTile = ({ delay, style, children }: AnimatedTileProps) => {
 
 const LauncherScreen = ({ navigation }: Props) => {
   const { items, loading, upsertItem, updateItem, removeItem, reorderItems } = useLauncherItemsContext();
-  const { status, send, ip, apps } = useConnectionContext();
+  const {
+    status,
+    connectionPhase,
+    send,
+    ip,
+    apps,
+    activePc,
+    isRevoked,
+    lastLaunchStatus,
+    forgetPc,
+    renamePc
+  } = useConnectionContext();
   const [showModal, setShowModal] = useState(false);
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [editingItem, setEditingItem] = useState<LauncherItem | undefined>(undefined);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
   const { colors, scheme, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const knownAppsRef = useRef<Set<string> | null>(null);
@@ -149,6 +163,15 @@ const LauncherScreen = ({ navigation }: Props) => {
   }, [apps, items, updateItem]);
 
   const handleLaunch = (item: LauncherItem) => {
+    if (isRevoked) {
+      setActionNotice('Access revoked by PC owner. Pair this device again to reconnect.');
+      return;
+    }
+    if (status !== 'connected') {
+      setActionNotice('Not authenticated with PC yet. Reconnect from the Connection screen.');
+      return;
+    }
+    setActionNotice(null);
     send({
       type: 'launch',
       payload: {
@@ -161,6 +184,10 @@ const LauncherScreen = ({ navigation }: Props) => {
   };
 
   const openAdd = () => {
+    if (isRevoked) {
+      navigation.replace('Connection');
+      return;
+    }
     setEditingItem(undefined);
     setShowModal(true);
   };
@@ -175,11 +202,20 @@ const LauncherScreen = ({ navigation }: Props) => {
       <View style={styles.orb} />
       <View style={styles.orbAccent} />
       <View style={styles.header}>
-        <View>
+        <View style={{ flex: 1 }}>
           <Text style={styles.title}>Your Launchpad</Text>
-          <Text style={styles.subtitle}>Connected to {ip || 'PC'}</Text>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {activePc ? `${activePc.pcName} (${activePc.ip})` : ip ? `Connected to ${ip}` : 'No PC selected'}
+          </Text>
         </View>
         <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => setShowSecurityModal(true)}
+            style={styles.themeToggle}
+            accessibilityLabel="Security & Pairing Settings"
+          >
+            <Ionicons name="shield-checkmark-outline" size={18} color={colors.accent} />
+          </Pressable>
           <Pressable onPress={toggleTheme} style={styles.themeToggle}>
             <Ionicons
               name={scheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
@@ -197,19 +233,44 @@ const LauncherScreen = ({ navigation }: Props) => {
                 ? 'connecting'
                 : 'disconnected'
             }
-            label={status}
+            label={
+              connectionPhase === 'authenticated'
+                ? 'authenticated'
+                : connectionPhase === 'revoked'
+                  ? 'revoked'
+                  : status
+            }
           />
         </View>
       </View>
 
-      {status === 'disconnected' ? (
-        <View style={styles.disconnectedBanner}>
-          <Text style={styles.disconnectedText}>Connection lost.</Text>
+      {isRevoked ? (
+        <View style={[styles.disconnectedBanner, { borderColor: colors.danger, backgroundColor: 'rgba(255, 107, 107, 0.14)' }]}>
+          <Text style={styles.disconnectedText}>
+            Access revoked by PC owner. Pair this device again to reconnect.
+          </Text>
           <Text style={styles.disconnectedLink} onPress={() => navigation.replace('Connection')}>
-            Tap to reconnect
+            Pair again
+          </Text>
+        </View>
+      ) : status !== 'connected' ? (
+        <View style={styles.disconnectedBanner}>
+          <Text style={styles.disconnectedText}>
+            {status === 'connecting' ? 'Authenticating with PC...' : 'Not authenticated with PC.'}
+          </Text>
+          <Text style={styles.disconnectedLink} onPress={() => navigation.replace('Connection')}>
+            Manage PC
           </Text>
         </View>
       ) : null}
+
+      {(actionNotice || lastLaunchStatus?.outcome === 'failed') && (
+        <View style={[styles.disconnectedBanner, { borderColor: colors.danger }]}>
+          <Text style={styles.disconnectedText}>
+            {actionNotice ?? lastLaunchStatus?.message ?? 'Launch failed.'}
+          </Text>
+        </View>
+      )}
 
       {loading ? (
         <Text style={styles.subtitle}>Loading...</Text>
@@ -262,6 +323,23 @@ const LauncherScreen = ({ navigation }: Props) => {
         onDelete={(item) => {
           removeItem(item.id);
           setShowModal(false);
+        }}
+      />
+
+      <SecuritySettingsModal
+        visible={showSecurityModal}
+        pc={activePc}
+        isConnected={status === 'connected'}
+        isRevoked={isRevoked}
+        onClose={() => setShowSecurityModal(false)}
+        onRepair={() => {
+          setShowSecurityModal(false);
+          navigation.replace('Connection');
+        }}
+        onRename={renamePc}
+        onForget={async (pcId) => {
+          await forgetPc(pcId);
+          navigation.replace('Connection');
         }}
       />
     </LinearGradient>
@@ -332,11 +410,14 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     borderColor: colors.warning,
     backgroundColor: 'rgba(246, 196, 83, 0.12)',
     flexDirection: 'row',
-    justifyContent: 'space-between'
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm
   },
   disconnectedText: {
     ...typography.body,
-    color: colors.textPrimary
+    color: colors.textPrimary,
+    flex: 1
   },
   disconnectedLink: {
     ...typography.label,

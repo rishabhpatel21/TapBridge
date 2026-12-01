@@ -1,9 +1,19 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('tapbridge', {
-  onStatus: (handler) => {
-    ipcRenderer.on('status-update', (_event, payload) => {
-      handler(payload);
-    });
-  }
+  getState: () => ipcRenderer.invoke('tapbridge:get-state'),
+  onState: (handler) => {
+    const listener = (_event, state) => handler(state);
+    ipcRenderer.on('state-update', listener);
+    return () => ipcRenderer.removeListener('state-update', listener);
+  },
+  startPairing: (ttlMs) => ipcRenderer.invoke('tapbridge:pairing-start', ttlMs),
+  cancelPairing: (sessionId) => ipcRenderer.invoke('tapbridge:pairing-cancel', sessionId),
+  approvePairing: (sessionId) => ipcRenderer.invoke('tapbridge:pairing-approve', sessionId),
+  rejectPairing: (sessionId) => ipcRenderer.invoke('tapbridge:pairing-reject', sessionId),
+  renameDevice: (deviceId, name) => ipcRenderer.invoke('tapbridge:devices-rename', deviceId, name),
+  revokeDevice: (deviceId) => ipcRenderer.invoke('tapbridge:devices-revoke', deviceId),
+  deleteDevice: (deviceId) => ipcRenderer.invoke('tapbridge:devices-delete', deviceId),
+  rotateCredential: (deviceId) => ipcRenderer.invoke('tapbridge:devices-rotate', deviceId),
+  updateSettings: (settings) => ipcRenderer.invoke('tapbridge:settings-update', settings)
 });

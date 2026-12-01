@@ -4,16 +4,38 @@ import os from 'os';
 import https from 'https';
 import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
-import { spawn } from 'child_process';
 import qrcode from 'qrcode-terminal';
-import { ClientMessage, DiscoveredApp, LauncherItem, ServerConfig, ServerMessage } from './types';
+import {
+  ActivityEntry,
+  ControlRequest,
+  DesktopSettingsSnapshot,
+  DesktopStateSnapshot,
+  DiscoveredApp,
+  ServerConfig,
+  ServerMessage
+} from './types';
 import {
   DiscoveredAppInternal,
   canLoadIcon,
-  discoverApps,
   discoverAppsAsync,
   iconPathToDataUri
 } from './appDiscovery';
+import {
+  LaunchResult,
+  ResolvedLauncher,
+  disambiguateDiscoveredApps,
+  executeLauncher,
+  resolveLauncher,
+  validateWebsiteUrl
+} from './launcher';
+import { MasterKeyProvider, SecureSecretStore } from './secureStore';
+import { loadOrCreateTlsIdentity } from './tlsIdentity';
+import { DeviceRegistry } from './deviceRegistry';
+import { PairingManager, PROTOCOL_VERSION, PublicPairingStatus } from './pairingManager';
+import { AuthMiddleware } from './authMiddleware';
+import { parseClientMessage } from './protocol';
+
+export { parseClientMessage } from './protocol';
 
 const CONFIG_PATH = process.env.TAPBRIDGE_CONFIG || path.resolve(process.cwd(), 'config.json');
 
@@ -22,45 +44,72 @@ const log = (...args: unknown[]) => {
   console.log('[TapBridge]', ...args);
 };
 
-const loadConfig = (): ServerConfig => {
-  if (!fs.existsSync(CONFIG_PATH)) {
-    throw new Error(`Config not found at ${CONFIG_PATH}`);
+export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
+  if (!fs.existsSync(configPath)) {
+    throw new Error(`Config not found at ${configPath}`);
   }
-  const raw = fs.readFileSync(CONFIG_PATH, 'utf-8');
-  const config = JSON.parse(raw) as ServerConfig;
-  if (!config.port || !config.launchers) {
+  const raw = fs.readFileSync(configPath, 'utf-8');
+  const parsed = JSON.parse(raw) as ServerConfig;
+  if (typeof parsed.port !== 'number' || !parsed.port || !Array.isArray(parsed.launchers)) {
     throw new Error('Invalid config. Expected port and launchers.');
   }
-  return config;
+  if (parsed.allowUnregistered) {
+    log('Ignoring allowUnregistered=true; arbitrary application targets are disabled.');
+  }
+  if (
+    parsed.allowUnregisteredWebsites !== undefined &&
+    typeof parsed.allowUnregisteredWebsites !== 'boolean'
+  ) {
+    throw new Error('Invalid config. Expected boolean allowUnregisteredWebsites.');
+  }
+  if (
+    parsed.allowPrivateNetworkWebsites !== undefined &&
+    typeof parsed.allowPrivateNetworkWebsites !== 'boolean'
+  ) {
+    throw new Error('Invalid config. Expected boolean allowPrivateNetworkWebsites.');
+  }
+
+  const seenIds = new Set<string>();
+  for (const item of parsed.launchers) {
+    if (
+      !item ||
+      typeof item.id !== 'string' ||
+      !item.id.trim() ||
+      typeof item.name !== 'string' ||
+      !item.name.trim() ||
+      (item.kind !== 'app' && item.kind !== 'website') ||
+      typeof item.target !== 'string' ||
+      !item.target.trim() ||
+      (item.args !== undefined && (!Array.isArray(item.args) || item.args.some((a) => typeof a !== 'string')))
+    ) {
+      throw new Error(`Invalid launcher entry in config: ${JSON.stringify(item)}`);
+    }
+    if (item.kind === 'website') {
+      const checked = validateWebsiteUrl(item.target, {
+        allowLoopback: true,
+        allowPrivateNetwork: true,
+        allowLinkLocal: true,
+        allowUnspecified: true
+      });
+      if (!checked.ok) {
+        throw new Error(`Invalid website URL for launcher ${item.id}: ${checked.error}`);
+      }
+    }
+    if (seenIds.has(item.id)) {
+      throw new Error(`Duplicate launcher id in config: ${item.id}`);
+    }
+    seenIds.add(item.id);
+  }
+
+  return {
+    ...parsed,
+    allowUnregistered: false,
+    allowUnregisteredWebsites: parsed.allowUnregisteredWebsites === true,
+    allowPrivateNetworkWebsites: parsed.allowPrivateNetworkWebsites === true
+  };
 };
 
-const config = loadConfig();
-
-const security = config.security ?? {};
-const MAX_MESSAGE_BYTES = security.maxMessageBytes ?? 64 * 1024;
-const RATE_LIMIT_WINDOW_MS = security.rateLimitWindowMs ?? 10_000;
-const RATE_LIMIT_MAX_MESSAGES = security.rateLimitMaxMessages ?? 80;
-const MAX_INVALID_MESSAGES = security.maxInvalidMessages ?? 5;
-
-const authToken = resolveAuthToken(config.authToken);
-const authTokenBuffer = Buffer.from(authToken, 'utf8');
-
-const tlsEnabled = Boolean(config.tls?.keyPath && config.tls?.certPath);
-if (config.tls && !tlsEnabled) {
-  log('TLS config incomplete. Provide both keyPath and certPath to enable wss.');
-}
-const { wss, tlsServer } = createWebSocketServer();
-
-const APP_CACHE_TTL_MS = 60_000;
-const APP_REFRESH_MS = 60_000;
-let cachedApps: DiscoveredAppInternal[] | null = null;
-let cachedAppsAt = 0;
-let appsSignature = '';
-const iconDataCache = new Map<string, string>();
-const authorizedSockets = new WeakSet<WebSocket>();
-const socketState = new WeakMap<WebSocket, { windowStart: number; count: number; invalidCount: number }>();
-
-const getLocalIps = () => {
+export const getLocalIps = () => {
   const ips = Object.values(os.networkInterfaces())
     .flat()
     .filter((iface) => iface && iface.family === 'IPv4' && !iface.internal)
@@ -70,504 +119,896 @@ const getLocalIps = () => {
   return routable.length > 0 ? routable : ips;
 };
 
-function resolveAuthToken(configToken?: string) {
-  const envToken = process.env.TAPBRIDGE_AUTH_TOKEN?.trim();
-  if (envToken) return envToken;
-  const cleaned = (configToken ?? '').trim();
-  if (cleaned && !/^change[-_ ]?me$/i.test(cleaned)) return cleaned;
-  const generated = crypto.randomBytes(16).toString('hex');
-  log('Generated pairing token. Set authToken in config.json or TAPBRIDGE_AUTH_TOKEN to persist.');
-  log(`Pairing token: ${generated}`);
-  return generated;
-}
-
 function resolveFilePath(value: string) {
   return path.isAbsolute(value) ? value : path.resolve(process.cwd(), value);
-}
-
-function handleListening() {
-  const scheme = tlsEnabled ? 'wss' : 'ws';
-  log(`Server listening on ${scheme}://0.0.0.0:${config.port}`);
-  const ips = getLocalIps();
-  log(`Local IPs: ${ips.join(', ')}`);
-  if (ips.length > 0) {
-    const pairingUrl = `tapbridge://pair?ip=${ips[0]}&port=${config.port}&token=${encodeURIComponent(
-      authToken
-    )}${tlsEnabled ? '&tls=1' : ''}`;
-    log('Scan this QR in the mobile app to pair:');
-    qrcode.generate(pairingUrl, { small: true });
-  }
-  const configToken = (config.authToken ?? '').trim();
-  if (configToken.length > 0 && !/^change[-_ ]?me$/i.test(configToken)) {
-    log(`Pairing token: ${authToken}`);
-  }
-}
-
-function createWebSocketServer() {
-  if (tlsEnabled) {
-    const keyPath = resolveFilePath(config.tls!.keyPath);
-    const certPath = resolveFilePath(config.tls!.certPath);
-    const caPath = config.tls?.caPath ? resolveFilePath(config.tls.caPath) : undefined;
-    if (!fs.existsSync(keyPath)) {
-      throw new Error(`TLS key not found at ${keyPath}`);
-    }
-    if (!fs.existsSync(certPath)) {
-      throw new Error(`TLS cert not found at ${certPath}`);
-    }
-    const key = fs.readFileSync(keyPath);
-    const cert = fs.readFileSync(certPath);
-    const ca = caPath ? fs.readFileSync(caPath) : undefined;
-    const server = https.createServer({ key, cert, ca });
-    const wsServer = new WebSocketServer({ server, maxPayload: MAX_MESSAGE_BYTES });
-    server.listen(config.port, handleListening);
-    return { wss: wsServer, tlsServer: server };
-  }
-  const wsServer = new WebSocketServer({ port: config.port, maxPayload: MAX_MESSAGE_BYTES });
-  wsServer.on('listening', handleListening);
-  return { wss: wsServer, tlsServer: null };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isNonEmptyString = (value: unknown, maxLength: number) =>
-  typeof value === 'string' && value.trim().length > 0 && value.length <= maxLength;
+export const getAppsSignature = (apps: DiscoveredAppInternal[]) =>
+  apps
+    .map(
+      (app) =>
+        `${app.id}:${app.target}:${app.execCommand ?? ''}:${(app.execArgs ?? []).join('\0')}:${
+          app.iconPath ?? ''
+        }`
+    )
+    .join('|');
 
-const isOptionalString = (value: unknown, maxLength: number) =>
-  value === undefined || (typeof value === 'string' && value.length <= maxLength);
-
-const getSocketState = (socket: WebSocket) => {
-  const existing = socketState.get(socket);
-  if (existing) return existing;
-  const next = { windowStart: Date.now(), count: 0, invalidCount: 0 };
-  socketState.set(socket, next);
-  return next;
+export type TapBridgeServerOptions = {
+  config?: ServerConfig;
+  dataDir?: string;
+  ephemeralSecrets?: boolean;
+  masterKeyProvider?: MasterKeyProvider;
+  discoverAppsFn?: () => Promise<DiscoveredAppInternal[]>;
+  executeLauncherFn?: (launcher: ResolvedLauncher) => Promise<LaunchResult>;
+  host?: string;
+  port?: number;
+  disableAutoRefresh?: boolean;
+  quiet?: boolean;
+  onStateChange?: (state: DesktopStateSnapshot) => void;
 };
 
-const isTokenValid = (token: string) => {
-  const incoming = Buffer.from(token, 'utf8');
-  if (incoming.length !== authTokenBuffer.length) return false;
-  return crypto.timingSafeEqual(incoming, authTokenBuffer);
-};
+export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
+  const config = options.config ?? loadConfig();
+  const dataDir =
+    options.dataDir ||
+    config.dataDir ||
+    process.env.TAPBRIDGE_DATA_DIR ||
+    path.join(os.homedir(), '.tapbridge');
+  const quiet = options.quiet ?? false;
 
-const recordInvalid = (socket: WebSocket, state: { invalidCount: number }) => {
-  state.invalidCount += 1;
-  if (state.invalidCount >= MAX_INVALID_MESSAGES) {
-    sendError(socket, 'Too many invalid requests');
-    socket.close(1008, 'Policy violation');
-    return true;
-  }
-  return false;
-};
+  const secretStore = new SecureSecretStore({
+    dataDir,
+    provider: options.masterKeyProvider,
+    ephemeral: options.ephemeralSecrets
+  });
 
-const checkRateLimit = (socket: WebSocket, state: { windowStart: number; count: number }) => {
-  const now = Date.now();
-  if (now - state.windowStart > RATE_LIMIT_WINDOW_MS) {
-    state.windowStart = now;
-    state.count = 0;
-  }
-  state.count += 1;
-  if (state.count > RATE_LIMIT_MAX_MESSAGES) {
-    sendError(socket, 'Rate limit exceeded');
-    socket.close(1008, 'Rate limit');
-    return false;
-  }
-  return true;
-};
+  const localIps = getLocalIps();
+  const tlsIdentity = loadOrCreateTlsIdentity({
+    dataDir,
+    secretStore,
+    ips: localIps,
+    ephemeral: options.ephemeralSecrets
+  });
 
-function sendError(socket: WebSocket, message: string) {
-  socket.send(JSON.stringify({ type: 'error', payload: { message } } satisfies ServerMessage));
-}
+  const insecureDevTransport =
+    config.insecureDevTransport === true || process.env.TAPBRIDGE_DEV_INSECURE_WS === '1';
+  const transportMode: 'wss' | 'ws-dev' = insecureDevTransport ? 'ws-dev' : 'wss';
 
-const extractAuthToken = (value: Record<string, unknown>) => {
-  if (!isObject(value.auth)) return null;
-  if (typeof value.auth.token !== 'string') return null;
-  return value.auth.token.trim();
-};
-
-const parseClientMessage = (
-  value: Record<string, unknown>
-): { ok: true; message: ClientMessage } | { ok: false; error: string } => {
-  const type = value.type;
-  if (type === 'ping') {
-    return { ok: true, message: { type: 'ping' } };
+  if (transportMode === 'ws-dev' && !quiet) {
+    log('WARNING: Running in DEV INSECURE TRANSPORT mode (ws://). Never use this in production.');
   }
 
-  if (type === 'list_apps') {
-    if (value.payload === undefined) {
-      return { ok: true, message: { type: 'list_apps' } };
-    }
-    if (!isObject(value.payload)) {
-      return { ok: false, error: 'Invalid list_apps payload' };
-    }
-    const includeIcons = value.payload.includeIcons;
-    if (includeIcons !== undefined && typeof includeIcons !== 'boolean') {
-      return { ok: false, error: 'Invalid list_apps payload' };
-    }
-    const refresh = value.payload.refresh;
-    if (refresh !== undefined && typeof refresh !== 'boolean') {
-      return { ok: false, error: 'Invalid list_apps payload' };
-    }
-    return { ok: true, message: { type: 'list_apps', payload: { includeIcons, refresh } } };
-  }
+  const registry = new DeviceRegistry({
+    dataDir,
+    secretStore,
+    ephemeral: options.ephemeralSecrets
+  });
 
-  if (type === 'launch') {
-    if (!isObject(value.payload)) {
-      return { ok: false, error: 'Invalid launch payload' };
+  const security = config.security ?? {};
+  const MAX_MESSAGE_BYTES = security.maxMessageBytes ?? 64 * 1024;
+  const authMiddleware = new AuthMiddleware(registry, {
+    authTimeoutMs: security.authTimeoutMs ?? 15_000,
+    maxGlobalConnections: security.maxGlobalConnections ?? 24,
+    maxConnectionsPerIp: security.maxConnectionsPerIp ?? 8,
+    maxConnectionsPerDevice: security.maxConnectionsPerDevice ?? 3,
+    rateLimitWindowMs: security.rateLimitWindowMs ?? 10_000,
+    rateLimitMaxMessages: security.rateLimitMaxMessages ?? 80,
+    maxInvalidMessages: security.maxInvalidMessages ?? 5
+  });
+
+  let pairingEnabled = config.pairingEnabled ?? true;
+  let pairingTtlMs = config.pairingTtlMs ?? 120_000;
+  const activityLog: ActivityEntry[] = [];
+
+  const pushActivity = (
+    kind: ActivityEntry['kind'],
+    message: string,
+    device?: { deviceId?: string; deviceName?: string }
+  ) => {
+    activityLog.unshift({
+      id: crypto.randomBytes(6).toString('hex'),
+      ts: Date.now(),
+      kind,
+      message,
+      deviceId: device?.deviceId,
+      deviceName: device?.deviceName
+    });
+    if (activityLog.length > 50) {
+      activityLog.length = 50;
     }
-    const payload = value.payload;
-    const kind = payload.kind;
-    if (typeof kind !== 'string' || (kind !== 'app' && kind !== 'website')) {
-      return { ok: false, error: 'Invalid launch kind' };
+  };
+
+  let tlsServer: https.Server | null = null;
+  let wss: WebSocketServer;
+
+  const listenPort = options.port ?? config.port;
+
+  const getActualPort = () => {
+    const address = wss.address();
+    return typeof address === 'object' && address ? address.port : listenPort;
+  };
+
+  const getSettingsSnapshot = (): DesktopSettingsSnapshot => ({
+    pcId: tlsIdentity.pcId,
+    pcName: tlsIdentity.pcName,
+    certFingerprint: tlsIdentity.certFingerprint,
+    transportMode,
+    pairingEnabled,
+    pairingTtlMs,
+    maxConnectionsPerDevice: security.maxConnectionsPerDevice ?? 3,
+    maxGlobalConnections: security.maxGlobalConnections ?? 24,
+    secretStorageBackend: secretStore.getBackendName(),
+    port: getActualPort(),
+    ips: localIps
+  });
+
+  let pairingManager: PairingManager;
+
+  const getDesktopStateSnapshot = (): DesktopStateSnapshot => ({
+    serverStatus: 'running',
+    pairing: pairingManager ? pairingManager.getStatus() : { state: 'idle' },
+    devices: registry.listDevices(),
+    connectedDeviceIds: authMiddleware.getConnectedDeviceIds(),
+    activity: [...activityLog],
+    settings: getSettingsSnapshot()
+  });
+
+  const emitDesktopState = () => {
+    const snapshot = getDesktopStateSnapshot();
+    options.onStateChange?.(snapshot);
+    if (typeof process.send === 'function') {
+      try {
+        process.send({ type: 'control.event', event: 'state.updated', state: snapshot });
+      } catch {
+        // ignore IPC send error
+      }
     }
-    if (!isNonEmptyString(payload.target, 2048)) {
-      return { ok: false, error: 'Invalid launch target' };
+  };
+
+  const sendMessage = (socket: WebSocket, message: ServerMessage) => {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify(message));
+  };
+
+  pairingManager = new PairingManager({
+    registry,
+    onStateChange: () => {
+      emitDesktopState();
+    },
+    onExpiredSocket: (sock, sessionId) => {
+      pushActivity('pairing', 'Pairing QR session expired');
+      sendMessage(sock, {
+        type: 'pairing.expired',
+        payload: { sessionId, message: 'Pairing session expired' }
+      });
+      try {
+        sock.close(1000, 'Pairing expired');
+      } catch {
+        // ignore
+      }
     }
-    if (!isOptionalString(payload.id, 120) || !isOptionalString(payload.name, 200)) {
-      return { ok: false, error: 'Invalid launch metadata' };
-    }
-    return {
-      ok: true,
-      message: {
-        type: 'launch',
-        payload: {
-          id: payload.id as string | undefined,
-          name: payload.name as string | undefined,
-          kind,
-          target: payload.target as string
+  });
+
+  const handleListening = () => {
+    const actualPort = getActualPort();
+    if (!quiet) {
+      log(`Server listening on ${transportMode === 'wss' ? 'wss' : 'ws'}://0.0.0.0:${actualPort}`);
+      log(`PC Identity: ${tlsIdentity.pcName} (${tlsIdentity.pcId})`);
+      log(`Certificate Fingerprint: ${tlsIdentity.certFingerprint}`);
+      log(`Secret Storage: ${secretStore.getBackendName()}`);
+      log(`Local IPs: ${localIps.join(', ')}`);
+      if (localIps.length > 0 && pairingEnabled && !process.send) {
+        const initial = pairingManager.startSession({
+          ip: localIps[0],
+          port: actualPort,
+          tls: transportMode === 'wss',
+          pcId: tlsIdentity.pcId,
+          pcName: tlsIdentity.pcName,
+          certFingerprint: tlsIdentity.certFingerprint,
+          ttlMs: pairingTtlMs
+        });
+        if (initial.qrPayload) {
+          log('Scan this QR in TapBridge Mobile to pair (requires approval):');
+          qrcode.generate(initial.qrPayload, { small: true });
         }
       }
-    };
-  }
-
-  return { ok: false, error: 'Unsupported message type' };
-};
-
-const broadcast = (message: ServerMessage) => {
-  const payload = JSON.stringify(message);
-  for (const client of wss.clients) {
-    if (client.readyState === WebSocket.OPEN && authorizedSockets.has(client)) {
-      client.send(payload);
     }
-  }
-};
+    emitDesktopState();
+  };
 
-const isUrl = (target: string) => /^https?:\/\//i.test(target);
-
-const getAppsSignature = (apps: DiscoveredAppInternal[]) =>
-  apps.map((app) => `${app.id}:${app.target}:${app.iconPath ?? ''}`).join('|');
-
-const getDiscoveredApps = async (forceRefresh = false): Promise<DiscoveredAppInternal[]> => {
-  const now = Date.now();
-  const cacheValid = cachedApps && now - cachedAppsAt < APP_CACHE_TTL_MS;
-
-  if (!forceRefresh && cacheValid) {
-    return cachedApps ?? [];
-  }
-
-  const apps = await discoverAppsAsync();
-  cachedApps = apps;
-  cachedAppsAt = Date.now();
-  appsSignature = getAppsSignature(apps);
-  const activeIds = new Set(apps.map((app) => app.id));
-  for (const id of iconDataCache.keys()) {
-    if (!activeIds.has(id)) {
-      iconDataCache.delete(id);
+  const handleListenError = (err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err);
+    if (!quiet) {
+      log(`Server listen error: ${message}`);
     }
-  }
-  return apps;
-};
+    if (typeof process.send === 'function') {
+      try {
+        process.send({
+          type: 'control.event',
+          event: 'state.updated',
+          state: {
+            ...getDesktopStateSnapshot(),
+            serverStatus: 'error',
+            errorMessage: `Port ${listenPort} listen error: ${message}`
+          }
+        });
+      } catch {
+        // ignore IPC error
+      }
+      setTimeout(() => process.exit(1), 50);
+    }
+  };
 
-let refreshInFlight = false;
-const refreshAppsCache = async () => {
-  if (refreshInFlight) return;
-  refreshInFlight = true;
-  try {
-    const apps = await discoverAppsAsync();
-    const signature = getAppsSignature(apps);
-    if (signature === appsSignature) return;
+  if (transportMode === 'wss') {
+    let keyPem = tlsIdentity.keyPem;
+    let certPem = tlsIdentity.certPem;
+    let caPem: string | undefined;
+
+    if (config.tls?.keyPath && config.tls?.certPath) {
+      const keyPath = resolveFilePath(config.tls.keyPath);
+      const certPath = resolveFilePath(config.tls.certPath);
+      const caPath = config.tls.caPath ? resolveFilePath(config.tls.caPath) : undefined;
+      if (!fs.existsSync(keyPath)) {
+        throw new Error(`TLS key not found at ${keyPath}`);
+      }
+      if (!fs.existsSync(certPath)) {
+        throw new Error(`TLS cert not found at ${certPath}`);
+      }
+      keyPem = fs.readFileSync(keyPath, 'utf8');
+      certPem = fs.readFileSync(certPath, 'utf8');
+      caPem = caPath ? fs.readFileSync(caPath, 'utf8') : undefined;
+    }
+
+    tlsServer = https.createServer({ key: keyPem, cert: certPem, ca: caPem });
+    tlsServer.on('error', handleListenError);
+    wss = new WebSocketServer({ server: tlsServer, maxPayload: MAX_MESSAGE_BYTES });
+    wss.on('error', handleListenError);
+    tlsServer.listen(listenPort, options.host, handleListening);
+  } else {
+    wss = new WebSocketServer({
+      port: listenPort,
+      host: options.host,
+      maxPayload: MAX_MESSAGE_BYTES
+    });
+    wss.on('error', handleListenError);
+    wss.on('listening', handleListening);
+  }
+
+  const discoverFn = options.discoverAppsFn ?? (() => discoverAppsAsync());
+  const executeFn =
+    options.executeLauncherFn ??
+    ((launcher: ResolvedLauncher) =>
+      executeLauncher(launcher, {
+        allowPrivateNetworkWebsites: config.allowPrivateNetworkWebsites === true
+      }));
+
+  const APP_CACHE_TTL_MS = 60_000;
+  const APP_REFRESH_MS = 60_000;
+  let cachedApps: DiscoveredAppInternal[] | null = null;
+  let cachedAppsAt = 0;
+  let appsSignature = '';
+  const iconDataCache = new Map<string, string>();
+
+  const sendError = (socket: WebSocket, message: string, code?: string) => {
+    sendMessage(socket, { type: 'error', payload: { code, message } });
+  };
+
+  const broadcastAuthenticated = (message: ServerMessage) => {
+    const payload = JSON.stringify(message);
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN && authMiddleware.isAuthenticated(client)) {
+        client.send(payload);
+      }
+    }
+  };
+
+  const getDiscoveredApps = async (forceRefresh = false): Promise<DiscoveredAppInternal[]> => {
+    const now = Date.now();
+    const cacheValid = cachedApps && now - cachedAppsAt < APP_CACHE_TTL_MS;
+
+    if (!forceRefresh && cacheValid) {
+      return cachedApps ?? [];
+    }
+
+    const apps = disambiguateDiscoveredApps(await discoverFn(), config.launchers);
     cachedApps = apps;
     cachedAppsAt = Date.now();
-    appsSignature = signature;
-    iconDataCache.clear();
-    broadcast({ type: 'apps_changed', payload: { total: apps.length } } satisfies ServerMessage);
-    log(`Apps changed. Found ${apps.length} apps.`);
-  } catch (error) {
-    log('Failed to refresh apps', error);
-  } finally {
-    refreshInFlight = false;
-  }
-};
-
-const findDiscoveredApp = (payload?: { id?: string; target?: string }) => {
-  if (!payload) return null;
-  const apps = cachedApps ?? discoverApps();
-  if ('id' in payload && payload.id) {
-    const foundById = apps.find((app) => app.id === payload.id);
-    if (foundById) return foundById;
-  }
-  if ('target' in payload && payload.target) {
-    const foundByTarget = apps.find((app) => app.target === payload.target);
-    if (foundByTarget) return foundByTarget;
-  }
-  return null;
-};
-
-const toPublicApps = (apps: DiscoveredAppInternal[]): DiscoveredApp[] =>
-  apps.map((app) => ({
-    id: app.id,
-    name: app.name,
-    target: app.target,
-    icon: iconDataCache.has(app.id) ? { dataUri: iconDataCache.get(app.id) } : undefined
-  }));
-
-const countAppsWithIcons = (apps: DiscoveredAppInternal[]) =>
-  apps.reduce((count, app) => count + (canLoadIcon(app.iconPath) ? 1 : 0), 0);
-
-const streamIcons = (socket: WebSocket, apps: DiscoveredAppInternal[]) => {
-  const candidates = apps.filter((app) => canLoadIcon(app.iconPath));
-  const total = candidates.length;
-  if (total === 0) {
-    socket.send(JSON.stringify({ type: 'app_icons_done', payload: { total } } satisfies ServerMessage));
-    return;
-  }
-
-  const queue = candidates.filter((app) => !iconDataCache.has(app.id));
-  if (queue.length === 0) {
-    socket.send(JSON.stringify({ type: 'app_icons_done', payload: { total } } satisfies ServerMessage));
-    return;
-  }
-
-  const BATCH_SIZE = 8;
-  let index = 0;
-  const MAX_BUFFERED_BYTES = 512 * 1024;
-
-  const sendBatch = () => {
-    if (socket.readyState !== WebSocket.OPEN) return;
-    if (socket.bufferedAmount > MAX_BUFFERED_BYTES) {
-      setTimeout(sendBatch, 60);
-      return;
-    }
-
-    const icons: { id: string; dataUri: string }[] = [];
-    for (; index < queue.length && icons.length < BATCH_SIZE; index += 1) {
-      const app = queue[index];
-      const dataUri = iconPathToDataUri(app.iconPath);
-      if (dataUri) {
-        iconDataCache.set(app.id, dataUri);
-        icons.push({ id: app.id, dataUri });
+    appsSignature = getAppsSignature(apps);
+    const activeIds = new Set(apps.map((app) => app.id));
+    for (const id of iconDataCache.keys()) {
+      if (!activeIds.has(id)) {
+        iconDataCache.delete(id);
       }
     }
-
-    if (icons.length > 0) {
-      socket.send(JSON.stringify({ type: 'app_icons', payload: { icons } } satisfies ServerMessage));
-    }
-
-    if (index < queue.length) {
-      setTimeout(sendBatch, 25);
-    } else {
-      socket.send(JSON.stringify({ type: 'app_icons_done', payload: { total } } satisfies ServerMessage));
-    }
+    return apps;
   };
 
-  sendBatch();
-};
-
-const spawnDetached = (command: string, args: string[], options?: { shell?: boolean }) => {
-  const child = spawn(command, args, {
-    detached: true,
-    stdio: 'ignore',
-    shell: options?.shell ?? false
-  });
-  child.unref();
-};
-
-const openUrl = (url: string) => {
-  switch (process.platform) {
-    case 'win32':
-      spawnDetached('cmd', ['/c', 'start', '""', url], { shell: true });
-      break;
-    case 'darwin':
-      spawnDetached('open', [url]);
-      break;
-    default:
-      spawnDetached('xdg-open', [url]);
-  }
-};
-
-const launchApp = (target: string, args: string[] = []) => {
-  switch (process.platform) {
-    case 'win32':
-      if (target.startsWith('shell:AppsFolder\\')) {
-        spawnDetached('explorer.exe', [target]);
-      } else {
-        const quoted = target.startsWith('"') && target.endsWith('"') ? target : `"${target}"`;
-        spawnDetached('cmd', ['/c', 'start', '""', quoted, ...args], { shell: true });
-      }
-      break;
-    case 'darwin':
-      if (target.endsWith('.app') || !target.includes('/')) {
-        spawnDetached('open', ['-a', target, ...args]);
-      } else {
-        spawnDetached('open', [target, ...args]);
-      }
-      break;
-    default:
-      spawnDetached(target, args, { shell: true });
-  }
-};
-
-const resolveLauncher = (message: ClientMessage): LauncherItem | null => {
-  if (message.type !== 'launch') return null;
-  if (message.payload.id) {
-    const found = config.launchers.find((item) => item.id === message.payload.id);
-    if (found) return found;
-  }
-  if (message.payload.kind === 'app') {
-    const discovered = findDiscoveredApp(message.payload);
-    if (discovered) {
-      return {
-        id: discovered.id,
-        name: discovered.name,
-        kind: 'app',
-        target: discovered.target
-      };
-    }
-  }
-  if (!config.allowUnregistered) {
-    return null;
-  }
-  return {
-    id: message.payload.id ?? 'unregistered',
-    name: message.payload.name ?? 'Unregistered',
-    kind: message.payload.kind,
-    target: message.payload.target
-  };
-};
-
-wss.on('connection', (socket, req) => {
-  log(`Client connected from ${req.socket.remoteAddress}`);
-
-  socket.send(JSON.stringify({ type: 'status', payload: { ok: true, message: 'connected' } } satisfies ServerMessage));
-
-  socket.on('message', async (data) => {
-    const state = getSocketState(socket);
-    if (!checkRateLimit(socket, state)) return;
-
-    const raw = typeof data === 'string' ? data : data.toString();
-    if (Buffer.byteLength(raw, 'utf8') > MAX_MESSAGE_BYTES) {
-      sendError(socket, 'Message too large');
-      socket.close(1009, 'Message too large');
-      return;
-    }
-
-    let parsed: unknown;
+  let refreshInFlight = false;
+  const refreshAppsCache = async () => {
+    if (refreshInFlight) return;
+    refreshInFlight = true;
     try {
-      parsed = JSON.parse(raw);
-    } catch {
-      sendError(socket, 'Invalid message');
-      recordInvalid(socket, state);
+      const apps = disambiguateDiscoveredApps(await discoverFn(), config.launchers);
+      const signature = getAppsSignature(apps);
+      if (signature === appsSignature) return;
+      cachedApps = apps;
+      cachedAppsAt = Date.now();
+      appsSignature = signature;
+      iconDataCache.clear();
+      broadcastAuthenticated({
+        type: 'apps_changed',
+        payload: { total: apps.length }
+      } satisfies ServerMessage);
+      if (!quiet) log(`Apps changed. Found ${apps.length} apps.`);
+    } catch (error) {
+      if (!quiet) log('Failed to refresh apps', error);
+    } finally {
+      refreshInFlight = false;
+    }
+  };
+
+  const toPublicApps = (apps: DiscoveredAppInternal[]): DiscoveredApp[] =>
+    apps.map((app) => ({
+      id: app.id,
+      name: app.name,
+      target: app.target,
+      icon: iconDataCache.has(app.id) ? { dataUri: iconDataCache.get(app.id) } : undefined
+    }));
+
+  const countAppsWithIcons = (apps: DiscoveredAppInternal[]) =>
+    apps.reduce((count, app) => count + (canLoadIcon(app.iconPath) ? 1 : 0), 0);
+
+  const streamIcons = (socket: WebSocket, apps: DiscoveredAppInternal[]) => {
+    const candidates = apps.filter((app) => canLoadIcon(app.iconPath));
+    const total = candidates.length;
+    if (total === 0) {
+      sendMessage(socket, { type: 'app_icons_done', payload: { total } });
       return;
     }
 
-    if (!isObject(parsed)) {
-      sendError(socket, 'Invalid message');
-      recordInvalid(socket, state);
+    const queue = candidates.filter((app) => !iconDataCache.has(app.id));
+    if (queue.length === 0) {
+      sendMessage(socket, { type: 'app_icons_done', payload: { total } });
       return;
     }
 
-    const token = extractAuthToken(parsed);
-    if (!token || !isTokenValid(token)) {
-      authorizedSockets.delete(socket);
-      sendError(socket, 'Unauthorized');
-      recordInvalid(socket, state);
-      return;
-    }
+    const BATCH_SIZE = 8;
+    let index = 0;
+    const MAX_BUFFERED_BYTES = 512 * 1024;
 
-    authorizedSockets.add(socket);
+    const sendBatch = () => {
+      if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+      if (socket.bufferedAmount > MAX_BUFFERED_BYTES) {
+        setTimeout(sendBatch, 60);
+        return;
+      }
 
-    const candidate = { ...parsed } as Record<string, unknown>;
-    delete candidate.auth;
-    const validation = parseClientMessage(candidate);
-    if (!validation.ok) {
-      sendError(socket, validation.error);
-      recordInvalid(socket, state);
-      return;
-    }
-
-    const message = validation.message;
-
-    if (message.type === 'ping') {
-      socket.send(JSON.stringify({ type: 'pong', payload: { ts: Date.now() } } satisfies ServerMessage));
-      return;
-    }
-
-    if (message.type === 'list_apps') {
-      const includeIcons = message.payload?.includeIcons ?? false;
-      const refresh = message.payload?.refresh ?? false;
-      const started = Date.now();
-      try {
-        const appsInternal = await getDiscoveredApps(refresh);
-        if (socket.readyState !== WebSocket.OPEN) return;
-        const apps = toPublicApps(appsInternal);
-        const iconsTotal = countAppsWithIcons(appsInternal);
-        socket.send(JSON.stringify({ type: 'apps', payload: { apps, iconsTotal } } satisfies ServerMessage));
-        log(`Sent ${apps.length} apps (icons: ${iconsTotal}) in ${Date.now() - started}ms`);
-        if (includeIcons) {
-          streamIcons(socket, appsInternal);
+      const icons: { id: string; dataUri: string }[] = [];
+      for (; index < queue.length && icons.length < BATCH_SIZE; index += 1) {
+        const app = queue[index];
+        const dataUri = iconPathToDataUri(app.iconPath);
+        if (dataUri) {
+          iconDataCache.set(app.id, dataUri);
+          icons.push({ id: app.id, dataUri });
         }
-      } catch (error) {
-        log('Failed to list apps', error);
-        if (socket.readyState === WebSocket.OPEN) {
+      }
+
+      if (icons.length > 0) {
+        sendMessage(socket, { type: 'app_icons', payload: { icons } });
+      }
+
+      if (index < queue.length) {
+        setTimeout(sendBatch, 25);
+      } else {
+        sendMessage(socket, { type: 'app_icons_done', payload: { total } });
+      }
+    };
+
+    sendBatch();
+  };
+
+  wss.on('connection', (socket, req) => {
+    const remoteIp = req.socket.remoteAddress || 'unknown';
+    const limitCheck = authMiddleware.canAcceptConnection(remoteIp);
+    if (!limitCheck.ok) {
+      sendError(socket, limitCheck.reason, 'connection_limit');
+      socket.close(1008, limitCheck.reason);
+      return;
+    }
+
+    if (!quiet) log(`Client connected from ${remoteIp}`);
+
+    const ctx = authMiddleware.registerConnection(socket, remoteIp, (timedOutSocket) => {
+      sendMessage(timedOutSocket, {
+        type: 'auth.failed',
+        payload: { code: 'timeout', message: 'Authentication timed out' }
+      });
+      timedOutSocket.close(1008, 'Authentication timeout');
+    });
+
+    sendMessage(socket, {
+      type: 'connection.status',
+      payload: {
+        state: 'connected',
+        pcId: tlsIdentity.pcId,
+        pcName: tlsIdentity.pcName,
+        certFingerprint: tlsIdentity.certFingerprint,
+        protocolVersion: PROTOCOL_VERSION,
+        transport: transportMode
+      }
+    });
+
+    sendMessage(socket, {
+      type: 'auth.challenge',
+      payload: {
+        nonce: ctx.authNonce,
+        pcId: tlsIdentity.pcId,
+        pcName: tlsIdentity.pcName,
+        certFingerprint: tlsIdentity.certFingerprint,
+        protocolVersion: PROTOCOL_VERSION
+      }
+    });
+
+    socket.on('message', async (data) => {
+      if (!authMiddleware.checkRateLimit(socket)) {
+        sendError(socket, 'Rate limit exceeded', 'rate_limited');
+        socket.close(1008, 'Rate limit');
+        return;
+      }
+
+      const raw = typeof data === 'string' ? data : data.toString();
+      if (Buffer.byteLength(raw, 'utf8') > MAX_MESSAGE_BYTES) {
+        sendError(socket, 'Message too large', 'message_too_large');
+        socket.close(1009, 'Message too large');
+        return;
+      }
+
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        sendError(socket, 'Invalid message', 'invalid_json');
+        if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
+        return;
+      }
+
+      if (!isObject(parsed)) {
+        sendError(socket, 'Invalid message', 'invalid_message');
+        if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
+        return;
+      }
+
+      const validation = parseClientMessage(parsed);
+      if (!validation.ok) {
+        sendError(socket, validation.error, 'invalid_schema');
+        if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
+        return;
+      }
+
+      const message = validation.message;
+
+      if (message.type === 'pairing.request') {
+        if (!pairingEnabled) {
+          sendError(socket, 'Pairing is currently disabled on this PC', 'pairing_disabled');
+          return;
+        }
+        const res = pairingManager.submitRequest({
+          ...message.payload,
+          socket,
+          remoteIp
+        });
+        if (!res.ok) {
+          pushActivity('security', `Rejected pairing request (${res.code})`);
+          emitDesktopState();
+          sendError(socket, res.message, res.code);
+          if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Pairing policy violation');
+          return;
+        }
+        authMiddleware.enterPairingMode(socket);
+        pushActivity('pairing', `Pairing requested by ${message.payload.deviceName}`, {
+          deviceName: message.payload.deviceName
+        });
+        sendMessage(socket, {
+          type: 'pairing.status',
+          payload: {
+            sessionId: message.payload.sessionId,
+            state: 'pending_approval',
+            message: 'Waiting for PC owner approval'
+          }
+        });
+        emitDesktopState();
+        return;
+      }
+
+      if (message.type === 'auth.response') {
+        const authRes = authMiddleware.authenticate(socket, {
+          deviceId: message.payload.deviceId,
+          nonce: message.payload.nonce,
+          proof: message.payload.proof,
+          certFingerprint: tlsIdentity.certFingerprint
+        });
+        if (!authRes.ok) {
+          pushActivity('security', `Authentication failed (${authRes.code})`, {
+            deviceId: message.payload.deviceId
+          });
+          emitDesktopState();
+          sendMessage(socket, {
+            type: 'auth.failed',
+            payload: { code: authRes.code, message: authRes.message }
+          });
+          if (
+            authRes.code === 'revoked' ||
+            authRes.code === 'rate_limited' ||
+            authMiddleware.recordInvalid(socket)
+          ) {
+            socket.close(1008, authRes.code);
+          }
+          return;
+        }
+
+        pushActivity('auth', `Device connected: ${authRes.device.name}`, {
+          deviceId: authRes.device.deviceId,
+          deviceName: authRes.device.name
+        });
+        emitDesktopState();
+        sendMessage(socket, {
+          type: 'auth.success',
+          payload: {
+            deviceId: authRes.device.deviceId,
+            deviceName: authRes.device.name,
+            pcId: tlsIdentity.pcId,
+            pcName: tlsIdentity.pcName,
+            credentialVersion: authRes.device.credentialVersion
+          }
+        });
+        return;
+      }
+
+      // All remaining operations require an authenticated device connection.
+      if (!authMiddleware.isAuthenticated(socket)) {
+        sendError(socket, 'Unauthorized: device authentication required', 'unauthorized');
+        if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Unauthorized');
+        return;
+      }
+
+      const authCtx = authMiddleware.getContext(socket);
+
+      if (message.type === 'ping') {
+        sendMessage(socket, { type: 'pong', payload: { ts: Date.now() } });
+        return;
+      }
+
+      if (message.type === 'list_apps') {
+        const includeIcons = message.payload?.includeIcons ?? false;
+        const refresh = message.payload?.refresh ?? false;
+        const started = Date.now();
+        try {
+          const appsInternal = await getDiscoveredApps(refresh);
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+          const apps = toPublicApps(appsInternal);
+          const iconsTotal = countAppsWithIcons(appsInternal);
+          sendMessage(socket, { type: 'apps', payload: { apps, iconsTotal } });
+          if (!quiet) log(`Sent ${apps.length} apps (icons: ${iconsTotal}) in ${Date.now() - started}ms`);
+          if (includeIcons) {
+            streamIcons(socket, appsInternal);
+          }
+        } catch (error) {
+          if (!quiet) log('Failed to list apps', error);
           sendError(socket, 'Failed to list apps');
         }
-      }
-      return;
-    }
-
-    if (message.type === 'launch') {
-      const launcher = resolveLauncher(message);
-      if (!launcher) {
-        sendError(socket, 'Launcher not allowed');
         return;
       }
 
-      if (launcher.kind === 'website' && !isUrl(launcher.target)) {
-        sendError(socket, 'Invalid URL');
-        return;
+      if (message.type === 'launch') {
+        const discoveredApps = await getDiscoveredApps(false);
+        const resolution = resolveLauncher(message, { config, discoveredApps });
+        if (!resolution.ok) {
+          sendError(socket, resolution.error, 'launcher_rejected');
+          if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
+          return;
+        }
+
+        const result = await executeFn(resolution.launcher);
+        if (socket.readyState !== WebSocket.OPEN) return;
+
+        if (result.status === 'failed') {
+          if (!quiet) log(`Failed to launch ${resolution.launcher.name}: ${result.message}`);
+          sendError(socket, result.message, result.code ?? 'launch_failed');
+          return;
+        }
+
+        pushActivity('launch', `Launched ${resolution.launcher.name}`, {
+          deviceId: authCtx?.deviceId
+        });
+        emitDesktopState();
+
+        sendMessage(socket, {
+          type: 'status',
+          payload: {
+            ok: true,
+            launchStatus: result.status,
+            message: result.message
+          }
+        });
+      }
+    });
+
+    socket.on('close', () => {
+      pairingManager.handleSocketClosed(socket);
+      const oldCtx = authMiddleware.getContext(socket);
+      authMiddleware.unregisterConnection(socket);
+      if (oldCtx?.state === 'AUTHENTICATED' && oldCtx.deviceId) {
+        emitDesktopState();
+      }
+      if (!quiet) log('Client disconnected');
+    });
+  });
+
+  const handleControlRequest = (req: ControlRequest): { ok: boolean; data?: unknown; error?: string } => {
+    switch (req.action) {
+      case 'state.get':
+        return { ok: true, data: getDesktopStateSnapshot() };
+
+      case 'pairing.start': {
+        if (!pairingEnabled) {
+          return { ok: false, error: 'Pairing is disabled in Settings' };
+        }
+        const ip = localIps[0] || '127.0.0.1';
+        const status = pairingManager.startSession({
+          ip,
+          port: getActualPort(),
+          tls: transportMode === 'wss',
+          pcId: tlsIdentity.pcId,
+          pcName: tlsIdentity.pcName,
+          certFingerprint: tlsIdentity.certFingerprint,
+          ttlMs: req.ttlMs ?? pairingTtlMs
+        });
+        pushActivity('pairing', 'Generated new pairing QR session');
+        emitDesktopState();
+        return { ok: true, data: status };
       }
 
-      if (launcher.kind === 'website' || isUrl(launcher.target)) {
-        openUrl(launcher.target);
-      } else {
-        launchApp(launcher.target, launcher.args);
+      case 'pairing.cancel': {
+        const res = pairingManager.cancelSession(req.sessionId);
+        if (res.socket) {
+          sendMessage(res.socket, {
+            type: 'pairing.cancelled',
+            payload: { sessionId: req.sessionId ?? '', message: 'Pairing cancelled on PC' }
+          });
+        }
+        pushActivity('pairing', 'Pairing session cancelled');
+        emitDesktopState();
+        return { ok: res.ok };
       }
 
-      socket.send(
-        JSON.stringify({ type: 'status', payload: { ok: true, message: `Launched ${launcher.name}` } })
-      );
+      case 'pairing.approve': {
+        const approved = pairingManager.approveSession(req.sessionId);
+        if (!approved.ok) {
+          return { ok: false, error: approved.message };
+        }
+        if (approved.replacedPrevious) {
+          authMiddleware.disconnectDevice(approved.device.deviceId, (sock) => {
+            sendMessage(sock, {
+              type: 'auth.failed',
+              payload: {
+                code: 'auth_failed',
+                message: 'Device re-paired with a new credential.'
+              }
+            });
+          });
+        }
+        pushActivity(
+          'pairing',
+          `${approved.replacedPrevious ? 'Re-paired' : 'Approved pairing for'} ${approved.device.name}`,
+          {
+            deviceId: approved.device.deviceId,
+            deviceName: approved.device.name
+          }
+        );
+        if (approved.socket) {
+          sendMessage(approved.socket, {
+            type: 'pairing.complete',
+            payload: {
+              sessionId: req.sessionId,
+              deviceId: approved.device.deviceId,
+              credential: approved.credential,
+              pcId: tlsIdentity.pcId,
+              pcName: tlsIdentity.pcName,
+              certFingerprint: tlsIdentity.certFingerprint,
+              protocolVersion: PROTOCOL_VERSION
+            }
+          });
+        }
+        emitDesktopState();
+        return { ok: true, data: approved.device };
+      }
+
+      case 'pairing.reject': {
+        const rejected = pairingManager.rejectSession(req.sessionId);
+        if (!rejected.ok) {
+          return { ok: false, error: 'Pairing session not found or already closed' };
+        }
+        pushActivity('pairing', 'Rejected incoming pairing request');
+        if (rejected.socket) {
+          sendMessage(rejected.socket, {
+            type: 'pairing.rejected',
+            payload: { sessionId: req.sessionId, message: 'Pairing rejected by PC owner' }
+          });
+        }
+        emitDesktopState();
+        return { ok: true };
+      }
+
+      case 'devices.list':
+        return { ok: true, data: registry.listDevices() };
+
+      case 'devices.rename': {
+        const updated = registry.renameDevice(req.deviceId, req.name);
+        if (!updated) return { ok: false, error: 'Device not found' };
+        pushActivity('device', `Renamed device to ${updated.name}`, {
+          deviceId: updated.deviceId,
+          deviceName: updated.name
+        });
+        emitDesktopState();
+        return { ok: true, data: updated };
+      }
+
+      case 'devices.revoke': {
+        const revoked = registry.revokeDevice(req.deviceId);
+        if (!revoked) return { ok: false, error: 'Device not found' };
+        const closedCount = authMiddleware.disconnectDevice(req.deviceId, (sock) => {
+          sendMessage(sock, {
+            type: 'auth.failed',
+            payload: {
+              code: 'revoked',
+              message: 'Access revoked by PC owner. Pair this device again to reconnect.'
+            }
+          });
+        });
+        pushActivity('device', `Revoked access for ${revoked.name} (${closedCount} session closed)`, {
+          deviceId: revoked.deviceId,
+          deviceName: revoked.name
+        });
+        emitDesktopState();
+        return { ok: true, data: revoked };
+      }
+
+      case 'devices.delete': {
+        const closedCount = authMiddleware.disconnectDevice(req.deviceId, (sock) => {
+          sendMessage(sock, {
+            type: 'auth.failed',
+            payload: {
+              code: 'revoked',
+              message: 'Device deleted by PC owner. Pair this device again to reconnect.'
+            }
+          });
+        });
+        const deleted = registry.deleteDevice(req.deviceId);
+        if (!deleted) return { ok: false, error: 'Device not found' };
+        pushActivity('device', `Deleted device ${deleted.name} (${closedCount} session closed)`, {
+          deviceId: deleted.deviceId,
+          deviceName: deleted.name
+        });
+        emitDesktopState();
+        return { ok: true, data: deleted };
+      }
+
+      case 'devices.rotate_credential': {
+        const rotated = registry.rotateCredential(req.deviceId);
+        if (!rotated) return { ok: false, error: 'Device not found or already revoked' };
+        authMiddleware.disconnectDevice(req.deviceId, (sock) => {
+          sendMessage(sock, {
+            type: 'auth.failed',
+            payload: {
+              code: 'auth_failed',
+              message: 'Credential rotated by PC owner. Re-pair or update credential.'
+            }
+          });
+        });
+        pushActivity('device', `Rotated credential for ${rotated.device.name}`, {
+          deviceId: rotated.device.deviceId,
+          deviceName: rotated.device.name
+        });
+        emitDesktopState();
+        return { ok: true, data: rotated.device };
+      }
+
+      case 'settings.update': {
+        if (typeof req.settings.pairingEnabled === 'boolean') {
+          pairingEnabled = req.settings.pairingEnabled;
+          if (!pairingEnabled) {
+            pairingManager.cancelSession(undefined, true);
+          }
+        }
+        if (typeof req.settings.pairingTtlMs === 'number') {
+          pairingTtlMs = Math.min(Math.max(req.settings.pairingTtlMs, 30_000), 600_000);
+        }
+        emitDesktopState();
+        return { ok: true, data: getSettingsSnapshot() };
+      }
+
+      case 'server.shutdown': {
+        if (!quiet) log('Received graceful shutdown control request');
+        setTimeout(() => {
+          void close().then(() => process.exit(0));
+        }, 10);
+        return { ok: true };
+      }
+
+      default:
+        return { ok: false, error: 'Unknown control action' };
     }
-  });
+  };
 
-  socket.on('close', () => {
-    authorizedSockets.delete(socket);
-    socketState.delete(socket);
-    log('Client disconnected');
-  });
-});
-
-process.on('SIGINT', () => {
-  log('Shutting down...');
-  wss.close();
-  if (tlsServer) {
-    tlsServer.close();
+  let refreshTimer: ReturnType<typeof setInterval> | null = null;
+  if (!options.disableAutoRefresh) {
+    void getDiscoveredApps(true).catch((error) => {
+      if (!quiet) log('Initial app discovery failed', error);
+    });
+    refreshTimer = setInterval(() => {
+      void refreshAppsCache();
+    }, APP_REFRESH_MS);
   }
-  process.exit(0);
-});
 
-void getDiscoveredApps(true).catch((error) => {
-  log('Initial app discovery failed', error);
-});
-setInterval(() => {
-  void refreshAppsCache();
-}, APP_REFRESH_MS);
+  const close = () =>
+    new Promise<void>((resolve) => {
+      pairingManager.dispose();
+      if (refreshTimer) {
+        clearInterval(refreshTimer);
+        refreshTimer = null;
+      }
+      for (const client of wss.clients) {
+        authMiddleware.unregisterConnection(client);
+        client.terminate();
+      }
+      wss.close(() => {
+        if (tlsServer) {
+          tlsServer.close(() => resolve());
+        } else {
+          resolve();
+        }
+      });
+    });
+
+  return {
+    wss,
+    tlsServer,
+    tlsIdentity,
+    transportMode,
+    secretStore,
+    registry,
+    pairingManager,
+    authMiddleware,
+    handleControlRequest,
+    getDesktopStateSnapshot,
+    close
+  };
+};
+
+if (require.main === module) {
+  const server = createTapBridgeServer();
+  if (typeof process.send === 'function') {
+    process.on('message', (msg: unknown) => {
+      if (!msg || typeof msg !== 'object') return;
+      const req = msg as ControlRequest;
+      if (!req.requestId || !req.action) return;
+      const res = server.handleControlRequest(req);
+      try {
+        process.send?.({
+          type: 'control.response',
+          requestId: req.requestId,
+          ...res
+        });
+      } catch {
+        // ignore IPC error
+      }
+    });
+  }
+  process.on('SIGINT', () => {
+    log('Shutting down...');
+    void server.close().then(() => process.exit(0));
+  });
+}

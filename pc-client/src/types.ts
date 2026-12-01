@@ -1,3 +1,6 @@
+import { DevicePlatform, PairedDeviceRecord } from './deviceRegistry';
+import { PublicPairingStatus } from './pairingManager';
+
 export type LauncherKind = 'app' | 'website';
 
 export type LauncherItem = {
@@ -20,6 +23,12 @@ export type DiscoveredApp = {
 export type ServerConfig = {
   port: number;
   allowUnregistered?: boolean;
+  allowUnregisteredWebsites?: boolean;
+  allowPrivateNetworkWebsites?: boolean;
+  insecureDevTransport?: boolean;
+  pairingTtlMs?: number;
+  pairingEnabled?: boolean;
+  dataDir?: string;
   launchers: LauncherItem[];
   authToken?: string;
   tls?: {
@@ -32,33 +41,172 @@ export type ServerConfig = {
     rateLimitWindowMs?: number;
     rateLimitMaxMessages?: number;
     maxInvalidMessages?: number;
+    authTimeoutMs?: number;
+    maxGlobalConnections?: number;
+    maxConnectionsPerIp?: number;
+    maxConnectionsPerDevice?: number;
   };
 };
 
 export type ClientMessage =
   | { type: 'ping' }
   | {
+      type: 'pairing.request';
+      payload: {
+        protocolVersion: number;
+        sessionId: string;
+        challenge: string;
+        deviceName: string;
+        devicePlatform: DevicePlatform;
+        deviceFingerprint: string;
+      };
+    }
+  | {
+      type: 'auth.response';
+      payload: {
+        deviceId: string;
+        nonce: string;
+        proof: string;
+      };
+    }
+  | {
       type: 'launch';
       payload: {
         id?: string;
         name?: string;
         kind: LauncherKind;
-        target: string;
+        target?: string;
       };
     }
   | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } };
 
-export type AuthPayload = {
-  token: string;
-};
-
-export type WireClientMessage = ClientMessage & { auth: AuthPayload };
+export type LaunchOutcome = 'accepted' | 'failed' | 'unknown';
 
 export type ServerMessage =
+  | {
+      type: 'connection.status';
+      payload: {
+        state: 'connected';
+        pcId: string;
+        pcName: string;
+        certFingerprint: string;
+        protocolVersion: number;
+        transport: 'wss' | 'ws-dev';
+      };
+    }
+  | {
+      type: 'auth.challenge';
+      payload: {
+        nonce: string;
+        pcId: string;
+        pcName: string;
+        certFingerprint: string;
+        protocolVersion: number;
+      };
+    }
+  | {
+      type: 'auth.success';
+      payload: {
+        deviceId: string;
+        deviceName: string;
+        pcId: string;
+        pcName: string;
+        credentialVersion: number;
+      };
+    }
+  | {
+      type: 'auth.failed';
+      payload: {
+        code: 'rate_limited' | 'revoked' | 'auth_failed' | 'replay' | 'timeout';
+        message: string;
+      };
+    }
+  | {
+      type: 'pairing.status';
+      payload: {
+        sessionId: string;
+        state: string;
+        message?: string;
+      };
+    }
+  | {
+      type: 'pairing.complete';
+      payload: {
+        sessionId: string;
+        deviceId: string;
+        credential: string;
+        pcId: string;
+        pcName: string;
+        certFingerprint: string;
+        protocolVersion: number;
+      };
+    }
+  | {
+      type: 'pairing.rejected' | 'pairing.expired' | 'pairing.cancelled';
+      payload: {
+        sessionId: string;
+        message: string;
+      };
+    }
   | { type: 'pong'; payload: { ts: number } }
-  | { type: 'status'; payload: { ok: boolean; message?: string } }
-  | { type: 'error'; payload: { message: string } }
+  | { type: 'status'; payload: { ok: boolean; launchStatus?: LaunchOutcome; message?: string } }
+  | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: DiscoveredApp[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };
+
+export type ActivityEntry = {
+  id: string;
+  ts: number;
+  kind: 'pairing' | 'auth' | 'launch' | 'device' | 'security';
+  message: string;
+  deviceId?: string;
+  deviceName?: string;
+};
+
+export type DesktopSettingsSnapshot = {
+  pcId: string;
+  pcName: string;
+  certFingerprint: string;
+  transportMode: 'wss' | 'ws-dev';
+  pairingEnabled: boolean;
+  pairingTtlMs: number;
+  maxConnectionsPerDevice: number;
+  maxGlobalConnections: number;
+  secretStorageBackend: string;
+  port: number;
+  ips: string[];
+};
+
+export type ControlRequest =
+  | { requestId: string; action: 'state.get' }
+  | { requestId: string; action: 'pairing.start'; ttlMs?: number }
+  | { requestId: string; action: 'pairing.cancel'; sessionId?: string }
+  | { requestId: string; action: 'pairing.approve'; sessionId: string }
+  | { requestId: string; action: 'pairing.reject'; sessionId: string }
+  | { requestId: string; action: 'devices.list' }
+  | { requestId: string; action: 'devices.rename'; deviceId: string; name: string }
+  | { requestId: string; action: 'devices.revoke'; deviceId: string }
+  | { requestId: string; action: 'devices.delete'; deviceId: string }
+  | { requestId: string; action: 'devices.rotate_credential'; deviceId: string }
+  | {
+      requestId: string;
+      action: 'settings.update';
+      settings: {
+        pairingEnabled?: boolean;
+        pairingTtlMs?: number;
+        insecureDevTransport?: boolean;
+      };
+    }
+  | { requestId: string; action: 'server.shutdown' };
+
+export type DesktopStateSnapshot = {
+  serverStatus: 'starting' | 'running' | 'error' | 'stopped';
+  errorMessage?: string;
+  pairing: PublicPairingStatus;
+  devices: PairedDeviceRecord[];
+  connectedDeviceIds: string[];
+  activity: ActivityEntry[];
+  settings: DesktopSettingsSnapshot;
+};

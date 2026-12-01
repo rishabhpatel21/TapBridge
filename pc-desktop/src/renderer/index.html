@@ -4,130 +4,882 @@
     <meta charset="UTF-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TapBridge</title>
+    <title>TapBridge Desktop</title>
     <style>
       :root {
-        color-scheme: light;
-        font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
-        --bg: #0f172a;
-        --card: #111827;
-        --text: #f8fafc;
-        --muted: #94a3b8;
-        --accent: #38bdf8;
+        color-scheme: dark;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+        --bg: #080d14;
+        --bg-elevated: #0f1724;
+        --panel: rgba(20, 29, 44, 0.78);
+        --panel-solid: #131c2b;
+        --glass: rgba(255, 255, 255, 0.04);
+        --glass-strong: rgba(255, 255, 255, 0.08);
+        --text: #f3f6fb;
+        --muted: #8ea0b8;
+        --accent: #5de4c7;
+        --accent-blue: #5aa9ff;
+        --warn: #f6c453;
+        --danger: #ff6b6b;
+        --success: #3dd68c;
+        --border: rgba(255, 255, 255, 0.1);
+        --border-strong: rgba(255, 255, 255, 0.18);
       }
+
+      * { box-sizing: border-box; }
+
       body {
         margin: 0;
-        background: radial-gradient(1200px circle at 10% 10%, #1e293b, #0f172a);
+        background:
+          radial-gradient(900px circle at 85% -10%, rgba(90, 169, 255, 0.14), transparent 55%),
+          radial-gradient(700px circle at 15% 110%, rgba(93, 228, 199, 0.12), transparent 55%),
+          var(--bg);
+        color: var(--text);
+        height: 100vh;
+        overflow: hidden;
+      }
+
+      .app-shell {
+        display: grid;
+        grid-template-columns: 230px 1fr;
+        height: 100vh;
+      }
+
+      .sidebar {
+        background: rgba(12, 18, 29, 0.85);
+        backdrop-filter: blur(18px);
+        border-right: 1px solid var(--border);
+        padding: 20px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 4px 8px;
+      }
+
+      .brand-mark {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, var(--accent), var(--accent-blue));
+        color: #061018;
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+        font-size: 16px;
+      }
+
+      .brand-title { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+      .brand-sub { font-size: 11px; color: var(--muted); }
+
+      .nav {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .nav-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px;
+        border-radius: 11px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font-size: 13.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.16s ease;
+        text-align: left;
+      }
+
+      .nav-btn:hover {
+        background: var(--glass);
         color: var(--text);
       }
-      .container {
-        padding: 24px;
+
+      .nav-btn.active {
+        background: rgba(93, 228, 199, 0.12);
+        border-color: rgba(93, 228, 199, 0.28);
+        color: var(--text);
+      }
+
+      .nav-badge {
+        background: var(--glass-strong);
+        color: var(--text);
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .nav-badge.warn {
+        background: rgba(246, 196, 83, 0.2);
+        color: var(--warn);
+      }
+
+      .sidebar-footer {
+        margin-top: auto;
+        padding: 12px;
+        border-radius: 12px;
+        background: var(--glass);
+        border: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-size: 12px;
+      }
+
+      .main {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .dev-warning-banner {
+        display: none;
+        padding: 8px 20px;
+        background: rgba(255, 107, 107, 0.14);
+        border-bottom: 1px solid rgba(255, 107, 107, 0.35);
+        color: #ffd3d3;
+        font-size: 12.5px;
+        font-weight: 600;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .dev-warning-banner.visible { display: flex; }
+
+      .server-error-banner {
+        display: none;
+        padding: 9px 20px;
+        background: rgba(255, 107, 107, 0.18);
+        border-bottom: 1px solid rgba(255, 107, 107, 0.45);
+        color: #ffd7d7;
+        font-size: 12.5px;
+        font-weight: 600;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .server-error-banner.visible { display: flex; }
+
+      .topbar {
+        padding: 18px 28px 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .page-title { font-size: 20px; font-weight: 700; margin: 0; }
+      .page-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+
+      .content {
+        padding: 22px 28px 32px;
+        overflow-y: auto;
+        flex: 1;
+      }
+
+      .view { display: none; }
+      .view.active { display: block; }
+
+      .grid-3 {
         display: grid;
-        gap: 16px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+        margin-bottom: 18px;
       }
+
       .card {
-        background: var(--card);
+        background: var(--panel);
+        backdrop-filter: blur(14px);
+        border: 1px solid var(--border);
         border-radius: 16px;
-        padding: 16px;
-        border: 1px solid #1f2937;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+        padding: 18px;
       }
-      .title {
-        font-size: 20px;
-        font-weight: 700;
-        margin-bottom: 4px;
+
+      .stat-label { font-size: 12px; color: var(--muted); }
+      .stat-val { font-size: 28px; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em; }
+
+      .card-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+        gap: 12px;
       }
-      .subtitle {
+
+      .card-title { font-size: 15px; font-weight: 600; margin: 0; }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 600;
+        background: var(--glass-strong);
         color: var(--muted);
-        font-size: 14px;
+        border: 1px solid var(--border);
       }
-      .row {
+
+      .pill.ok { background: rgba(61, 214, 140, 0.14); color: var(--success); border-color: rgba(61, 214, 140, 0.3); }
+      .pill.warn { background: rgba(246, 196, 83, 0.14); color: var(--warn); border-color: rgba(246, 196, 83, 0.3); }
+      .pill.danger { background: rgba(255, 107, 107, 0.14); color: var(--danger); border-color: rgba(255, 107, 107, 0.3); }
+      .pill.accent { background: rgba(93, 228, 199, 0.14); color: var(--accent); border-color: rgba(93, 228, 199, 0.3); }
+
+      .btn {
+        border: 1px solid var(--border-strong);
+        background: var(--glass-strong);
+        color: var(--text);
+        border-radius: 10px;
+        padding: 8px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+      .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .btn.primary {
+        background: linear-gradient(135deg, var(--accent), var(--accent-blue));
+        color: #07131a;
+        border-color: transparent;
+      }
+      .btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+      .btn.danger {
+        background: rgba(255, 107, 107, 0.15);
+        border-color: rgba(255, 107, 107, 0.35);
+        color: #ff9a9a;
+      }
+
+      .pairing-stage {
+        max-width: 560px;
+        margin: 8px auto;
+        text-align: center;
+      }
+
+      .qr-box {
+        width: 256px;
+        height: 256px;
+        margin: 18px auto;
+        border-radius: 22px;
+        background: #ffffff;
+        padding: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        overflow: hidden;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
+        transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+      }
+
+      .qr-box.state-panel {
+        width: min(100%, 360px);
+        height: auto;
+        min-height: 228px;
+        padding: 24px 20px;
+        background: linear-gradient(145deg, rgba(255, 255, 255, 0.05), rgba(14, 21, 34, 0.72));
+        border: 1px solid var(--border-strong);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 18px 42px rgba(0, 0, 0, 0.34);
+      }
+
+      .qr-box.state-panel.is-paired {
+        background: radial-gradient(circle at 50% 24%, rgba(61, 214, 140, 0.16), rgba(13, 21, 33, 0.88) 70%);
+        border-color: rgba(61, 214, 140, 0.38);
+        box-shadow: 0 0 36px rgba(61, 214, 140, 0.14), inset 0 1px 0 rgba(61, 214, 140, 0.22);
+        animation: cardPopIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      .qr-box.state-panel.is-pending {
+        background: radial-gradient(circle at 50% 24%, rgba(246, 196, 83, 0.15), rgba(13, 21, 33, 0.88) 70%);
+        border-color: rgba(246, 196, 83, 0.36);
+      }
+
+      .qr-box.state-panel.is-failed {
+        background: radial-gradient(circle at 50% 24%, rgba(255, 107, 107, 0.14), rgba(13, 21, 33, 0.88) 70%);
+        border-color: rgba(255, 107, 107, 0.34);
+      }
+
+      .qr-box img { width: 100%; height: 100%; display: none; border-radius: 10px; }
+      .qr-box img.visible { display: block; }
+
+      .qr-placeholder {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        width: 100%;
+        text-align: center;
+      }
+
+      .status-anim-ring {
+        width: 78px;
+        height: 78px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+
+      .status-anim-ring.ok {
+        background: rgba(61, 214, 140, 0.14);
+        border: 1px solid rgba(61, 214, 140, 0.35);
+      }
+      .status-anim-ring.ok::after {
+        content: '';
+        position: absolute;
+        inset: -7px;
+        border-radius: 50%;
+        border: 2px solid rgba(61, 214, 140, 0.32);
+        animation: ringPulse 2.2s ease-out infinite;
+      }
+
+      .status-anim-ring.warn {
+        background: rgba(246, 196, 83, 0.14);
+        border: 1px solid rgba(246, 196, 83, 0.35);
+      }
+      .status-anim-ring.warn::after {
+        content: '';
+        position: absolute;
+        inset: -7px;
+        border-radius: 50%;
+        border: 2px solid rgba(246, 196, 83, 0.36);
+        animation: ringPulse 1.6s ease-out infinite;
+      }
+
+      .status-anim-ring.danger {
+        background: rgba(255, 107, 107, 0.14);
+        border: 1px solid rgba(255, 107, 107, 0.35);
+      }
+
+      .status-anim-ring.idle {
+        background: rgba(93, 228, 199, 0.1);
+        border: 1px dashed rgba(93, 228, 199, 0.35);
+        border-radius: 18px;
+      }
+
+      .check-svg {
+        width: 40px;
+        height: 40px;
+      }
+      .check-circle {
+        stroke: var(--success);
+        stroke-width: 2.5;
+        fill: none;
+        stroke-dasharray: 110;
+        stroke-dashoffset: 110;
+        animation: drawStroke 0.48s ease-out 0.08s forwards;
+      }
+      .check-mark {
+        stroke: var(--success);
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+        stroke-dasharray: 36;
+        stroke-dashoffset: 36;
+        animation: drawStroke 0.34s ease-out 0.38s forwards;
+      }
+
+      .stage-state-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--text);
+        letter-spacing: -0.01em;
+      }
+      .stage-state-desc {
+        font-size: 12.5px;
+        color: var(--muted);
+        line-height: 1.5;
+        max-width: 280px;
+      }
+      .stage-state-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 600;
+        background: rgba(61, 214, 140, 0.12);
+        border: 1px solid rgba(61, 214, 140, 0.28);
+        color: var(--success);
+      }
+
+      @keyframes cardPopIn {
+        0% { opacity: 0; transform: scale(0.94) translateY(6px); }
+        100% { opacity: 1; transform: scale(1) translateY(0); }
+      }
+      @keyframes drawStroke {
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes ringPulse {
+        0% { transform: scale(0.95); opacity: 0.75; }
+        70% { transform: scale(1.18); opacity: 0; }
+        100% { transform: scale(1.18); opacity: 0; }
+      }
+
+      .countdown-bar {
+        height: 5px;
+        background: var(--glass-strong);
+        border-radius: 999px;
+        overflow: hidden;
+        max-width: 280px;
+        margin: 10px auto 14px;
+      }
+      .countdown-fill {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, var(--accent), var(--accent-blue));
+        transition: width 0.5s linear;
+      }
+
+      .meta-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        margin: 14px 0 18px;
+        text-align: left;
+      }
+
+      .meta-item {
+        background: var(--glass);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      .meta-label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+      .meta-value { font-size: 12.5px; margin-top: 3px; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+
+      .toolbar {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 14px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .input {
+        background: var(--glass);
+        border: 1px solid var(--border-strong);
+        color: var(--text);
+        border-radius: 10px;
+        padding: 8px 12px;
+        font-size: 13px;
+        outline: none;
+      }
+      .input.grow { flex: 1; min-width: 200px; }
+
+      .filter-row { display: flex; gap: 6px; }
+      .chip-btn {
+        background: var(--glass);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 6px 12px;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .chip-btn.active {
+        background: rgba(93, 228, 199, 0.14);
+        border-color: rgba(93, 228, 199, 0.35);
+        color: var(--text);
+      }
+
+      .list-stack { display: flex; flex-direction: column; gap: 10px; }
+
+      .device-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 14px 16px;
+        border-radius: 14px;
+        background: var(--glass);
+        border: 1px solid var(--border);
+      }
+
+      .device-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+      .device-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .device-name { font-weight: 600; font-size: 14.5px; }
+      .device-sub { font-size: 12px; color: var(--muted); }
+      .device-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+      .activity-item {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-size: 14px;
-        margin-top: 8px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--glass);
+        border: 1px solid var(--border);
+        font-size: 12.5px;
       }
-      .qr {
-        margin-top: 16px;
-        display: flex;
-        justify-content: center;
-        align-items: center;
-      }
-      .qr img {
-        width: 240px;
-        height: 240px;
-        background: #fff;
-        padding: 8px;
-        border-radius: 12px;
-        display: none;
-      }
-      .qr img.visible {
-        display: block;
-      }
-      .qr-placeholder {
-        width: 240px;
-        height: 240px;
-        padding: 8px;
-        border-radius: 12px;
-        background: rgba(255, 255, 255, 0.04);
-        border: 1px dashed #334155;
+      .activity-time { color: var(--muted); font-size: 11.5px; }
+
+      .setting-row {
         display: flex;
         align-items: center;
-        justify-content: center;
-        text-align: center;
-        color: var(--muted);
-        font-size: 13px;
-        box-sizing: border-box;
+        justify-content: space-between;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--border);
+        gap: 16px;
       }
-      .qr-placeholder.hidden {
+      .setting-row:last-child { border-bottom: none; }
+      .setting-title { font-size: 13.5px; font-weight: 600; }
+      .setting-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+      .modal-backdrop {
         display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(4, 8, 15, 0.76);
+        backdrop-filter: blur(8px);
+        align-items: center;
+        justify-content: center;
+        z-index: 50;
+        padding: 20px;
       }
-      .value {
-        color: var(--accent);
-        font-weight: 600;
+      .modal-backdrop.visible { display: flex; }
+      .modal {
+        width: 100%;
+        max-width: 460px;
+        background: var(--panel-solid);
+        border: 1px solid var(--border-strong);
+        border-radius: 18px;
+        padding: 22px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
       }
-      .hint {
-        font-size: 13px;
-        color: var(--muted);
-        margin-top: 12px;
-      }
-      .chip {
-        display: inline-block;
-        padding: 4px 10px;
-        border-radius: 999px;
-        background: rgba(56, 189, 248, 0.16);
-        color: var(--accent);
+      .modal-title { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
+      .modal-sub { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+      .warning-box {
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: rgba(246, 196, 83, 0.12);
+        border: 1px solid rgba(246, 196, 83, 0.35);
+        color: #ffe29a;
         font-size: 12px;
+        margin: 12px 0 16px;
       }
-      .message {
-        margin-top: 10px;
-        font-size: 12px;
-        color: var(--muted);
-        white-space: pre-wrap;
-      }
+      .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+      .feedback { font-size: 12px; color: var(--accent); margin-top: 8px; min-height: 16px; }
     </style>
   </head>
   <body>
-    <div class="container">
-      <div class="card">
-        <div class="title">TapBridge PC Server</div>
-        <div class="subtitle">Keep this running to allow mobile pairing.</div>
-        <div class="row">
-          <span>Status</span>
-          <span class="chip" id="status">starting</span>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">TB</div>
+          <div>
+            <div class="brand-title">TapBridge</div>
+            <div class="brand-sub">Trusted PC Host</div>
+          </div>
         </div>
-        <div class="message" id="message" style="display: none;"></div>
-        <div class="qr">
-          <div class="qr-placeholder" id="qr-placeholder">Generating pairing QR...</div>
-          <img id="qr" alt="Pairing QR" />
+
+        <nav class="nav">
+          <button class="nav-btn active" data-view="overview">
+            <span>Overview</span>
+          </button>
+          <button class="nav-btn" data-view="devices">
+            <span>Devices</span>
+            <span class="nav-badge" id="nav-devices-count">0</span>
+          </button>
+          <button class="nav-btn" data-view="pair">
+            <span>Pair New Device</span>
+            <span class="nav-badge warn" id="nav-pending-badge" style="display: none;">1</span>
+          </button>
+          <button class="nav-btn" data-view="settings">
+            <span>Settings</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--muted);">Server</span>
+            <span class="pill" id="sidebar-server-pill">starting</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--muted);">Transport</span>
+            <span class="pill" id="sidebar-transport-pill">wss</span>
+          </div>
+        </div>
+      </aside>
+
+      <div class="main">
+        <div class="dev-warning-banner" id="dev-warning-banner">
+          <span>DEV INSECURE MODE ACTIVE — WebSocket traffic is unencrypted (ws://). Use wss:// for production.</span>
+          <button class="btn" id="switch-to-wss-btn" style="padding:4px 10px;font-size:12px;">Enable WSS</button>
+        </div>
+        <div class="server-error-banner" id="server-error-banner">
+          <span id="server-error-text"></span>
+        </div>
+
+        <header class="topbar">
+          <div>
+            <h1 class="page-title" id="topbar-title">Overview</h1>
+            <div class="page-sub" id="topbar-subtitle">PC launcher security & device authority</div>
+          </div>
+          <button class="btn primary" id="topbar-pair-btn">+ Pair New Device</button>
+        </header>
+
+        <div class="content">
+          <!-- Overview -->
+          <section class="view active" id="view-overview">
+            <div class="grid-3">
+              <div class="card">
+                <div class="stat-label">Paired Devices</div>
+                <div class="stat-val" id="stat-paired">0</div>
+              </div>
+              <div class="card">
+                <div class="stat-label">Connected Now</div>
+                <div class="stat-val" id="stat-connected">0</div>
+              </div>
+              <div class="card">
+                <div class="stat-label">Pending Approvals</div>
+                <div class="stat-val" id="stat-pending">0</div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom: 16px;">
+              <div class="card-header">
+                <h2 class="card-title">Host Summary</h2>
+                <button class="btn primary" id="overview-pair-btn">Pair New Device</button>
+              </div>
+              <div class="meta-grid" style="margin:0;">
+                <div class="meta-item">
+                  <div class="meta-label">PC Name &amp; ID</div>
+                  <div class="meta-value" id="overview-pc">-</div>
+                </div>
+                <div class="meta-item">
+                  <div class="meta-label">Endpoint</div>
+                  <div class="meta-value" id="overview-endpoint">-</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Recent Device Activity</h2>
+              </div>
+              <div class="list-stack" id="activity-list"></div>
+            </div>
+          </section>
+
+          <!-- Pair New Device -->
+          <section class="view" id="view-pair">
+            <div class="card pairing-stage">
+              <div class="card-header" style="justify-content:center;flex-direction:column;gap:8px;margin-bottom:6px;">
+                <span class="pill accent" id="pair-state-pill">Idle</span>
+                <h2 class="card-title" id="pair-stage-title" style="font-size:18px;">Pair with TapBridge Mobile</h2>
+                <div id="pair-stage-subtitle" style="font-size:13px;color:var(--muted);">Scan this QR code using TapBridge Mobile.</div>
+              </div>
+
+              <div class="qr-box state-panel" id="pair-qr-box">
+                <div class="qr-placeholder" id="pair-qr-placeholder">Click Generate QR to start a temporary pairing session.</div>
+                <img id="pair-qr-img" alt="Pairing QR" />
+              </div>
+
+              <div class="countdown-bar">
+                <div class="countdown-fill" id="pair-countdown-fill"></div>
+              </div>
+              <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;" id="pair-countdown-text">
+                No active pairing session
+              </div>
+
+              <div class="meta-grid">
+                <div class="meta-item">
+                  <div class="meta-label">PC Name</div>
+                  <div class="meta-value" id="pair-pc-name">-</div>
+                </div>
+                <div class="meta-item">
+                  <div class="meta-label">LAN Endpoint</div>
+                  <div class="meta-value" id="pair-endpoint">-</div>
+                </div>
+                <div class="meta-item" style="grid-column: 1 / -1;">
+                  <div class="meta-label">Certificate Fingerprint (SHA-256)</div>
+                  <div class="meta-value" id="pair-fingerprint">-</div>
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
+                <button class="btn primary" id="btn-generate-qr">Generate QR</button>
+                <button class="btn" id="btn-view-devices" style="display:none;">View Paired Devices</button>
+                <button class="btn danger" id="btn-cancel-qr" disabled>Cancel Pairing</button>
+              </div>
+              <div class="feedback" id="pair-feedback"></div>
+            </div>
+          </section>
+
+          <!-- Devices -->
+          <section class="view" id="view-devices">
+            <div class="card">
+              <div class="toolbar">
+                <input class="input grow" id="device-search" placeholder="Search devices by name or ID..." />
+                <div class="filter-row">
+                  <button class="chip-btn active" data-filter="all">All</button>
+                  <button class="chip-btn" data-filter="connected">Connected</button>
+                  <button class="chip-btn" data-filter="disconnected">Disconnected</button>
+                  <button class="chip-btn" data-filter="revoked">Revoked</button>
+                </div>
+              </div>
+              <div class="list-stack" id="devices-list"></div>
+              <div class="feedback" id="devices-feedback"></div>
+            </div>
+          </section>
+
+          <!-- Settings -->
+          <section class="view" id="view-settings">
+            <div class="card" style="margin-bottom:16px;">
+              <div class="card-header">
+                <h2 class="card-title">PC Identity &amp; Transport Security</h2>
+                <span class="pill ok" id="settings-transport-badge">WSS Encrypted</span>
+              </div>
+              <div class="meta-grid">
+                <div class="meta-item">
+                  <div class="meta-label">PC Identity</div>
+                  <div class="meta-value" id="settings-pc-id">-</div>
+                </div>
+                <div class="meta-item">
+                  <div class="meta-label">Secret Vault Backend</div>
+                  <div class="meta-value" id="settings-vault-backend">-</div>
+                </div>
+                <div class="meta-item" style="grid-column: 1 / -1;">
+                  <div class="meta-label">TLS Certificate Fingerprint (SHA-256)</div>
+                  <div class="meta-value" id="settings-cert-fp">-</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Pairing &amp; Connection Controls</h2>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Allow New Device Pairing</div>
+                  <div class="setting-desc">Disable to reject all incoming pairing requests.</div>
+                </div>
+                <input type="checkbox" id="setting-pairing-enabled" checked />
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Pairing QR Expiration</div>
+                  <div class="setting-desc">How long a temporary pairing challenge stays valid.</div>
+                </div>
+                <select class="input" id="setting-pairing-ttl">
+                  <option value="60000">60 seconds</option>
+                  <option value="120000" selected>2 minutes (recommended)</option>
+                  <option value="180000">3 minutes</option>
+                  <option value="300000">5 minutes</option>
+                </select>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Connection Limits</div>
+                  <div class="setting-desc" id="settings-limits-desc">Max 3 concurrent sessions/device, 24 global</div>
+                </div>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Development Insecure Transport (ws://)</div>
+                  <div class="setting-desc">Only for local Expo Go testing without device-trusted TLS certs. Disables transport encryption.</div>
+                </div>
+                <input type="checkbox" id="setting-dev-insecure" />
+              </div>
+              <div class="feedback" id="settings-feedback"></div>
+            </div>
+          </section>
         </div>
       </div>
+    </div>
 
-      <div class="card">
-        <div class="title">Connect From Mobile</div>
-        <div class="subtitle">Scan the QR in the mobile app to pair.</div>
-        <div class="hint">Make sure both devices are on the same Wi‑Fi.</div>
+    <!-- Incoming Pairing Approval Dialog -->
+    <div class="modal-backdrop" id="approval-modal">
+      <div class="modal">
+        <span class="pill warn" style="margin-bottom:10px;">Pending Approval</span>
+        <h3 class="modal-title">Approve Device Pairing?</h3>
+        <p class="modal-sub">A mobile device scanned your pairing QR and is requesting access to this PC.</p>
+        <div class="meta-grid">
+          <div class="meta-item">
+            <div class="meta-label">Device Name (Untrusted)</div>
+            <div class="meta-value" id="approve-device-name">-</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">Platform</div>
+            <div class="meta-value" id="approve-device-platform">-</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">Request Time</div>
+            <div class="meta-value" id="approve-request-time">-</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">Device Fingerprint</div>
+            <div class="meta-value" id="approve-device-fp">-</div>
+          </div>
+        </div>
+        <div class="warning-box">
+          Security notice: Approving grants this device a unique credential to view installed apps and launch configured shortcuts on this PC.
+        </div>
+        <div class="warning-box" id="approve-repair-note" style="display:none;margin-top:8px;border-color:rgba(93,228,199,0.4);background:rgba(93,228,199,0.1);color:#c8fff2;"></div>
+        <div class="feedback" id="approve-feedback"></div>
+        <div class="modal-actions">
+          <button class="btn danger" id="btn-reject-pairing">Reject</button>
+          <button class="btn primary" id="btn-approve-pairing">Approve Device</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Revoke Dialog -->
+    <div class="modal-backdrop" id="revoke-modal">
+      <div class="modal">
+        <h3 class="modal-title">Revoke Device Access?</h3>
+        <p class="modal-sub" id="revoke-modal-desc">This immediately closes active sessions and invalidates this device's credential.</p>
+        <div class="modal-actions">
+          <button class="btn" id="btn-cancel-revoke">Cancel</button>
+          <button class="btn danger" id="btn-confirm-revoke">Revoke Access</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Delete Dialog -->
+    <div class="modal-backdrop" id="delete-modal">
+      <div class="modal">
+        <h3 class="modal-title">Delete Device Permanently?</h3>
+        <p class="modal-sub" id="delete-modal-desc">Removes this device from TapBridge, destroys its credential, and closes active sessions.</p>
+        <div class="modal-actions">
+          <button class="btn" id="btn-cancel-delete">Cancel</button>
+          <button class="btn danger" id="btn-confirm-delete">Delete Device</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rename / Details Dialog -->
+    <div class="modal-backdrop" id="rename-modal">
+      <div class="modal">
+        <h3 class="modal-title" id="rename-modal-title">Rename Device</h3>
+        <p class="modal-sub" id="rename-modal-meta"></p>
+        <input class="input" id="rename-device-input" style="width:100%;" maxlength="80" />
+        <div class="modal-actions">
+          <button class="btn" id="btn-cancel-rename">Cancel</button>
+          <button class="btn primary" id="btn-save-rename">Save</button>
+        </div>
       </div>
     </div>
 

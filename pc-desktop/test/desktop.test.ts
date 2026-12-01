@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DesktopStatePayload,
+  PairingActionGuard,
+  enrichStateWithQr,
+  validateDeviceRenameInput
+} from '../src/desktopBridge';
+
+const sampleState = (state: string, qrPayload?: string): DesktopStatePayload => ({
+  serverStatus: 'running',
+  pairing: { state, qrPayload },
+  devices: [],
+  connectedDeviceIds: [],
+  activity: [],
+  settings: {
+    pcId: 'pc_1234',
+    pcName: 'TestPC',
+    certFingerprint: 'AA:BB:CC',
+    transportMode: 'wss',
+    pairingEnabled: true,
+    pairingTtlMs: 120000,
+    maxConnectionsPerDevice: 3,
+    maxGlobalConnections: 24,
+    secretStorageBackend: 'electron-safeStorage',
+    port: 5050,
+    ips: ['10.0.0.2']
+  }
+});
+
+test('enrichStateWithQr renders QR only for active qr_generated sessions and clears expired/completed QR', async () => {
+  const active = await enrichStateWithQr(sampleState('qr_generated', 'tapbridge://pair?v=2&sid=123'));
+  assert.ok(active.pairing.qrDataUrl?.startsWith('data:image/png;base64,'));
+
+  const expired = await enrichStateWithQr(sampleState('expired', 'tapbridge://pair?v=2&sid=123'));
+  assert.equal(expired.pairing.qrDataUrl, undefined);
+});
+
+test('PairingActionGuard prevents duplicate concurrent approve/reject actions', async () => {
+  const guard = new PairingActionGuard();
+  let calls = 0;
+  let release!: () => void;
+  const p1 = guard.runOnce('sess_1', async () => {
+    calls += 1;
+    await new Promise<void>((r) => {
+      release = r;
+    });
+    return 'ok';
+  });
+
+  await assert.rejects(
+    guard.runOnce('sess_1', async () => {
+      calls += 1;
+      return 'dup';
+    }),
+    /already in progress/
+  );
+  release();
+  assert.equal(await p1, 'ok');
+  assert.equal(calls, 1);
+});
+
+test('validateDeviceRenameInput rejects invalid device IDs and empty/control-char names', () => {
+  assert.throws(() => validateDeviceRenameInput('bad-id', 'Phone'), /Invalid device ID/);
+  assert.throws(() => validateDeviceRenameInput('dev_0123456789abcdef', '   '), /1 and 80/);
+  assert.deepEqual(validateDeviceRenameInput('dev_0123456789abcdef', '  Pixel\n9  '), {
+    deviceId: 'dev_0123456789abcdef',
+    name: 'Pixel9'
+  });
+});
