@@ -175,7 +175,7 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
                 <Pressable
                   style={styles.iconSelect}
                   onPress={() => {
-                    requestApps(false);
+                    requestApps(true);
                     setShowAppPicker(true);
                   }}
                 >
@@ -242,7 +242,7 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
         iconsTotal={iconsTotal}
         error={appsError}
         onClose={() => setShowAppPicker(false)}
-        onRefresh={() => requestApps(true)}
+        onRefresh={() => requestApps(true, true)}
         onSelect={handleSelectApp}
       />
     </Modal>

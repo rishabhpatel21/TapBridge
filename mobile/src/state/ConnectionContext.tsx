@@ -21,7 +21,7 @@ type ConnectionContextValue = {
   connect: (nextIp?: string, nextPort?: number, nextToken?: string, nextUseTls?: boolean) => void;
   disconnect: () => void;
   send: (message: ClientMessage) => boolean;
-  requestApps: (includeIcons?: boolean) => void;
+  requestApps: (includeIcons?: boolean, forceRefresh?: boolean) => void;
   setIp: (value: string) => void;
   setPort: (value: number) => void;
   setToken: (value: string) => void;
@@ -41,9 +41,13 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   const [iconsTotal, setIconsTotal] = useState(0);
   const [appsError, setAppsError] = useState<string | undefined>(undefined);
   const [iconCache, setIconCache] = useState<Record<string, string>>({});
-  const [pendingAppsRequest, setPendingAppsRequest] = useState<null | { includeIcons: boolean }>(null);
+  const iconCacheRef = useRef<Record<string, string>>({});
+  const [pendingAppsRequest, setPendingAppsRequest] = useState<null | {
+    includeIcons: boolean;
+    forceRefresh: boolean;
+  }>(null);
   const [pendingConnect, setPendingConnect] = useState<null | { ip: string; port: number }>(null);
-  const requestAppsRef = useRef<(includeIcons?: boolean) => void>();
+  const requestAppsRef = useRef<((includeIcons?: boolean, forceRefresh?: boolean) => void) | undefined>(undefined);
   const lastAppsChangeRef = useRef(0);
   const appsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const iconsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -62,6 +66,13 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     }
   }, []);
 
+  const armIconsTimeout = useCallback(() => {
+    clearIconsTimeout();
+    iconsTimeoutRef.current = setTimeout(() => {
+      setIconsLoading(false);
+    }, 15000);
+  }, [clearIconsTimeout]);
+
   const handleMessage = useCallback(
     (message: ServerMessage) => {
       if (message.type === 'apps') {
@@ -69,20 +80,26 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
         const incoming = message.payload.apps;
         const total = message.payload.iconsTotal ?? 0;
 
-        setIconCache((prev) => {
-          const next = { ...prev };
-          const merged = incoming.map((app) =>
-            next[app.id] ? { ...app, icon: { dataUri: next[app.id] } } : app
-          );
-          setApps(merged);
-          setAppsError(undefined);
-
-          return next;
+        const nextCache = { ...iconCacheRef.current };
+        const merged = incoming.map((app) => {
+          const serverUri = app.icon?.dataUri;
+          if (serverUri) {
+            nextCache[app.id] = serverUri;
+            return app;
+          }
+          return nextCache[app.id] ? { ...app, icon: { dataUri: nextCache[app.id] } } : app;
         });
 
+        iconCacheRef.current = nextCache;
+        setIconCache(nextCache);
+        setApps(merged);
+        setAppsError(undefined);
         setAppsLoading(false);
         setIconsTotal(total);
-        if (total === 0) {
+
+        const loadedCount = merged.filter((app) => Boolean(app.icon?.dataUri)).length;
+        if (total === 0 || loadedCount >= total) {
+          clearIconsTimeout();
           setIconsLoading(false);
         }
       }
@@ -90,14 +107,14 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       if (message.type === 'app_icons') {
         const icons = message.payload.icons;
         if (icons.length === 0) return;
+        armIconsTimeout();
         const iconMap = new Map(icons.map((icon) => [icon.id, icon.dataUri]));
-        setIconCache((prev) => {
-          const next = { ...prev };
-          for (const icon of icons) {
-            next[icon.id] = icon.dataUri;
-          }
-          return next;
-        });
+        const nextCache = { ...iconCacheRef.current };
+        for (const icon of icons) {
+          nextCache[icon.id] = icon.dataUri;
+        }
+        iconCacheRef.current = nextCache;
+        setIconCache(nextCache);
         setApps((current) =>
           current.map((app) =>
             iconMap.has(app.id) ? { ...app, icon: { dataUri: iconMap.get(app.id)! } } : app
@@ -113,7 +130,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
         const now = Date.now();
         if (now - lastAppsChangeRef.current < 2000) return;
         lastAppsChangeRef.current = now;
-        requestAppsRef.current?.(true);
+        requestAppsRef.current?.(true, false);
       }
       if (message.type === 'error' && appsLoading) {
         clearAppsTimeout();
@@ -126,7 +143,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
         setAppsError(message.payload.message);
       }
     },
-    [appsLoading, iconsLoading, clearAppsTimeout, clearIconsTimeout]
+    [appsLoading, iconsLoading, clearAppsTimeout, clearIconsTimeout, armIconsTimeout]
   );
 
   const { status, lastError, connect, disconnect, send } = useWebSocketClient({
@@ -205,9 +222,9 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   );
 
   const requestApps = useCallback(
-    (includeIcons = true) => {
+    (includeIcons = true, forceRefresh = false) => {
       if (status === 'connecting') {
-        setPendingAppsRequest({ includeIcons });
+        setPendingAppsRequest({ includeIcons, forceRefresh });
         setAppsError(undefined);
         return;
       }
@@ -218,17 +235,13 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
           setIconsLoading(false);
           return;
         }
-        setPendingAppsRequest({ includeIcons });
+        setPendingAppsRequest({ includeIcons, forceRefresh });
         setAppsError(undefined);
         connect(ip, port);
         return;
       }
-      if (includeIcons && apps.length > 0) {
+      if (!forceRefresh && includeIcons && apps.length > 0 && iconsTotal > 0) {
         const loadedCount = apps.filter((app) => iconCache[app.id]).length;
-        if (iconsTotal === 0) {
-          setIconsLoading(false);
-          return;
-        }
         if (loadedCount >= iconsTotal) {
           setAppsLoading(false);
           setIconsLoading(false);
@@ -236,9 +249,9 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
           return;
         }
       }
-      const needsAppsResponse = !includeIcons || apps.length === 0;
+      const needsAppsResponse = forceRefresh || !includeIcons || apps.length === 0;
       if (includeIcons) {
-        if (apps.length === 0) {
+        if (forceRefresh || apps.length === 0) {
           setAppsLoading(true);
         }
         setIconsLoading(true);
@@ -246,7 +259,10 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
         setAppsLoading(true);
       }
       setAppsError(undefined);
-      const ok = send({ type: 'list_apps', payload: { includeIcons } });
+      const ok = send({
+        type: 'list_apps',
+        payload: forceRefresh ? { includeIcons, refresh: true } : { includeIcons }
+      });
       if (!ok) {
         setAppsLoading(false);
         setIconsLoading(false);
@@ -262,17 +278,13 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
           setAppsLoading(false);
           setIconsLoading(false);
           setAppsError('No response from PC. Check that the server is running and reachable.');
-        }, 10000);
+        }, 20000);
       }
       if (includeIcons) {
-        clearIconsTimeout();
-        iconsTimeoutRef.current = setTimeout(() => {
-          setIconsLoading(false);
-          setAppsError('Icon loading timed out. Try again.');
-        }, 12000);
+        armIconsTimeout();
       }
     },
-    [send, status, apps, iconCache, iconsTotal, ip, port, connect, clearAppsTimeout, clearIconsTimeout]
+    [send, status, apps, iconCache, iconsTotal, ip, port, connect, clearAppsTimeout, clearIconsTimeout, armIconsTimeout]
   );
 
   useEffect(() => {
@@ -281,9 +293,9 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
 
   useEffect(() => {
     if (status === 'connected' && pendingAppsRequest) {
-      const { includeIcons } = pendingAppsRequest;
+      const { includeIcons, forceRefresh } = pendingAppsRequest;
       setPendingAppsRequest(null);
-      requestApps(includeIcons);
+      requestApps(includeIcons, forceRefresh);
     }
   }, [status, pendingAppsRequest, requestApps]);
 

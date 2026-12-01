@@ -1,7 +1,7 @@
 import { app, BrowserWindow } from 'electron';
 import path from 'path';
 import os from 'os';
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import QRCode from 'qrcode';
 
 type StatusPayload = {
@@ -27,12 +27,16 @@ const log = (...args: unknown[]) => {
   console.log('[TapBridge Desktop]', ...args);
 };
 
-const getLocalIps = () =>
-  Object.values(os.networkInterfaces())
+const getLocalIps = () => {
+  const ips = Object.values(os.networkInterfaces())
     .flat()
     .filter((iface) => iface && iface.family === 'IPv4' && !iface.internal)
     .map((iface) => iface?.address)
     .filter(Boolean) as string[];
+  // Deprioritize link-local (APIPA) addresses such as 169.254.x.x
+  const routable = ips.filter((ip) => !ip.startsWith('169.254.'));
+  return routable.length > 0 ? routable : ips;
+};
 
 const sendStatus = (payload: StatusPayload) => {
   if (!mainWindow) return;
@@ -86,29 +90,43 @@ const startServer = () => {
   sendStatus({ status: 'starting', ips });
   lastErrorMessage = '';
 
-  if (app.isPackaged) {
-    const serverEntry = path.join(process.resourcesPath, 'server', 'dist', 'index.js');
-    const serverConfig = path.join(process.resourcesPath, 'server', 'config.json');
-    serverProcess = spawn(process.execPath, [serverEntry], {
-      env: {
-        ...process.env,
-        ELECTRON_RUN_AS_NODE: '1',
-        TAPBRIDGE_CONFIG: serverConfig
-      },
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
-  } else {
-    const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    serverProcess = spawn(npmCmd, ['run', 'dev'], {
-      cwd: path.join(__dirname, '../../pc-client'),
-      stdio: ['ignore', 'pipe', 'pipe']
-    });
+  try {
+    if (app.isPackaged) {
+      const serverEntry = path.join(process.resourcesPath, 'server', 'dist', 'index.js');
+      const serverConfig = path.join(process.resourcesPath, 'server', 'config.json');
+      serverProcess = spawn(process.execPath, [serverEntry], {
+        env: {
+          ...process.env,
+          ELECTRON_RUN_AS_NODE: '1',
+          TAPBRIDGE_CONFIG: serverConfig
+        },
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+    } else if (process.platform === 'win32') {
+      serverProcess = spawn('cmd.exe', ['/d', '/s', '/c', 'npm.cmd run --silent dev'], {
+        cwd: path.join(__dirname, '../../pc-client'),
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+    } else {
+      serverProcess = spawn('npm', ['run', '--silent', 'dev'], {
+        cwd: path.join(__dirname, '../../pc-client'),
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log('Failed to spawn server:', message);
+    sendStatus({ status: 'error', message: `Failed to start server: ${message}` });
+    return;
   }
 
+  let stdoutBuffer = '';
   serverProcess.stdout?.on('data', (data) => {
-    const text = data.toString();
-    const lines = text.split(/\r?\n/).filter(Boolean);
+    stdoutBuffer += data.toString();
+    const lines = stdoutBuffer.split(/\r?\n/);
+    stdoutBuffer = lines.pop() ?? '';
     for (const line of lines) {
+      if (!line) continue;
       log(line);
       const token = parseTokenFromLog(line);
       if (token) {
@@ -125,17 +143,41 @@ const startServer = () => {
 
   serverProcess.stderr?.on('data', (data) => {
     const text = data.toString();
-    lastErrorMessage = [lastErrorMessage, text].filter(Boolean).join('\n');
     log(text);
-    sendStatus({ status: 'error', message: 'Server error. Check logs.' });
+    const meaningfulLines = text
+      .split(/\r?\n/)
+      .map((line: string) => line.trim())
+      .filter((line: string) => line.length > 0 && !line.startsWith('npm notice'));
+    if (meaningfulLines.length === 0) return;
+    const meaningfulText = meaningfulLines.join('\n');
+    lastErrorMessage = [lastErrorMessage, meaningfulText].filter(Boolean).join('\n');
+    sendStatus({ status: 'error', message: meaningfulText });
+  });
+
+  serverProcess.on('error', (error) => {
+    log('Server process error:', error.message);
+    sendStatus({ status: 'error', message: `Server error: ${error.message}` });
   });
 
   serverProcess.on('exit', (code) => {
+    serverProcess = null;
     const message = lastErrorMessage.trim()
       ? lastErrorMessage.trim().split(/\r?\n/).slice(-3).join('\n')
       : `Server exited (code ${code ?? 'unknown'})`;
     sendStatus({ status: 'stopped', message });
   });
+};
+
+const stopServer = () => {
+  const proc = serverProcess;
+  if (!proc) return;
+  serverProcess = null;
+  if (proc.exitCode !== null || proc.killed) return;
+  if (process.platform === 'win32' && proc.pid) {
+    spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+  } else {
+    proc.kill();
+  }
 };
 
 const createWindow = () => {
@@ -175,7 +217,12 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-  if (serverProcess && !serverProcess.killed) {
-    serverProcess.kill();
-  }
+  stopServer();
 });
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    stopServer();
+    app.quit();
+  });
+}

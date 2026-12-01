@@ -7,7 +7,13 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { spawn } from 'child_process';
 import qrcode from 'qrcode-terminal';
 import { ClientMessage, DiscoveredApp, LauncherItem, ServerConfig, ServerMessage } from './types';
-import { DiscoveredAppInternal, canLoadIcon, discoverApps, iconPathToDataUri } from './appDiscovery';
+import {
+  DiscoveredAppInternal,
+  canLoadIcon,
+  discoverApps,
+  discoverAppsAsync,
+  iconPathToDataUri
+} from './appDiscovery';
 
 const CONFIG_PATH = process.env.TAPBRIDGE_CONFIG || path.resolve(process.cwd(), 'config.json');
 
@@ -45,8 +51,8 @@ if (config.tls && !tlsEnabled) {
 }
 const { wss, tlsServer } = createWebSocketServer();
 
-const APP_CACHE_TTL_MS = 30_000;
-const APP_REFRESH_MS = 15_000;
+const APP_CACHE_TTL_MS = 60_000;
+const APP_REFRESH_MS = 60_000;
 let cachedApps: DiscoveredAppInternal[] | null = null;
 let cachedAppsAt = 0;
 let appsSignature = '';
@@ -54,12 +60,15 @@ const iconDataCache = new Map<string, string>();
 const authorizedSockets = new WeakSet<WebSocket>();
 const socketState = new WeakMap<WebSocket, { windowStart: number; count: number; invalidCount: number }>();
 
-const getLocalIps = () =>
-  Object.values(os.networkInterfaces())
+const getLocalIps = () => {
+  const ips = Object.values(os.networkInterfaces())
     .flat()
     .filter((iface) => iface && iface.family === 'IPv4' && !iface.internal)
     .map((iface) => iface?.address)
     .filter(Boolean) as string[];
+  const routable = ips.filter((ip) => !ip.startsWith('169.254.'));
+  return routable.length > 0 ? routable : ips;
+};
 
 function resolveAuthToken(configToken?: string) {
   const envToken = process.env.TAPBRIDGE_AUTH_TOKEN?.trim();
@@ -195,7 +204,11 @@ const parseClientMessage = (
     if (includeIcons !== undefined && typeof includeIcons !== 'boolean') {
       return { ok: false, error: 'Invalid list_apps payload' };
     }
-    return { ok: true, message: { type: 'list_apps', payload: { includeIcons } } };
+    const refresh = value.payload.refresh;
+    if (refresh !== undefined && typeof refresh !== 'boolean') {
+      return { ok: false, error: 'Invalid list_apps payload' };
+    }
+    return { ok: true, message: { type: 'list_apps', payload: { includeIcons, refresh } } };
   }
 
   if (type === 'launch') {
@@ -244,7 +257,7 @@ const isUrl = (target: string) => /^https?:\/\//i.test(target);
 const getAppsSignature = (apps: DiscoveredAppInternal[]) =>
   apps.map((app) => `${app.id}:${app.target}:${app.iconPath ?? ''}`).join('|');
 
-const getDiscoveredApps = (forceRefresh = false) => {
+const getDiscoveredApps = async (forceRefresh = false): Promise<DiscoveredAppInternal[]> => {
   const now = Date.now();
   const cacheValid = cachedApps && now - cachedAppsAt < APP_CACHE_TTL_MS;
 
@@ -252,9 +265,9 @@ const getDiscoveredApps = (forceRefresh = false) => {
     return cachedApps ?? [];
   }
 
-  const apps = discoverApps();
+  const apps = await discoverAppsAsync();
   cachedApps = apps;
-  cachedAppsAt = now;
+  cachedAppsAt = Date.now();
   appsSignature = getAppsSignature(apps);
   const activeIds = new Set(apps.map((app) => app.id));
   for (const id of iconDataCache.keys()) {
@@ -265,9 +278,12 @@ const getDiscoveredApps = (forceRefresh = false) => {
   return apps;
 };
 
-const refreshAppsCache = () => {
+let refreshInFlight = false;
+const refreshAppsCache = async () => {
+  if (refreshInFlight) return;
+  refreshInFlight = true;
   try {
-    const apps = discoverApps();
+    const apps = await discoverAppsAsync();
     const signature = getAppsSignature(apps);
     if (signature === appsSignature) return;
     cachedApps = apps;
@@ -278,12 +294,14 @@ const refreshAppsCache = () => {
     log(`Apps changed. Found ${apps.length} apps.`);
   } catch (error) {
     log('Failed to refresh apps', error);
+  } finally {
+    refreshInFlight = false;
   }
 };
 
 const findDiscoveredApp = (payload?: { id?: string; target?: string }) => {
   if (!payload) return null;
-  const apps = getDiscoveredApps(false);
+  const apps = cachedApps ?? discoverApps();
   if ('id' in payload && payload.id) {
     const foundById = apps.find((app) => app.id === payload.id);
     if (foundById) return foundById;
@@ -320,7 +338,7 @@ const streamIcons = (socket: WebSocket, apps: DiscoveredAppInternal[]) => {
     return;
   }
 
-  const BATCH_SIZE = 1;
+  const BATCH_SIZE = 8;
   let index = 0;
   const MAX_BUFFERED_BYTES = 512 * 1024;
 
@@ -346,7 +364,7 @@ const streamIcons = (socket: WebSocket, apps: DiscoveredAppInternal[]) => {
     }
 
     if (index < queue.length) {
-      setTimeout(sendBatch, 120);
+      setTimeout(sendBatch, 25);
     } else {
       socket.send(JSON.stringify({ type: 'app_icons_done', payload: { total } } satisfies ServerMessage));
     }
@@ -380,7 +398,12 @@ const openUrl = (url: string) => {
 const launchApp = (target: string, args: string[] = []) => {
   switch (process.platform) {
     case 'win32':
-      spawnDetached('cmd', ['/c', 'start', '""', target, ...args], { shell: true });
+      if (target.startsWith('shell:AppsFolder\\')) {
+        spawnDetached('explorer.exe', [target]);
+      } else {
+        const quoted = target.startsWith('"') && target.endsWith('"') ? target : `"${target}"`;
+        spawnDetached('cmd', ['/c', 'start', '""', quoted, ...args], { shell: true });
+      }
       break;
     case 'darwin':
       if (target.endsWith('.app') || !target.includes('/')) {
@@ -427,7 +450,7 @@ wss.on('connection', (socket, req) => {
 
   socket.send(JSON.stringify({ type: 'status', payload: { ok: true, message: 'connected' } } satisfies ServerMessage));
 
-  socket.on('message', (data) => {
+  socket.on('message', async (data) => {
     const state = getSocketState(socket);
     if (!checkRateLimit(socket, state)) return;
 
@@ -481,9 +504,11 @@ wss.on('connection', (socket, req) => {
 
     if (message.type === 'list_apps') {
       const includeIcons = message.payload?.includeIcons ?? false;
+      const refresh = message.payload?.refresh ?? false;
       const started = Date.now();
       try {
-        const appsInternal = getDiscoveredApps(false);
+        const appsInternal = await getDiscoveredApps(refresh);
+        if (socket.readyState !== WebSocket.OPEN) return;
         const apps = toPublicApps(appsInternal);
         const iconsTotal = countAppsWithIcons(appsInternal);
         socket.send(JSON.stringify({ type: 'apps', payload: { apps, iconsTotal } } satisfies ServerMessage));
@@ -493,7 +518,9 @@ wss.on('connection', (socket, req) => {
         }
       } catch (error) {
         log('Failed to list apps', error);
-        sendError(socket, 'Failed to list apps');
+        if (socket.readyState === WebSocket.OPEN) {
+          sendError(socket, 'Failed to list apps');
+        }
       }
       return;
     }
@@ -538,4 +565,9 @@ process.on('SIGINT', () => {
   process.exit(0);
 });
 
-setInterval(refreshAppsCache, APP_REFRESH_MS);
+void getDiscoveredApps(true).catch((error) => {
+  log('Initial app discovery failed', error);
+});
+setInterval(() => {
+  void refreshAppsCache();
+}, APP_REFRESH_MS);

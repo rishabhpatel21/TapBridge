@@ -46,7 +46,7 @@ export type ClientMessage =
         target: string;
       };
     }
-  | { type: 'list_apps'; payload?: { includeIcons?: boolean } };
+  | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } };
 
 export type AuthPayload = {
   token: string;

@@ -7,7 +7,8 @@ import { IconSpec } from '../types/launcher';
 const SVG_PREFIX = 'data:image/svg+xml;utf8,';
 
 export const Icon = ({ icon, size }: { icon: IconSpec; size: number }) => {
-  if ('uri' in icon && icon.uri) {
+  if ('uri' in icon) {
+    if (!icon.uri) return null;
     if (icon.uri.startsWith(SVG_PREFIX)) {
       try {
         const xml = decodeURIComponent(icon.uri.slice(SVG_PREFIX.length));

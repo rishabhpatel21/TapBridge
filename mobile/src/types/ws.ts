@@ -27,6 +27,7 @@ export type ListAppsMessage = {
   type: 'list_apps';
   payload?: {
     includeIcons?: boolean;
+    refresh?: boolean;
   };
 };
 

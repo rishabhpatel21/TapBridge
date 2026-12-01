@@ -105,15 +105,15 @@ export const AppPickerModal = ({
               ) : null}
               <Pressable
                 onPress={onRefresh}
-                disabled={iconsLoading || allIconsLoaded || totalWithIcons === 0}
+                disabled={loading || iconsLoading}
                 style={[
                   styles.actionButton,
-                  (iconsLoading || allIconsLoaded || totalWithIcons === 0) && styles.actionButtonDisabled
+                  (loading || iconsLoading) && styles.actionButtonDisabled
                 ]}
               >
-                <Ionicons name="image-outline" size={16} color={colors.textPrimary} />
+                <Ionicons name="refresh-outline" size={16} color={colors.textPrimary} />
                 <Text style={styles.actionText}>
-                  {allIconsLoaded ? 'Icons Ready' : totalWithIcons === 0 ? 'No Icons' : 'Load Icons'}
+                  {iconsLoading ? 'Loading...' : allIconsLoaded ? 'Refresh' : totalWithIcons === 0 ? 'Refresh' : 'Load Icons'}
                 </Text>
               </Pressable>
               <Pressable onPress={onClose} style={styles.closeButton}>
@@ -138,12 +138,18 @@ export const AppPickerModal = ({
               <ActivityIndicator color={colors.accent} />
               <Text style={styles.muted}>Scanning apps...</Text>
             </View>
-          ) : error ? (
+          ) : error && apps.length === 0 ? (
             <View style={styles.center}>
               <Text style={styles.error}>{error}</Text>
             </View>
           ) : (
-            <FlatList
+            <>
+              {error ? (
+                <View style={styles.center}>
+                  <Text style={styles.error}>{error}</Text>
+                </View>
+              ) : null}
+              <FlatList
               data={filtered}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.list}
@@ -173,6 +179,7 @@ export const AppPickerModal = ({
                 </Pressable>
               )}
             />
+            </>
           )}
         </View>
       </View>

@@ -221,19 +221,22 @@ const LauncherScreen = ({ navigation }: Props) => {
           onDragEnd={({ data }) => reorderItems(data)}
           contentContainerStyle={styles.list}
           columnWrapperStyle={styles.row}
-          renderItem={({ item, index, drag }) => (
-            <ScaleDecorator>
-              <AnimatedTile delay={index * 40} style={styles.tileWrap}>
-                <LauncherTile
-                  item={item}
-                  index={index}
-                  onPress={() => handleLaunch(item)}
-                  onLongPress={() => openEdit(item)}
-                  onDrag={drag}
-                />
-              </AnimatedTile>
-            </ScaleDecorator>
-          )}
+          renderItem={({ item, getIndex, drag }) => {
+            const index = getIndex() ?? 0;
+            return (
+              <ScaleDecorator>
+                <AnimatedTile delay={index * 40} style={styles.tileWrap}>
+                  <LauncherTile
+                    item={item}
+                    index={index}
+                    onPress={() => handleLaunch(item)}
+                    onLongPress={() => openEdit(item)}
+                    onDrag={drag}
+                  />
+                </AnimatedTile>
+              </ScaleDecorator>
+            );
+          }}
           ListEmptyComponent={() => (
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>No shortcuts yet</Text>
