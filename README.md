@@ -32,11 +32,22 @@ npm --prefix pc-client run build
 npm --prefix pc-client run start
 ```
 
-### 3. Run the Mobile App
+### 3. Run the Mobile App (Expo Development Build)
+
+Native handshake-level TLS SPKI certificate pinning requires an Expo Development Build (Expo Go is not supported for pinned `wss://` connections and will fail closed):
 
 ```powershell
 cd mobile
-npx expo start
+# Android Dev Client (requires Android SDK + JDK)
+npx expo prebuild --platform android
+npx expo run:android
+
+# iOS Dev Client (macOS + Xcode required)
+npx expo prebuild --platform ios
+npx expo run:ios
+
+# Or start Metro once Dev Client is installed
+npx expo start --dev-client
 ```
 
 ## Pairing & Authentication Workflow

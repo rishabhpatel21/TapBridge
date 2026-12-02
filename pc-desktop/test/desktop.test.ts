@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {
   DesktopStatePayload,
   PairingActionGuard,
+  clampPairingTtlMs,
   enrichStateWithQr,
-  validateDeviceRenameInput
+  isSafeQrDataUrl,
+  validateDeviceId,
+  validateDeviceRenameInput,
+  validateSessionId
 } from '../src/desktopBridge';
 
 const sampleState = (state: string, qrPayload?: string): DesktopStatePayload => ({
@@ -17,6 +21,8 @@ const sampleState = (state: string, qrPayload?: string): DesktopStatePayload => 
     pcId: 'pc_1234',
     pcName: 'TestPC',
     certFingerprint: 'AA:BB:CC',
+    spkiPin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+    pinFormat: 'spki-sha256',
     transportMode: 'wss',
     pairingEnabled: true,
     pairingTtlMs: 120000,
@@ -67,4 +73,16 @@ test('validateDeviceRenameInput rejects invalid device IDs and empty/control-cha
     deviceId: 'dev_0123456789abcdef',
     name: 'Pixel9'
   });
+});
+
+test('AUD-04: desktopBridge strictly validates IDs, TTLs, and QR data URIs', () => {
+  assert.equal(validateDeviceId(' dev_0123456789abcdef '), 'dev_0123456789abcdef');
+  assert.throws(() => validateDeviceId('dev_short'));
+  assert.equal(validateSessionId('0123456789abcdef0123456789abcdef'), '0123456789abcdef0123456789abcdef');
+  assert.throws(() => validateSessionId('../etc/passwd'));
+  assert.equal(clampPairingTtlMs(1000), 30_000);
+  assert.equal(clampPairingTtlMs(9999999), 600_000);
+  assert.throws(() => clampPairingTtlMs('abc'));
+  assert.equal(isSafeQrDataUrl('data:image/png;base64,iVBORw0KGgo='), true);
+  assert.equal(isSafeQrDataUrl('javascript:alert(1)'), false);
 });

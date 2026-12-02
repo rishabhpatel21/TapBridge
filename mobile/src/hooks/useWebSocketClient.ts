@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusVariant } from '../components/StatusPill';
 import { hmacSha256Hex } from '../services/cryptoHmac';
+import { isInsecureDevWsAllowed, isValidSpkiPin } from '../services/qrParser';
 import { secureCredentialStore } from '../services/secureCredentialStore';
-import { SavedPcRecord } from '../types/pairing';
+import {
+  createSecureWebSocketClient,
+  formatWebSocketUrl,
+  mapSecureSocketErrorMessage,
+  SecureWebSocketClient
+} from '../services/secureWebSocket';
+import { SavedPcRecord, SecureSocketErrorCode } from '../types/pairing';
 import { ClientMessage, ServerMessage } from '../types/ws';
 
 export type ConnectionPhase =
@@ -25,11 +32,18 @@ type Options = {
     pcName: string;
     deviceId: string;
     credentialVersion: number;
+    verifiedTls: boolean;
   }) => void;
   onRevoked?: (message: string) => void;
 };
 
-const normalizeFp = (fp: string): string => fp.trim().toUpperCase();
+const NON_RETRYABLE_TLS_ERRORS = new Set<SecureSocketErrorCode>([
+  'CERTIFICATE_PIN_MISMATCH',
+  'CERTIFICATE_EXPIRED',
+  'CERTIFICATE_INVALID',
+  'HOSTNAME_MISMATCH',
+  'TLS_UNSUPPORTED'
+]);
 
 export const useWebSocketClient = ({
   targetPc,
@@ -39,10 +53,17 @@ export const useWebSocketClient = ({
   onRevoked
 }: Options) => {
   const [status, setStatus] = useState<StatusVariant>('disconnected');
-  const [connectionPhase, setConnectionPhase] = useState<ConnectionPhase>('disconnected');
-  const [error, setError] = useState<string | null>(null);
+  const [connectionPhase, setConnectionPhaseState] = useState<ConnectionPhase>('disconnected');
+  const phaseRef = useRef<ConnectionPhase>('disconnected');
+  const setConnectionPhase = useCallback((next: ConnectionPhase) => {
+    phaseRef.current = next;
+    setConnectionPhaseState(next);
+  }, []);
 
-  const socketRef = useRef<WebSocket | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tlsErrorCode, setTlsErrorCode] = useState<SecureSocketErrorCode | null>(null);
+
+  const clientRef = useRef<SecureWebSocketClient | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const authTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,7 +109,7 @@ export const useWebSocketClient = ({
     }
   }, []);
 
-  const closeActiveSocket = useCallback((reason = 'client_close') => {
+  const closeActiveClient = useCallback((reason = 'client_close') => {
     authenticatedRef.current = false;
     if (authTimerRef.current) {
       clearTimeout(authTimerRef.current);
@@ -98,15 +119,15 @@ export const useWebSocketClient = ({
       clearInterval(pingTimerRef.current);
       pingTimerRef.current = null;
     }
-    const ws = socketRef.current;
-    socketRef.current = null;
-    if (ws) {
-      ws.onopen = null;
-      ws.onmessage = null;
-      ws.onerror = null;
-      ws.onclose = null;
+    const client = clientRef.current;
+    clientRef.current = null;
+    if (client) {
+      client.onOpen(() => {});
+      client.onMessage(() => {});
+      client.onError(() => {});
+      client.onClose(() => {});
       try {
-        ws.close(1000, reason);
+        client.close(1000, reason);
       } catch {
         // ignore close failures
       }
@@ -118,11 +139,12 @@ export const useWebSocketClient = ({
     shouldReconnectRef.current = false;
     reconnectAttemptRef.current = 0;
     clearTimers();
-    closeActiveSocket('manual_disconnect');
+    closeActiveClient('manual_disconnect');
     setStatus('disconnected');
     setConnectionPhase('disconnected');
     setError(null);
-  }, [clearTimers, closeActiveSocket]);
+    setTlsErrorCode(null);
+  }, [clearTimers, closeActiveClient, setConnectionPhase]);
 
   const openConnection = useCallback(
     async (pcOverride?: SavedPcRecord) => {
@@ -131,16 +153,41 @@ export const useWebSocketClient = ({
         setStatus('disconnected');
         setConnectionPhase('disconnected');
         setError('No paired PC selected.');
+        setTlsErrorCode(null);
         return;
       }
 
       const gen = ++connectionGenRef.current;
       clearTimers();
-      closeActiveSocket('reconnect_reset');
+      closeActiveClient('reconnect_reset');
       shouldReconnectRef.current = true;
       setError(null);
+      setTlsErrorCode(null);
+
+      if (!pc.useTls && !isInsecureDevWsAllowed()) {
+        shouldReconnectRef.current = false;
+        setStatus('error');
+        setConnectionPhase('security_error');
+        setTlsErrorCode('TLS_UNSUPPORTED');
+        setError('Plaintext ws:// connections are disabled. Re-pair with TLS (wss://).');
+        return;
+      }
+
+      if (!isValidSpkiPin(pc.spkiPin) || pc.pinFormat !== 'spki-sha256') {
+        shouldReconnectRef.current = false;
+        setStatus('error');
+        setConnectionPhase('security_error');
+        setTlsErrorCode('CERTIFICATE_INVALID');
+        setError(
+          !pc.spkiPin
+            ? 'This saved PC uses legacy v2 pairing without a native SPKI pin. Re-pair with a v3 QR code.'
+            : 'Saved SPKI pin format is invalid. Re-pair with a v3 QR code.'
+        );
+        return;
+      }
+
       setStatus('connecting');
-      setConnectionPhase('connecting');
+      setConnectionPhase('verifying_identity');
 
       const credResult = await secureCredentialStore.getPcCredential(pc.pcId);
       if (gen !== connectionGenRef.current) return;
@@ -148,11 +195,13 @@ export const useWebSocketClient = ({
       if (!credResult.ok) {
         shouldReconnectRef.current = false;
         const msg =
-          credResult.reason === 'corrupted'
-            ? 'Stored device credential is corrupted. Pair this device again.'
-            : credResult.reason === 'unavailable'
-              ? 'OS SecureStore is unavailable. Pair this device again.'
-              : 'No credential found for this PC. Pair this device first.';
+          credResult.reason === 'legacy_unpinned'
+            ? 'Stored credential requires upgrade to v3 native SPKI pinning. Re-pair this device.'
+            : credResult.reason === 'corrupted'
+              ? 'Stored device credential is corrupted. Pair this device again.'
+              : credResult.reason === 'unavailable'
+                ? 'OS SecureStore is unavailable. Pair this device again.'
+                : 'No credential found for this PC. Pair this device first.';
         setStatus('error');
         setConnectionPhase('security_error');
         setError(msg);
@@ -160,29 +209,30 @@ export const useWebSocketClient = ({
       }
 
       const storedSecrets = credResult.secrets;
-      const expectedFingerprint = normalizeFp(pc.certFingerprint);
-      if (normalizeFp(storedSecrets.certFingerprint) !== expectedFingerprint) {
+      if (
+        !isValidSpkiPin(storedSecrets.spkiPin) ||
+        storedSecrets.spkiPin !== pc.spkiPin ||
+        storedSecrets.pinFormat !== 'spki-sha256'
+      ) {
         shouldReconnectRef.current = false;
         setStatus('error');
         setConnectionPhase('security_error');
-        setError('Stored certificate fingerprint mismatch. Pair this device again.');
+        setTlsErrorCode('CERTIFICATE_PIN_MISMATCH');
+        setError('PC security identity has changed. Connection blocked.');
         return;
       }
 
       const scheme = pc.useTls ? 'wss' : 'ws';
-      const url = `${scheme}://${pc.ip}:${pc.port}`;
+      const url = formatWebSocketUrl(scheme, pc.ip, pc.port);
 
-      let ws: WebSocket;
-      try {
-        ws = new WebSocket(url);
-      } catch (err) {
-        setStatus('error');
-        setConnectionPhase('error');
-        setError(err instanceof Error ? err.message : 'Unable to initialize WebSocket');
-        return;
-      }
-
-      socketRef.current = ws;
+      const client = createSecureWebSocketClient({
+        url,
+        expectedPin: storedSecrets.spkiPin,
+        pinFormat: 'spki-sha256',
+        timeoutMs: 12_000,
+        allowInsecureDevWs: !pc.useTls
+      });
+      clientRef.current = client;
 
       const scheduleReconnect = () => {
         if (!shouldReconnectRef.current || gen !== connectionGenRef.current) return;
@@ -198,31 +248,42 @@ export const useWebSocketClient = ({
         }, delay);
       };
 
-      ws.onopen = () => {
+      let tlsOpenConfirmed = false;
+
+      client.onOpen(() => {
         if (gen !== connectionGenRef.current) return;
+        tlsOpenConfirmed = true;
         setStatus('connecting');
-        setConnectionPhase('verifying_identity');
+        setConnectionPhase('authenticating');
         authTimerRef.current = setTimeout(() => {
           if (!authenticatedRef.current && gen === connectionGenRef.current) {
             setError('Authentication timed out waiting for PC challenge.');
-            closeActiveSocket('auth_timeout');
+            closeActiveClient('auth_timeout');
             scheduleReconnect();
           }
         }, 15_000);
-      };
+      });
 
-      ws.onerror = () => {
+      client.onError((sockErr) => {
         if (gen !== connectionGenRef.current) return;
+        authenticatedRef.current = false;
+        setTlsErrorCode(sockErr.code);
+        const message = mapSecureSocketErrorMessage(sockErr);
+        setError(message);
+
+        if (NON_RETRYABLE_TLS_ERRORS.has(sockErr.code)) {
+          shouldReconnectRef.current = false;
+          setStatus('error');
+          setConnectionPhase('security_error');
+          closeActiveClient(sockErr.code);
+          return;
+        }
+
         setStatus('error');
         setConnectionPhase('error');
-        setError(
-          pc.useTls
-            ? 'Secure WebSocket connection failed. Verify the PC is online and its TLS certificate is trusted.'
-            : 'WebSocket connection failed. Verify PC address and Wi-Fi.'
-        );
-      };
+      });
 
-      ws.onclose = () => {
+      client.onClose(() => {
         if (gen !== connectionGenRef.current) return;
         if (pingTimerRef.current) {
           clearInterval(pingTimerRef.current);
@@ -232,23 +293,23 @@ export const useWebSocketClient = ({
           clearTimeout(authTimerRef.current);
           authTimerRef.current = null;
         }
-        socketRef.current = null;
+        clientRef.current = null;
         authenticatedRef.current = false;
         if (shouldReconnectRef.current) {
           scheduleReconnect();
         } else if (
-          connectionPhase !== 'revoked' &&
-          connectionPhase !== 'security_error'
+          phaseRef.current !== 'revoked' &&
+          phaseRef.current !== 'security_error'
         ) {
           setStatus('disconnected');
         }
-      };
+      });
 
-      ws.onmessage = (event) => {
-        if (gen !== connectionGenRef.current || typeof event.data !== 'string') return;
+      client.onMessage((raw) => {
+        if (gen !== connectionGenRef.current || !tlsOpenConfirmed) return;
         let msg: ServerMessage;
         try {
-          msg = JSON.parse(event.data) as ServerMessage;
+          msg = JSON.parse(raw) as ServerMessage;
         } catch {
           return;
         }
@@ -258,58 +319,49 @@ export const useWebSocketClient = ({
             shouldReconnectRef.current = false;
             setStatus('error');
             setConnectionPhase('security_error');
+            setTlsErrorCode('TLS_UNSUPPORTED');
             setError('Security violation: PC refused TLS transport.');
-            closeActiveSocket('tls_downgrade_blocked');
+            closeActiveClient('tls_downgrade_blocked');
             return;
           }
-          if (
-            msg.payload.pcId !== pc.pcId ||
-            normalizeFp(msg.payload.certFingerprint) !== expectedFingerprint
-          ) {
+          if (msg.payload.pcId !== pc.pcId || msg.payload.spkiPin !== storedSecrets.spkiPin) {
             shouldReconnectRef.current = false;
             setStatus('error');
             setConnectionPhase('security_error');
-            setError(
-              'Security error: PC certificate fingerprint changed or does not match paired PC.'
-            );
-            closeActiveSocket('fingerprint_mismatch');
+            setTlsErrorCode('CERTIFICATE_PIN_MISMATCH');
+            setError('PC security identity has changed. Connection blocked.');
+            closeActiveClient('pin_mismatch');
             return;
           }
           return;
         }
 
         if (msg.type === 'auth.challenge') {
-          if (
-            msg.payload.pcId !== pc.pcId ||
-            normalizeFp(msg.payload.certFingerprint) !== expectedFingerprint
-          ) {
+          if (msg.payload.pcId !== pc.pcId || msg.payload.spkiPin !== storedSecrets.spkiPin) {
             shouldReconnectRef.current = false;
             setStatus('error');
             setConnectionPhase('security_error');
-            setError('Security error: auth challenge PC identity mismatch.');
-            closeActiveSocket('challenge_identity_mismatch');
+            setTlsErrorCode('CERTIFICATE_PIN_MISMATCH');
+            setError('PC security identity has changed. Connection blocked.');
+            closeActiveClient('challenge_pin_mismatch');
             return;
           }
           setStatus('connecting');
           setConnectionPhase('authenticating');
           const proof = hmacSha256Hex(
             storedSecrets.credential,
-            `${msg.payload.nonce}|${storedSecrets.deviceId}|${expectedFingerprint}`
+            `${msg.payload.nonce}|${storedSecrets.deviceId}|${storedSecrets.spkiPin}`
           );
-          try {
-            ws.send(
-              JSON.stringify({
-                type: 'auth.response',
-                payload: {
-                  deviceId: storedSecrets.deviceId,
-                  nonce: msg.payload.nonce,
-                  proof
-                }
-              })
-            );
-          } catch {
-            // socket close will trigger retry
-          }
+          client.send(
+            JSON.stringify({
+              type: 'auth.response',
+              payload: {
+                deviceId: storedSecrets.deviceId,
+                nonce: msg.payload.nonce,
+                proof
+              }
+            })
+          );
           return;
         }
 
@@ -323,14 +375,11 @@ export const useWebSocketClient = ({
           setStatus('connected');
           setConnectionPhase('authenticated');
           setError(null);
+          setTlsErrorCode(null);
 
           pingTimerRef.current = setInterval(() => {
-            if (ws.readyState === WebSocket.OPEN && authenticatedRef.current) {
-              try {
-                ws.send(JSON.stringify({ type: 'ping' }));
-              } catch {
-                // ignore
-              }
+            if (client.isConnected() && authenticatedRef.current) {
+              client.send(JSON.stringify({ type: 'ping' }));
             }
           }, 10_000);
 
@@ -338,7 +387,8 @@ export const useWebSocketClient = ({
             pcId: msg.payload.pcId,
             pcName: msg.payload.pcName,
             deviceId: msg.payload.deviceId,
-            credentialVersion: msg.payload.credentialVersion
+            credentialVersion: msg.payload.credentialVersion,
+            verifiedTls: pc.useTls
           });
           return;
         }
@@ -350,7 +400,7 @@ export const useWebSocketClient = ({
           setStatus('error');
           setConnectionPhase(isRevoked ? 'revoked' : 'security_error');
           setError(msg.payload.message);
-          closeActiveSocket(msg.payload.code);
+          closeActiveClient(msg.payload.code);
           if (isRevoked) {
             onRevokedRef.current?.(msg.payload.message);
           }
@@ -358,9 +408,11 @@ export const useWebSocketClient = ({
         }
 
         onMessageRef.current?.(msg);
-      };
+      });
+
+      client.connect();
     },
-    [clearTimers, closeActiveSocket, connectionPhase]
+    [clearTimers, closeActiveClient, setConnectionPhase]
   );
 
   const connect = useCallback(
@@ -372,16 +424,11 @@ export const useWebSocketClient = ({
   );
 
   const send = useCallback((message: ClientMessage) => {
-    const ws = socketRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN || !authenticatedRef.current) {
+    const client = clientRef.current;
+    if (!client || !client.isConnected() || !authenticatedRef.current) {
       return false;
     }
-    try {
-      ws.send(JSON.stringify(message));
-      return true;
-    } catch {
-      return false;
-    }
+    return client.send(JSON.stringify(message));
   }, []);
 
   useEffect(() => {
@@ -394,7 +441,7 @@ export const useWebSocketClient = ({
       connectionGenRef.current += 1;
       shouldReconnectRef.current = false;
       clearTimers();
-      closeActiveSocket('unmount');
+      closeActiveClient('unmount');
     };
     // Intentionally track targetPc?.pcId + autoConnect so metadata updates don't flap socket
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -404,6 +451,7 @@ export const useWebSocketClient = ({
     status,
     connectionPhase,
     error,
+    tlsErrorCode,
     connect,
     disconnect,
     send

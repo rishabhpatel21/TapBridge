@@ -425,7 +425,11 @@ const renderPairStagePlaceholder = (container, state) => {
   const stageSubtitle = el('pair-stage-subtitle');
   const viewDevicesBtn = el('btn-view-devices');
 
-  if (pairing.state === 'qr_generated' && pairing.qrDataUrl) {
+  if (
+    pairing.state === 'qr_generated' &&
+    typeof pairing.qrDataUrl === 'string' &&
+    /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(pairing.qrDataUrl)
+  ) {
     lastRenderedStageKey = '';
     qrBox.className = 'qr-box';
     qrImg.src = pairing.qrDataUrl;

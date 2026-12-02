@@ -74,14 +74,53 @@ const OID_SERVER_AUTH = '1.3.6.1.5.5.7.3.1';
 const buildName = (commonName: string) =>
   derSeq(derSet(derSeq(derOid(OID_COMMON_NAME), derUtf8(commonName))));
 
+const parseIpv6Bytes = (rawIp: string): number[] | null => {
+  const clean = rawIp.split('%')[0].toLowerCase();
+  if (!net.isIPv6(clean)) return null;
+  const parts = clean.split('::');
+  if (parts.length > 2) return null;
+  const left = parts[0] ? parts[0].split(':').filter(Boolean) : [];
+  const right = parts[1] ? parts[1].split(':').filter(Boolean) : [];
+  const expand = (groups: string[]) => {
+    const out: number[] = [];
+    for (const g of groups) {
+      if (g.includes('.')) {
+        const octs = g.split('.').map(Number);
+        if (octs.length !== 4) return null;
+        out.push((octs[0] << 8) | octs[1], (octs[2] << 8) | octs[3]);
+      } else {
+        out.push(parseInt(g, 16));
+      }
+    }
+    return out;
+  };
+  const leftNums = expand(left);
+  const rightNums = expand(right);
+  if (!leftNums || !rightNums) return null;
+  const missing = 8 - (leftNums.length + rightNums.length);
+  if (missing < 0) return null;
+  const full = [...leftNums, ...new Array<number>(missing).fill(0), ...rightNums];
+  const bytes: number[] = [];
+  for (const word of full) {
+    bytes.push((word >> 8) & 0xff, word & 0xff);
+  }
+  return bytes;
+};
+
 const buildSanExtension = (dnsNames: string[], ipAddresses: string[]) => {
   const entries: Buffer[] = [];
   for (const dns of dnsNames) {
     entries.push(derTag(0x82, Buffer.from(dns, 'ascii')));
   }
   for (const ip of ipAddresses) {
-    if (net.isIPv4(ip)) {
-      entries.push(derTag(0x87, Buffer.from(ip.split('.').map(Number))));
+    const clean = ip.split('%')[0];
+    if (net.isIPv4(clean)) {
+      entries.push(derTag(0x87, Buffer.from(clean.split('.').map(Number))));
+    } else {
+      const ipv6Bytes = parseIpv6Bytes(clean);
+      if (ipv6Bytes) {
+        entries.push(derTag(0x87, Buffer.from(ipv6Bytes)));
+      }
     }
   }
   return derSeq(derOid(OID_SUBJECT_ALT_NAME), derOctetString(derSeq(...entries)));
@@ -103,12 +142,17 @@ export const formatFingerprint = (der: Buffer): string => {
   return hex.match(/.{2}/g)?.join(':') ?? hex;
 };
 
+export const computeSpkiPin = (spkiDer: Buffer): string =>
+  crypto.createHash('sha256').update(spkiDer).digest('base64');
+
 export type GeneratedTlsIdentity = {
   pcId: string;
   pcName: string;
   certPem: string;
   keyPem: string;
   certFingerprint: string;
+  spkiPin: string;
+  pinFormat: 'spki-sha256';
   expiresAt: number;
 };
 
@@ -116,21 +160,32 @@ export const generateSelfSignedTlsIdentity = (options: {
   pcName?: string;
   ips?: string[];
   validityDays?: number;
+  existingKeyPem?: string;
+  notBefore?: Date;
+  notAfter?: Date;
+  includeLoopbackSans?: boolean;
 } = {}): GeneratedTlsIdentity => {
   const pcName = options.pcName || os.hostname() || 'TapBridge-PC';
   const validityDays = options.validityDays ?? 365;
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const keyPair = options.existingKeyPem
+    ? {
+        privateKey: crypto.createPrivateKey(options.existingKeyPem),
+        publicKey: crypto.createPublicKey(options.existingKeyPem)
+      }
+    : crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { publicKey, privateKey } = keyPair;
 
   const spkiDer = publicKey.export({ type: 'spki', format: 'der' });
-  const keyPem = privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+  const keyPem =
+    options.existingKeyPem ?? (privateKey.export({ type: 'pkcs8', format: 'pem' }) as string);
 
   const serial = crypto.randomBytes(16);
   serial[0] &= 0x7f;
   if (serial[0] === 0) serial[0] = 1;
 
   const now = new Date();
-  const notBefore = new Date(now.getTime() - 60_000);
-  const notAfter = new Date(now.getTime() + validityDays * 86_400_000);
+  const notBefore = options.notBefore ?? new Date(now.getTime() - 60_000);
+  const notAfter = options.notAfter ?? new Date(now.getTime() + validityDays * 86_400_000);
 
   const algId = derSeq(derOid(OID_ECDSA_WITH_SHA256));
   const issuer = buildName(`TapBridge (${pcName})`);
@@ -141,19 +196,25 @@ export const generateSelfSignedTlsIdentity = (options: {
     Buffer.from([0x01, 0x01, 0xff]), // critical = TRUE
     derOctetString(derSeq())
   );
-  // KeyUsage: digitalSignature (bit 0) + keyEncipherment (bit 2) + keyCertSign (bit 5) = 0xA4
+  // KeyUsage (leaf CA:FALSE): digitalSignature (bit 0) + keyEncipherment (bit 2) = 0xA0 (5 unused bits)
   const keyUsage = derSeq(
     derOid(OID_KEY_USAGE),
     Buffer.from([0x01, 0x01, 0xff]),
-    derOctetString(derTag(0x03, Buffer.from([0x02, 0xa4])))
+    derOctetString(derTag(0x03, Buffer.from([0x05, 0xa0])))
   );
   const extKeyUsage = derSeq(
     derOid(OID_EXT_KEY_USAGE),
     derOctetString(derSeq(derOid(OID_SERVER_AUTH)))
   );
 
-  const uniqueIps = Array.from(new Set(['127.0.0.1', ...(options.ips ?? [])]));
-  const sanExt = buildSanExtension(['localhost', pcName], uniqueIps);
+  const includeLoopbackSans = options.includeLoopbackSans ?? true;
+  const uniqueIps = Array.from(
+    new Set(includeLoopbackSans ? ['127.0.0.1', '::1', ...(options.ips ?? [])] : options.ips ?? [])
+  );
+  const dnsCandidates = Array.from(
+    new Set(includeLoopbackSans ? ['localhost', pcName].filter(Boolean) : [pcName].filter(Boolean))
+  );
+  const sanExt = buildSanExtension(dnsCandidates, uniqueIps);
   const extensions = derTag(0xa3, derSeq(basicConstraints, keyUsage, extKeyUsage, sanExt));
 
   const tbsCertificate = derSeq(
@@ -174,6 +235,7 @@ export const generateSelfSignedTlsIdentity = (options: {
   const certDer = derSeq(tbsCertificate, algId, derBitString(sigDer));
   const certPem = derToPem('CERTIFICATE', certDer);
   const certFingerprint = formatFingerprint(certDer);
+  const spkiPin = computeSpkiPin(spkiDer);
   const pcId = `pc_${crypto.createHash('sha256').update(spkiDer).digest('hex').slice(0, 12)}`;
 
   return {
@@ -182,6 +244,8 @@ export const generateSelfSignedTlsIdentity = (options: {
     certPem,
     keyPem,
     certFingerprint,
+    spkiPin,
+    pinFormat: 'spki-sha256',
     expiresAt: notAfter.getTime()
   };
 };
@@ -189,6 +253,38 @@ export const generateSelfSignedTlsIdentity = (options: {
 const TLS_KEY_SECRET = 'tls:privateKeyPem';
 const TLS_META_FILE = 'tls.identity.json';
 const TLS_CERT_FILE = 'server.crt';
+
+const certCoversRequiredSans = (certPem: string, requiredIps: string[], dnsName: string): boolean => {
+  try {
+    const x509 = new crypto.X509Certificate(certPem);
+    const sanStr = x509.subjectAltName ?? '';
+    const sanIpv6Bytes = sanStr
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry.startsWith('IP Address:'))
+      .map((entry) => parseIpv6Bytes(entry.slice('IP Address:'.length).trim()))
+      .filter((b): b is number[] => Boolean(b))
+      .map((b) => Buffer.from(b).toString('hex'));
+
+    for (const ip of requiredIps) {
+      const clean = ip.split('%')[0];
+      if (net.isIPv4(clean)) {
+        if (!sanStr.includes(`IP Address:${clean}`)) return false;
+      } else {
+        const bytes = parseIpv6Bytes(clean);
+        if (!bytes) return false;
+        const hex = Buffer.from(bytes).toString('hex');
+        if (!sanIpv6Bytes.includes(hex)) return false;
+      }
+    }
+    if (dnsName && !sanStr.includes(`DNS:${dnsName}`)) {
+      return false;
+    }
+    return sanStr.includes('DNS:localhost');
+  } catch {
+    return false;
+  }
+};
 
 export const loadOrCreateTlsIdentity = (options: {
   dataDir: string;
@@ -199,6 +295,8 @@ export const loadOrCreateTlsIdentity = (options: {
 }): GeneratedTlsIdentity => {
   const certPath = path.join(options.dataDir, TLS_CERT_FILE);
   const metaPath = path.join(options.dataDir, TLS_META_FILE);
+  const pcName = options.pcName || os.hostname() || 'TapBridge-PC';
+  const requiredIps = Array.from(new Set(['127.0.0.1', ...(options.ips ?? [])]));
 
   const existingKey = options.secretStore.getSecret(TLS_KEY_SECRET);
   if (!options.ephemeral && existingKey && fs.existsSync(certPath) && fs.existsSync(metaPath)) {
@@ -207,30 +305,55 @@ export const loadOrCreateTlsIdentity = (options: {
       const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
         pcId: string;
         pcName: string;
+        spkiPin?: string;
         expiresAt: number;
       };
+      const x509 = new crypto.X509Certificate(certPem);
+      const spkiDer = x509.publicKey.export({ type: 'spki', format: 'der' });
+      const spkiPin = computeSpkiPin(spkiDer);
       const certDer = pemToDer(certPem);
       const certFingerprint = formatFingerprint(certDer);
-      if (meta.pcId && meta.expiresAt > Date.now() + 7 * 86_400_000) {
+      const validFromMs = Date.parse(x509.validFrom);
+      const validToMs = Date.parse(x509.validTo);
+      const nowMs = Date.now();
+      const privateKeyMatches = x509.checkPrivateKey(crypto.createPrivateKey(existingKey));
+      const hasInvalidCaUsage = Boolean(x509.keyUsage?.includes('Certificate Sign'));
+      if (
+        meta.pcId &&
+        privateKeyMatches &&
+        !hasInvalidCaUsage &&
+        Number.isFinite(validFromMs) &&
+        Number.isFinite(validToMs) &&
+        validFromMs <= nowMs &&
+        validToMs > nowMs + 7 * 86_400_000 &&
+        meta.expiresAt > nowMs + 7 * 86_400_000 &&
+        certCoversRequiredSans(certPem, requiredIps, pcName)
+      ) {
         return {
           pcId: meta.pcId,
           pcName: options.pcName || meta.pcName,
           certPem,
           keyPem: existingKey,
           certFingerprint,
+          spkiPin,
+          pinFormat: 'spki-sha256',
           expiresAt: meta.expiresAt
         };
       }
     } catch {
-      // Regenerate below if corrupted
+      // Regenerate below if corrupted or SANs changed
     }
   }
 
+  // Re-use persistent private key when refreshing SANs/renewing cert so SPKI pin stays stable.
   const generated = generateSelfSignedTlsIdentity({
-    pcName: options.pcName,
-    ips: options.ips
+    pcName,
+    ips: options.ips,
+    existingKeyPem: existingKey ?? undefined
   });
-  options.secretStore.setSecret(TLS_KEY_SECRET, generated.keyPem);
+  if (!existingKey) {
+    options.secretStore.setSecret(TLS_KEY_SECRET, generated.keyPem);
+  }
 
   if (!options.ephemeral) {
     fs.mkdirSync(options.dataDir, { recursive: true });
@@ -242,6 +365,8 @@ export const loadOrCreateTlsIdentity = (options: {
           pcId: generated.pcId,
           pcName: generated.pcName,
           certFingerprint: generated.certFingerprint,
+          spkiPin: generated.spkiPin,
+          pinFormat: generated.pinFormat,
           expiresAt: generated.expiresAt
         },
         null,

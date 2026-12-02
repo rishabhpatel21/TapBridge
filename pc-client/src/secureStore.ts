@@ -16,11 +16,21 @@ type VaultFile = {
 const SERVICE_NAME = 'com.tapbridge.pc-client';
 const ACCOUNT_NAME = 'master-key';
 
+const assertNotSymlink = (targetPath: string) => {
+  if (fs.existsSync(targetPath)) {
+    const stat = fs.lstatSync(targetPath);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Security error: refusing symbolic link at ${targetPath}`);
+    }
+  }
+};
+
 const createDpapiProvider = (keyFilePath: string): MasterKeyProvider => ({
   name: 'windows-dpapi',
   loadOrCreateMasterKey: () => {
     const dir = path.dirname(keyFilePath);
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    assertNotSymlink(keyFilePath);
 
     if (fs.existsSync(keyFilePath)) {
       const psUnprotect = `
@@ -66,57 +76,97 @@ $enc = [System.Security.Cryptography.ProtectedData]::Protect($raw, $null, [Syste
         timeout: 10_000
       }
     );
+    try {
+      fs.chmodSync(keyFilePath, 0o600);
+    } catch {
+      // ignore chmod failures on Windows
+    }
     return masterKey;
   }
 });
 
-const createKeychainProvider = (): MasterKeyProvider => ({
+const createKeychainProvider = (vaultExists: () => boolean): MasterKeyProvider => ({
   name: 'macos-keychain',
   loadOrCreateMasterKey: () => {
+    let notFound = false;
     try {
       const existing = execFileSync(
         'security',
         ['find-generic-password', '-s', SERVICE_NAME, '-a', ACCOUNT_NAME, '-w'],
-        { timeout: 5_000 }
+        { timeout: 5_000, stdio: ['ignore', 'pipe', 'pipe'] }
       )
         .toString('utf8')
         .trim();
       const buf = Buffer.from(existing, 'base64');
-      if (buf.length === 32) return buf;
-    } catch {
-      // Not yet stored
+      if (buf.length !== 32) {
+        throw new Error('Corrupted macOS Keychain master key');
+      }
+      return buf;
+    } catch (err) {
+      const e = err as { status?: number; code?: string; message?: string };
+      // status 44 (errSecItemNotFound) is the only case where generating a new key is safe.
+      if (e.code !== 'ENOENT' && e.status === 44) {
+        notFound = true;
+      } else {
+        throw new Error(`macOS Keychain lookup failed (${e.message || 'access denied or locked'})`);
+      }
+    }
+    if (!notFound || vaultExists()) {
+      throw new Error('Refusing to overwrite existing encrypted vault with a new Keychain key');
     }
     const masterKey = crypto.randomBytes(32);
     execFileSync(
       'security',
-      ['add-generic-password', '-U', '-s', SERVICE_NAME, '-a', ACCOUNT_NAME, '-w', masterKey.toString('base64')],
-      { timeout: 5_000 }
+      ['add-generic-password', '-s', SERVICE_NAME, '-a', ACCOUNT_NAME, '-w', masterKey.toString('base64')],
+      { timeout: 5_000, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     return masterKey;
   }
 });
 
-const createLibsecretProvider = (): MasterKeyProvider => ({
+const createLibsecretProvider = (vaultExists: () => boolean): MasterKeyProvider => ({
   name: 'linux-libsecret',
   loadOrCreateMasterKey: () => {
+    let notFound = false;
     try {
       const existing = execFileSync(
         'secret-tool',
         ['lookup', 'service', SERVICE_NAME, 'account', ACCOUNT_NAME],
-        { timeout: 5_000 }
+        { timeout: 5_000, stdio: ['ignore', 'pipe', 'pipe'] }
       )
         .toString('utf8')
         .trim();
-      const buf = Buffer.from(existing, 'base64');
-      if (buf.length === 32) return buf;
-    } catch {
-      // Not yet stored or secret-tool unavailable
+      if (!existing) {
+        notFound = true;
+      } else {
+        const buf = Buffer.from(existing, 'base64');
+        if (buf.length !== 32) {
+          throw new Error('Corrupted Linux keyring master key');
+        }
+        return buf;
+      }
+    } catch (err) {
+      const e = err as { status?: number; code?: string; stderr?: Buffer; message?: string };
+      const stderrText = e.stderr ? e.stderr.toString('utf8').trim() : '';
+      // secret-tool exits 1 with empty stderr when item is absent; non-empty stderr or ENOENT means locked/missing daemon/CLI.
+      if (e.code === 'ENOENT') {
+        throw new Error('Linux secret-tool CLI is unavailable; cannot unlock secret store');
+      }
+      if (e.status === 1 && !stderrText) {
+        notFound = true;
+      } else {
+        throw new Error(`Linux keyring unavailable or locked (${stderrText || e.message || 'error'})`);
+      }
+    }
+
+    if (!notFound || vaultExists()) {
+      throw new Error('Refusing to overwrite existing encrypted vault when Linux keyring key is missing');
     }
     const masterKey = crypto.randomBytes(32);
     execFileSync(
       'secret-tool',
       ['store', '--label=TapBridge Master Key', 'service', SERVICE_NAME, 'account', ACCOUNT_NAME],
-      { input: masterKey.toString('base64'), timeout: 5_000 }
+      { input: masterKey.toString('base64'), timeout: 5_000, stdio: ['pipe', 'pipe', 'pipe'] }
     );
     return masterKey;
   }
@@ -125,6 +175,7 @@ const createLibsecretProvider = (): MasterKeyProvider => ({
 export const resolveDefaultMasterKeyProvider = (dataDir: string): MasterKeyProvider => {
   const envKey = process.env.TAPBRIDGE_MASTER_KEY?.trim();
   if (envKey) {
+    delete process.env.TAPBRIDGE_MASTER_KEY;
     const buf = Buffer.from(envKey, 'hex');
     if (buf.length === 32) {
       return { name: 'env-master-key', loadOrCreateMasterKey: () => buf };
@@ -136,13 +187,16 @@ export const resolveDefaultMasterKeyProvider = (dataDir: string): MasterKeyProvi
     throw new Error('TAPBRIDGE_MASTER_KEY must be a 32-byte hex or base64 key');
   }
 
+  const vaultPath = path.join(dataDir, 'secrets.vault.json');
+  const vaultExists = () => fs.existsSync(vaultPath);
+
   switch (process.platform) {
     case 'win32':
       return createDpapiProvider(path.join(dataDir, 'master.dpapi'));
     case 'darwin':
-      return createKeychainProvider();
+      return createKeychainProvider(vaultExists);
     default:
-      return createLibsecretProvider();
+      return createLibsecretProvider(vaultExists);
   }
 };
 
@@ -183,9 +237,15 @@ export class SecureSecretStore {
     if (this.ephemeral || !fs.existsSync(this.vaultPath)) {
       return { version: 1, entries: {} };
     }
+    assertNotSymlink(this.vaultPath);
     const raw = fs.readFileSync(this.vaultPath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<VaultFile>;
-    if (parsed.version !== 1 || !parsed.entries || typeof parsed.entries !== 'object') {
+    if (
+      parsed.version !== 1 ||
+      !parsed.entries ||
+      typeof parsed.entries !== 'object' ||
+      Array.isArray(parsed.entries)
+    ) {
       throw new Error('Corrupted secret vault');
     }
     return { version: 1, entries: parsed.entries };
@@ -193,16 +253,22 @@ export class SecureSecretStore {
 
   private writeVault(vault: VaultFile): void {
     if (this.ephemeral) return;
-    fs.mkdirSync(path.dirname(this.vaultPath), { recursive: true });
-    const tmp = `${this.vaultPath}.tmp`;
+    fs.mkdirSync(path.dirname(this.vaultPath), { recursive: true, mode: 0o700 });
+    assertNotSymlink(this.vaultPath);
+    const tmp = `${this.vaultPath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
     fs.writeFileSync(tmp, JSON.stringify(vault, null, 2), { encoding: 'utf8', mode: 0o600 });
+    try {
+      fs.chmodSync(tmp, 0o600);
+    } catch {
+      // ignore on Windows
+    }
     fs.renameSync(tmp, this.vaultPath);
   }
 
   private encryptValue(plaintext: string): { iv: string; tag: string; data: string } {
     if (!this.masterKey) throw new Error('Secret store is locked');
     const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', this.masterKey, iv);
+    const cipher = crypto.createCipheriv('aes-256-gcm', this.masterKey, iv, { authTagLength: 16 });
     const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
     const tag = cipher.getAuthTag();
     return {
@@ -214,16 +280,25 @@ export class SecureSecretStore {
 
   private decryptValue(entry: { iv: string; tag: string; data: string }): string {
     if (!this.masterKey) throw new Error('Secret store is locked');
-    const decipher = crypto.createDecipheriv(
-      'aes-256-gcm',
-      this.masterKey,
-      Buffer.from(entry.iv, 'base64')
-    );
-    decipher.setAuthTag(Buffer.from(entry.tag, 'base64'));
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(entry.data, 'base64')),
-      decipher.final()
-    ]);
+    if (
+      !entry ||
+      typeof entry.iv !== 'string' ||
+      typeof entry.tag !== 'string' ||
+      typeof entry.data !== 'string'
+    ) {
+      throw new Error('Corrupted secret entry');
+    }
+    const iv = Buffer.from(entry.iv, 'base64');
+    const tag = Buffer.from(entry.tag, 'base64');
+    const ciphertext = Buffer.from(entry.data, 'base64');
+    if (iv.length !== 12 || tag.length !== 16) {
+      throw new Error('Invalid AES-GCM nonce or authentication tag length');
+    }
+    const decipher = crypto.createDecipheriv('aes-256-gcm', this.masterKey, iv, {
+      authTagLength: 16
+    });
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     return decrypted.toString('utf8');
   }
 

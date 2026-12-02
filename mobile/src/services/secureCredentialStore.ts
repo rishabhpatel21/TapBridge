@@ -23,13 +23,21 @@ const safeKey = (prefix: string, pcId: string) =>
 
 export type StoredPcSecrets = {
   credential: string;
+  pinFormat: 'spki-sha256';
+  spkiPin: string;
   certFingerprint: string;
   deviceId: string;
 };
 
 export const createSecureCredentialStore = (backend: SecureStoreBackend = defaultBackend) => ({
   async savePcCredential(pcId: string, secrets: StoredPcSecrets): Promise<void> {
-    if (!secrets.credential || !secrets.certFingerprint || !secrets.deviceId) {
+    if (
+      !secrets.credential ||
+      !secrets.certFingerprint ||
+      !secrets.deviceId ||
+      secrets.pinFormat !== 'spki-sha256' ||
+      !secrets.spkiPin
+    ) {
       throw new Error('Incomplete credential payload');
     }
     await backend.setItemAsync(safeKey('tapbridge_cred', pcId), JSON.stringify(secrets));
@@ -37,7 +45,10 @@ export const createSecureCredentialStore = (backend: SecureStoreBackend = defaul
 
   async getPcCredential(
     pcId: string
-  ): Promise<{ ok: true; secrets: StoredPcSecrets } | { ok: false; reason: 'missing' | 'corrupted' | 'unavailable' }> {
+  ): Promise<
+    | { ok: true; secrets: StoredPcSecrets }
+    | { ok: false; reason: 'missing' | 'corrupted' | 'unavailable' | 'legacy_unpinned' }
+  > {
     try {
       const raw = await backend.getItemAsync(safeKey('tapbridge_cred', pcId));
       if (!raw) return { ok: false, reason: 'missing' };
@@ -45,10 +56,15 @@ export const createSecureCredentialStore = (backend: SecureStoreBackend = defaul
       if (!parsed.credential || !parsed.certFingerprint || !parsed.deviceId) {
         return { ok: false, reason: 'corrupted' };
       }
+      if (parsed.pinFormat !== 'spki-sha256' || !parsed.spkiPin) {
+        return { ok: false, reason: 'legacy_unpinned' };
+      }
       return {
         ok: true,
         secrets: {
           credential: parsed.credential,
+          pinFormat: 'spki-sha256',
+          spkiPin: parsed.spkiPin,
           certFingerprint: parsed.certFingerprint,
           deviceId: parsed.deviceId
         }

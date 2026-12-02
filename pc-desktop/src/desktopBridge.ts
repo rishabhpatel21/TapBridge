@@ -16,6 +16,8 @@ export type PairingSnapshot = {
   port?: number;
   tls?: boolean;
   certFingerprint?: string;
+  spkiPin?: string;
+  pinFormat?: 'spki-sha256';
   pendingRequest?: {
     sessionId: string;
     deviceName: string;
@@ -58,6 +60,8 @@ export type DesktopStatePayload = {
     pcId: string;
     pcName: string;
     certFingerprint: string;
+    spkiPin: string;
+    pinFormat: 'spki-sha256';
     transportMode: 'wss' | 'ws-dev';
     pairingEnabled: boolean;
     pairingTtlMs: number;
@@ -112,10 +116,33 @@ export class PairingActionGuard {
   }
 }
 
-export const validateDeviceRenameInput = (deviceId: string, name: string): { deviceId: string; name: string } => {
+export const validateDeviceId = (deviceId: unknown): string => {
   if (typeof deviceId !== 'string' || !/^dev_[a-f0-9]{16}$/i.test(deviceId.trim())) {
     throw new Error('Invalid device ID');
   }
+  return deviceId.trim();
+};
+
+export const validateSessionId = (sessionId: unknown): string => {
+  if (typeof sessionId !== 'string' || !/^[a-f0-9]{32}$/i.test(sessionId.trim())) {
+    throw new Error('Invalid pairing session ID');
+  }
+  return sessionId.trim();
+};
+
+export const clampPairingTtlMs = (raw: unknown): number | undefined => {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    throw new Error('Invalid pairing TTL');
+  }
+  return Math.min(Math.max(Math.round(raw), 30_000), 600_000);
+};
+
+export const isSafeQrDataUrl = (url: unknown): url is string =>
+  typeof url === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(url);
+
+export const validateDeviceRenameInput = (deviceId: string, name: string): { deviceId: string; name: string } => {
+  const validId = validateDeviceId(deviceId);
   if (typeof name !== 'string') {
     throw new Error('Invalid device name');
   }
@@ -123,5 +150,5 @@ export const validateDeviceRenameInput = (deviceId: string, name: string): { dev
   if (!cleaned || cleaned.length > 80) {
     throw new Error('Device name must be between 1 and 80 characters');
   }
-  return { deviceId: deviceId.trim(), name: cleaned };
+  return { deviceId: validId, name: cleaned };
 };

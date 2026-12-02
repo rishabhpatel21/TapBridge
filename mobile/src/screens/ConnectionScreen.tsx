@@ -40,6 +40,8 @@ export default function ConnectionScreen() {
     status,
     connectionPhase,
     error,
+    tlsErrorCode,
+    pinningSupport,
     savedPcs,
     activePc,
     legacyMigration,
@@ -151,24 +153,49 @@ export default function ConnectionScreen() {
             </View>
           )}
 
+          {!pinningSupport.supported && (
+            <View style={styles.noticeCard}>
+              <View style={styles.noticeHeader}>
+                <Ionicons name="shield-outline" size={18} color={colors.warning} />
+                <Text style={styles.noticeTitle}>
+                  {pinningSupport.isExpoGo
+                    ? 'Expo Go Cannot Verify Native TLS Pins'
+                    : 'Native TLS Module Unavailable'}
+                </Text>
+              </View>
+              <Text style={styles.noticeBody}>
+                {pinningSupport.reason} Encrypted wss:// connections fail closed rather than falling
+                back to unpinned JS WebSockets.
+              </Text>
+            </View>
+          )}
+
           {(isRevoked || error) && (
             <View style={styles.errorCard}>
               <View style={styles.noticeHeader}>
                 <Ionicons name="shield-outline" size={18} color={colors.danger} />
                 <Text style={[styles.noticeTitle, { color: colors.danger }]}>
-                  {isRevoked ? 'Device Access Revoked' : 'Connection Security Notice'}
+                  {isRevoked
+                    ? 'Device Access Revoked'
+                    : tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH'
+                      ? 'PC Security Identity Changed'
+                      : 'Connection Security Notice'}
                 </Text>
               </View>
               <Text style={styles.noticeBody}>
                 {isRevoked
                   ? 'Access was revoked by the PC owner. Pair this device again with a new QR code to reconnect.'
-                  : error}
+                  : tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH'
+                    ? 'PC security identity has changed. Connection blocked. If you reinstalled or rotated keys on your PC, verify and re-pair with a fresh QR code.'
+                    : error}
               </Text>
               <View style={styles.errorActions}>
                 <Pressable style={styles.smallAccentBtn} onPress={() => setScannerOpen(true)}>
-                  <Text style={styles.smallAccentBtnText}>Scan New QR</Text>
+                  <Text style={styles.smallAccentBtnText}>
+                    {tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH' ? 'Re-pair with New QR' : 'Scan New QR'}
+                  </Text>
                 </Pressable>
-                {activePc && !isRevoked && (
+                {activePc && !isRevoked && tlsErrorCode !== 'CERTIFICATE_PIN_MISMATCH' && (
                   <Pressable style={styles.smallGhostBtn} onPress={connect}>
                     <Text style={styles.smallGhostBtnText}>Retry</Text>
                   </Pressable>
@@ -303,7 +330,7 @@ export default function ConnectionScreen() {
                           </Text>
                         </View>
                         <Text style={styles.fpText}>
-                          FP {pc.certFingerprint.slice(0, 14)}…
+                          {pc.spkiPin ? `PIN ${pc.spkiPin.slice(0, 12)}…` : 'RE-PAIR REQ'}
                         </Text>
                       </View>
 
@@ -387,6 +414,11 @@ export default function ConnectionScreen() {
           Boolean(securityTarget) &&
           activePc?.pcId === securityTarget?.pcId &&
           isRevoked
+        }
+        tlsPinMismatch={
+          Boolean(securityTarget) &&
+          activePc?.pcId === securityTarget?.pcId &&
+          tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH'
         }
         onClose={() => setSecurityTarget(null)}
         onRepair={() => setScannerOpen(true)}

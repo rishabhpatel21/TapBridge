@@ -52,23 +52,36 @@ export class DeviceRegistry {
       this.devices = [];
       return;
     }
-    try {
-      const raw = fs.readFileSync(this.filePath, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<RegistryFile>;
-      if (parsed.version === 1 && Array.isArray(parsed.devices)) {
-        this.devices = parsed.devices.map((d) => ({ ...d }));
-      }
-    } catch {
-      this.devices = [];
+    const stat = fs.lstatSync(this.filePath);
+    if (stat.isSymbolicLink()) {
+      throw new Error(`Security error: refusing symbolic link at ${this.filePath}`);
     }
+    const raw = fs.readFileSync(this.filePath, 'utf8');
+    if (!raw.trim()) {
+      this.devices = [];
+      return;
+    }
+    const parsed = JSON.parse(raw) as Partial<RegistryFile>;
+    if (parsed.version !== 1 || !Array.isArray(parsed.devices)) {
+      throw new Error('Corrupted device registry file');
+    }
+    this.devices = parsed.devices.map((d) => ({ ...d }));
   }
 
   private save(): void {
     if (this.ephemeral) return;
-    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-    const tmp = `${this.filePath}.tmp`;
+    fs.mkdirSync(path.dirname(this.filePath), { recursive: true, mode: 0o700 });
+    if (fs.existsSync(this.filePath) && fs.lstatSync(this.filePath).isSymbolicLink()) {
+      throw new Error(`Security error: refusing symbolic link at ${this.filePath}`);
+    }
+    const tmp = `${this.filePath}.tmp.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
     const payload: RegistryFile = { version: 1, devices: this.devices };
     fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 });
+    try {
+      fs.chmodSync(tmp, 0o600);
+    } catch {
+      // ignore on Windows
+    }
     fs.renameSync(tmp, this.filePath);
   }
 

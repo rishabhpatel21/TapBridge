@@ -1,18 +1,18 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.startPairingWithPc = void 0;
-const secureCredentialStore_1 = require("./secureCredentialStore");
+const qrParser_1 = require("./qrParser");
 const savedPcsStore_1 = require("./savedPcsStore");
-const defaultCreateWebSocket = (url) => new WebSocket(url);
-const normalizeFp = (fp) => fp.trim().toUpperCase();
+const secureCredentialStore_1 = require("./secureCredentialStore");
+const secureWebSocket_1 = require("./secureWebSocket");
 const startPairingWithPc = (options, deps = {}) => {
-    const createWebSocket = deps.createWebSocket ?? defaultCreateWebSocket;
+    const createSocket = deps.createSocket ?? secureWebSocket_1.createSecureWebSocketClient;
     const credStore = deps.credStore ?? secureCredentialStore_1.secureCredentialStore;
     const pcStore = deps.pcStore ?? savedPcsStore_1.savedPcsStore;
     const now = deps.now ?? Date.now;
     let cancelled = false;
     let settled = false;
-    let socket = null;
+    let client = null;
     let timeoutId = null;
     let resolveOuter;
     const notify = (step, message) => {
@@ -23,18 +23,18 @@ const startPairingWithPc = (options, deps = {}) => {
             clearTimeout(timeoutId);
             timeoutId = null;
         }
-        if (socket) {
-            socket.onopen = null;
-            socket.onmessage = null;
-            socket.onerror = null;
-            socket.onclose = null;
+        if (client) {
+            client.onOpen(() => { });
+            client.onMessage(() => { });
+            client.onError(() => { });
+            client.onClose(() => { });
             try {
-                socket.close(1000, 'pairing_finished');
+                client.close(1000, 'pairing_finished');
             }
             catch {
                 // ignore close errors
             }
-            socket = null;
+            client = null;
         }
     };
     const finish = (result) => {
@@ -46,66 +46,82 @@ const startPairingWithPc = (options, deps = {}) => {
     };
     const promise = new Promise((resolve) => {
         resolveOuter = resolve;
+        notify('validating_pc', `Validating pairing details for ${options.qr.pcName}...`);
+        if (!options.qr.useTls && !(0, qrParser_1.isInsecureDevWsAllowed)()) {
+            const msg = 'Unencrypted ws:// pairing is blocked in production builds. Enable wss:// on TapBridge Desktop.';
+            notify('failed', msg);
+            finish({ ok: false, step: 'failed', errorCode: 'TLS_UNSUPPORTED', message: msg });
+            return;
+        }
         if (now() >= options.qr.expiresAt) {
-            notify('expired', 'Pairing code has expired. Generate a new QR code on your PC.');
-            finish({
-                ok: false,
-                step: 'expired',
-                message: 'Pairing code has expired. Generate a new QR code on your PC.'
-            });
+            const msg = 'Pairing code has expired. Generate a new QR code on your PC.';
+            notify('expired', msg);
+            finish({ ok: false, step: 'expired', message: msg });
             return;
         }
         const scheme = options.qr.useTls ? 'wss' : 'ws';
-        const url = `${scheme}://${options.qr.ip}:${options.qr.port}`;
-        notify('connecting', `Connecting to ${options.qr.pcName} (${url})...`);
-        try {
-            socket = createWebSocket(url);
+        const url = (0, secureWebSocket_1.formatWebSocketUrl)(scheme, options.qr.ip, options.qr.port);
+        notify('connecting_tls', options.qr.useTls
+            ? `Establishing secure TLS connection to ${options.qr.pcName}...`
+            : `Connecting to dev ws:// endpoint (${url})...`);
+        if (options.qr.useTls) {
+            notify('verifying_certificate', 'Verifying PC certificate against QR SPKI pin...');
         }
-        catch (err) {
-            const msg = err instanceof Error ? err.message : 'Unable to open WebSocket connection to PC.';
-            notify('failed', msg);
-            finish({ ok: false, step: 'failed', message: msg });
-            return;
-        }
+        client = createSocket({
+            url,
+            expectedPin: options.qr.spkiPin,
+            pinFormat: options.qr.pinFormat,
+            timeoutMs: 12_000,
+            allowInsecureDevWs: !options.qr.useTls
+        });
         const remainingMs = Math.max(5_000, Math.min(options.qr.expiresAt - now() + 5_000, 180_000));
         timeoutId = setTimeout(() => {
-            notify('expired', 'Pairing timed out before the PC owner approved.');
+            const msg = 'Pairing timed out before the PC owner approved.';
+            notify('expired', msg);
+            finish({ ok: false, step: 'expired', message: msg });
+        }, remainingMs);
+        let tlsHandshakeVerified = false;
+        let pairingRequestSent = false;
+        client.onOpen(() => {
+            if (cancelled || settled)
+                return;
+            tlsHandshakeVerified = true;
+            notify('verifying_certificate', options.qr.useTls
+                ? 'PC certificate verified. Confirming PC session...'
+                : 'Dev WebSocket open (unencrypted ws-dev mode).');
+        });
+        client.onError((socketErr) => {
+            if (cancelled || settled)
+                return;
+            const friendly = (0, secureWebSocket_1.mapSecureSocketErrorMessage)(socketErr);
+            notify('failed', friendly);
             finish({
                 ok: false,
-                step: 'expired',
-                message: 'Pairing timed out before the PC owner approved.'
+                step: 'failed',
+                errorCode: socketErr.code,
+                message: friendly
             });
-        }, remainingMs);
-        let handshakeVerified = false;
-        let pairingRequestSent = false;
-        socket.onopen = () => {
+        });
+        client.onClose((_code, reason) => {
             if (cancelled || settled)
                 return;
-            notify('verifying_identity', 'Verifying PC certificate fingerprint...');
-        };
-        socket.onerror = () => {
-            if (cancelled || settled)
-                return;
-            const tlsHint = options.qr.useTls
-                ? 'Could not establish a secure TLS connection. If using a self-signed certificate on mobile, trust the TapBridge certificate on your device or enable Explicit Dev WS mode in PC Desktop Settings for local development.'
-                : 'Could not connect to the PC endpoint. Check Wi-Fi and firewall settings.';
-            notify('failed', tlsHint);
-            finish({ ok: false, step: 'failed', message: tlsHint });
-        };
-        socket.onclose = (ev) => {
-            if (cancelled || settled)
-                return;
-            const reason = ev?.reason ? `: ${ev.reason}` : '';
-            const message = `Connection closed before pairing completed${reason}.`;
+            const suffix = reason ? `: ${reason}` : '';
+            const message = `Connection closed before pairing completed${suffix}.`;
             notify('failed', message);
             finish({ ok: false, step: 'failed', message });
-        };
-        socket.onmessage = async (event) => {
-            if (cancelled || settled || typeof event.data !== 'string')
+        });
+        client.onMessage(async (raw) => {
+            if (cancelled || settled)
                 return;
+            if (!tlsHandshakeVerified) {
+                const msg = 'Security violation: message received before TLS handshake verification.';
+                notify('failed', msg);
+                finish({ ok: false, step: 'failed', errorCode: 'TLS_HANDSHAKE_FAILED', message: msg });
+                return;
+            }
             let msg;
             try {
-                msg = JSON.parse(event.data);
+                msg = JSON.parse(raw);
             }
             catch {
                 return;
@@ -114,27 +130,31 @@ const startPairingWithPc = (options, deps = {}) => {
                 if (options.qr.useTls && msg.payload.transport !== 'wss') {
                     const message = 'Security error: PC refused encrypted TLS transport.';
                     notify('failed', message);
-                    finish({ ok: false, step: 'failed', message });
+                    finish({ ok: false, step: 'failed', errorCode: 'TLS_UNSUPPORTED', message });
                     return;
                 }
                 if (msg.payload.pcId !== options.qr.pcId ||
-                    normalizeFp(msg.payload.certFingerprint) !== normalizeFp(options.qr.certFingerprint)) {
-                    const message = 'Identity verification failed: PC certificate fingerprint does not match the QR code.';
+                    msg.payload.spkiPin !== options.qr.spkiPin) {
+                    const message = 'PC security identity has changed. Connection blocked.';
                     notify('failed', message);
-                    finish({ ok: false, step: 'failed', message });
+                    finish({
+                        ok: false,
+                        step: 'failed',
+                        errorCode: 'CERTIFICATE_PIN_MISMATCH',
+                        message
+                    });
                     return;
                 }
-                handshakeVerified = true;
                 if (!pairingRequestSent) {
                     pairingRequestSent = true;
                     notify('requesting_approval', `Sending pairing request to ${options.qr.pcName}...`);
                     const deviceFingerprint = await credStore.getOrCreateDeviceFingerprint();
-                    if (cancelled || settled || !socket)
+                    if (cancelled || settled || !client)
                         return;
-                    socket.send(JSON.stringify({
+                    const sent = client.send(JSON.stringify({
                         type: 'pairing.request',
                         payload: {
-                            protocolVersion: 2,
+                            protocolVersion: 3,
                             sessionId: options.qr.sessionId,
                             challenge: options.qr.challenge,
                             deviceName: options.deviceName.trim() || 'Mobile Device',
@@ -142,6 +162,11 @@ const startPairingWithPc = (options, deps = {}) => {
                             deviceFingerprint
                         }
                     }));
+                    if (!sent) {
+                        const errMsg = 'Failed to send pairing request over secure socket.';
+                        notify('failed', errMsg);
+                        finish({ ok: false, step: 'failed', message: errMsg });
+                    }
                 }
                 return;
             }
@@ -152,32 +177,27 @@ const startPairingWithPc = (options, deps = {}) => {
                 return;
             }
             if (msg.type === 'pairing.complete') {
-                if (!handshakeVerified) {
-                    notify('failed', 'Protocol error: pairing completed without identity verification.');
-                    finish({
-                        ok: false,
-                        step: 'failed',
-                        message: 'Protocol error: pairing completed without identity verification.'
-                    });
-                    return;
-                }
                 if (msg.payload.sessionId !== options.qr.sessionId ||
                     msg.payload.pcId !== options.qr.pcId ||
-                    normalizeFp(msg.payload.certFingerprint) !== normalizeFp(options.qr.certFingerprint)) {
-                    notify('failed', 'Security error: pairing response failed PC identity verification.');
+                    msg.payload.spkiPin !== options.qr.spkiPin) {
+                    const errMsg = 'Security error: pairing response failed PC identity verification.';
+                    notify('failed', errMsg);
                     finish({
                         ok: false,
                         step: 'failed',
-                        message: 'Security error: pairing response failed PC identity verification.'
+                        errorCode: 'CERTIFICATE_PIN_MISMATCH',
+                        message: errMsg
                     });
                     return;
                 }
-                notify('approved', 'Approved by PC owner. Securing device credentials...');
-                notify('saving_credentials', 'Saving credentials in OS SecureStore...');
+                notify('saving_credentials', 'Saving device credential & trusted pin in OS SecureStore...');
+                const verifiedAt = now();
                 try {
                     await credStore.savePcCredential(msg.payload.pcId, {
                         credential: msg.payload.credential,
-                        certFingerprint: normalizeFp(msg.payload.certFingerprint),
+                        pinFormat: 'spki-sha256',
+                        spkiPin: msg.payload.spkiPin,
+                        certFingerprint: msg.payload.certFingerprint.trim().toUpperCase(),
                         deviceId: msg.payload.deviceId
                     });
                     const record = {
@@ -186,10 +206,13 @@ const startPairingWithPc = (options, deps = {}) => {
                         ip: options.qr.ip,
                         port: options.qr.port,
                         useTls: options.qr.useTls,
-                        certFingerprint: normalizeFp(msg.payload.certFingerprint),
+                        pinFormat: 'spki-sha256',
+                        spkiPin: msg.payload.spkiPin,
+                        certFingerprint: msg.payload.certFingerprint.trim().toUpperCase(),
                         deviceId: msg.payload.deviceId,
-                        pairedAt: now(),
+                        pairedAt: verifiedAt,
                         lastConnectedAt: null,
+                        lastVerifiedAt: options.qr.useTls ? verifiedAt : null,
                         credentialVersion: 1
                     };
                     await pcStore.savePcRecord(record);
@@ -229,7 +252,8 @@ const startPairingWithPc = (options, deps = {}) => {
                 notify('failed', message);
                 finish({ ok: false, step: 'failed', message });
             }
-        };
+        });
+        client.connect();
     });
     return {
         promise,

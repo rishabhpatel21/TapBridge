@@ -2,6 +2,13 @@ declare var require: {
   (id: string): any;
 };
 
+declare var __DEV__: boolean;
+
+declare module 'expo' {
+  export function isRunningInExpoGo(): boolean;
+  export function requireOptionalNativeModule<T = unknown>(moduleName: string): T | null;
+}
+
 declare module 'node:test' {
   const test: {
     (name: string, fn: () => void | Promise<void>): void;

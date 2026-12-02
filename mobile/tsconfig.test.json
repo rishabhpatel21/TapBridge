@@ -14,6 +14,7 @@
   "include": [
     "src/types/**/*.ts",
     "src/services/**/*.ts",
+    "modules/tapbridge-tls-ws/src/**/*.ts",
     "test/**/*.ts"
   ]
 }

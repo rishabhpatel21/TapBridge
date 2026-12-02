@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { getPinningRuntimeSupport } from '../services/secureWebSocket';
 import { SavedPcRecord } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -12,6 +13,7 @@ type Props = {
   pc: SavedPcRecord | null;
   isConnected: boolean;
   isRevoked: boolean;
+  tlsPinMismatch?: boolean;
   onClose: () => void;
   onRepair: () => void;
   onRename: (pcId: string, name: string) => Promise<void>;
@@ -23,6 +25,7 @@ export const SecuritySettingsModal = ({
   pc,
   isConnected,
   isRevoked,
+  tlsPinMismatch = false,
   onClose,
   onRepair,
   onRename,
@@ -33,6 +36,33 @@ export const SecuritySettingsModal = ({
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [confirmForget, setConfirmForget] = useState(false);
+  const pinningSupport = useMemo(() => getPinningRuntimeSupport(), []);
+
+  const lastVerifiedLabel = pc?.lastVerifiedAt
+    ? new Date(pc.lastVerifiedAt).toLocaleString()
+    : pc?.useTls
+      ? 'Not yet verified'
+      : 'Unencrypted dev WS';
+
+  const tlsVerificationStatus = !pc?.useTls
+    ? 'Unencrypted Dev WS (ws://)'
+    : !pc.spkiPin
+      ? 'Legacy v2 entry — Re-pair required'
+      : tlsPinMismatch
+        ? 'Blocked — SPKI Pin Mismatch'
+        : isRevoked
+          ? 'Revoked by PC — Re-pair required'
+          : !pinningSupport.supported
+            ? pinningSupport.isExpoGo
+              ? 'Blocked in Expo Go (Dev Build required)'
+              : 'Native pinning module unavailable'
+            : isConnected && pc.lastVerifiedAt
+              ? 'Native TLS SPKI Pinning Active (Verified)'
+              : isConnected
+                ? 'Native TLS SPKI Pinning Active'
+                : pc.lastVerifiedAt
+                  ? 'Native TLS SPKI Pinning Configured (Disconnected)'
+                  : 'Not yet verified (Disconnected)';
 
   const handleClose = () => {
     setEditingName(false);
@@ -157,8 +187,30 @@ export const SecuritySettingsModal = ({
                 <View style={styles.divider} />
 
                 <View style={styles.infoRow}>
-                  <Text style={styles.label}>Trusted TLS Certificate Fingerprint (SHA-256)</Text>
+                  <Text style={styles.label}>PC Identity &amp; Pin Format</Text>
+                  <Text style={styles.mono}>{pc.pcId} · {pc.pinFormat || 'spki-sha256'}</Text>
+                </View>
+
+                <View style={styles.divider} />
+
+                <View style={styles.infoRow}>
+                  <Text style={styles.label}>Trusted SPKI Pin (SHA-256 Base64)</Text>
+                  <Text style={styles.mono}>{pc.spkiPin || 'Missing (re-pair required)'}</Text>
+                </View>
+
+                <View style={styles.divider} />
+
+                <View style={styles.infoRow}>
+                  <Text style={styles.label}>Certificate DER Fingerprint</Text>
                   <Text style={styles.mono}>{pc.certFingerprint}</Text>
+                </View>
+
+                <View style={styles.divider} />
+
+                <View style={styles.infoRow}>
+                  <Text style={styles.label}>TLS Pinning Status &amp; Last Verified</Text>
+                  <Text style={styles.value}>{tlsVerificationStatus}</Text>
+                  <Text style={styles.hint}>Last identity verification: {lastVerifiedLabel}</Text>
                 </View>
 
                 <View style={styles.divider} />

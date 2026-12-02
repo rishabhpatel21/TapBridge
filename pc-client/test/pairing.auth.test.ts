@@ -4,13 +4,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'crypto';
+import https from 'https';
 import tls from 'tls';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 import { createTapBridgeServer } from '../src/index';
-import { SecureSecretStore } from '../src/secureStore';
+import { SecureSecretStore, resolveDefaultMasterKeyProvider } from '../src/secureStore';
 import { DeviceRegistry } from '../src/deviceRegistry';
 import { PairingManager, PROTOCOL_VERSION } from '../src/pairingManager';
-import { formatFingerprint, generateSelfSignedTlsIdentity } from '../src/tlsIdentity';
+import { normalizeClientIp } from '../src/authMiddleware';
+import { executeLauncher } from '../src/launcher';
+import { computeSpkiPin, formatFingerprint, generateSelfSignedTlsIdentity, loadOrCreateTlsIdentity } from '../src/tlsIdentity';
 import { ServerConfig, ServerMessage } from '../src/types';
 
 const makeTestConfig = (overrides: Partial<ServerConfig> = {}): ServerConfig => ({
@@ -117,6 +120,7 @@ test('PairingManager enforces QR expiration, single-use challenges, cancellation
       pcId: 'pc_test',
       pcName: 'TestPC',
       certFingerprint: 'AA:BB',
+      spkiPin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
       ttlMs: 30_000
     });
     assert.equal(s1.state, 'qr_generated');
@@ -181,6 +185,7 @@ test('PairingManager enforces QR expiration, single-use challenges, cancellation
       pcId: 'pc_test',
       pcName: 'TestPC',
       certFingerprint: 'AA:BB',
+      spkiPin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
       ttlMs: 30_000
     });
     pm.cancelSession(s2.sessionId);
@@ -335,7 +340,11 @@ test('End-to-end wss:// pairing, pinned cert verification, launch, and live revo
     const sid = qrUrl.searchParams.get('sid')!;
     const chal = qrUrl.searchParams.get('chal')!;
     const fp = qrUrl.searchParams.get('fp')!;
+    const pin = qrUrl.searchParams.get('pin')!;
+    const pinAlg = qrUrl.searchParams.get('pinAlg')!;
     assert.equal(fp, server.tlsIdentity.certFingerprint);
+    assert.equal(pinAlg, 'spki-sha256');
+    assert.equal(pin, server.tlsIdentity.spkiPin);
 
     const pairConn = await connectPinnedWss(wssUrl, server.tlsIdentity.certPem, fp);
     await waitForMessageType(pairConn.ws, pairConn.messages, 'auth.challenge');
@@ -375,7 +384,7 @@ test('End-to-end wss:// pairing, pinned cert verification, launch, and live revo
     // 4. Open authenticated session with device credential & challenge-response HMAC.
     const authConn = await connectPinnedWss(wssUrl, server.tlsIdentity.certPem, fp);
     const challengeMsg = await waitForMessageType(authConn.ws, authConn.messages, 'auth.challenge');
-    const proof = computeProof(credential, challengeMsg.payload.nonce, deviceId, fp);
+    const proof = computeProof(credential, challengeMsg.payload.nonce, deviceId, pin);
 
     authConn.ws.send(
       JSON.stringify({
@@ -430,7 +439,7 @@ test('End-to-end wss:// pairing, pinned cert verification, launch, and live revo
         payload: {
           deviceId,
           nonce: ch2.payload.nonce,
-          proof: computeProof(credential, ch2.payload.nonce, deviceId, fp)
+          proof: computeProof(credential, ch2.payload.nonce, deviceId, pin)
         }
       })
     );
@@ -496,4 +505,430 @@ test('TLS self-signed cert generation produces valid X.509 certificate for Node 
   assert.ok(x509.subjectAltName?.includes('10.0.0.5'));
   assert.ok(x509.subjectAltName?.includes('localhost'));
   assert.ok(tls.createSecureContext({ key: id.keyPem, cert: id.certPem }));
+});
+
+test('AUD-02: SecureSecretStore rejects truncated GCM tags, corrupted vaults, and scrubs TAPBRIDGE_MASTER_KEY from child env', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-vault-audit-'));
+  const prevMasterEnv = process.env.TAPBRIDGE_MASTER_KEY;
+  try {
+    process.env.TAPBRIDGE_MASTER_KEY = crypto.randomBytes(32).toString('hex');
+    const resolved = resolveDefaultMasterKeyProvider(tmpDir);
+    assert.equal(resolved.name, 'env-master-key');
+    assert.equal(process.env.TAPBRIDGE_MASTER_KEY, undefined);
+
+    const store = new SecureSecretStore({ dataDir: tmpDir, provider: resolved });
+    store.setSecret('k1', 'secret-val');
+
+    // Tamper tag to shorter 4-byte length -> must fail closed.
+    const vaultPath = path.join(tmpDir, 'secrets.vault.json');
+    const vaultJson = JSON.parse(fs.readFileSync(vaultPath, 'utf8'));
+    vaultJson.entries.k1.tag = Buffer.from('abcd').toString('base64');
+    fs.writeFileSync(vaultPath, JSON.stringify(vaultJson));
+    assert.throws(() => store.getSecret('k1'), /authentication tag|GCM/i);
+
+    // Launched apps must never inherit TAPBRIDGE_MASTER_KEY / ELECTRON_RUN_AS_NODE.
+    process.env.TAPBRIDGE_MASTER_KEY = 'deadbeef';
+    process.env.ELECTRON_RUN_AS_NODE = '1';
+    let capturedEnv: NodeJS.ProcessEnv | undefined;
+    await executeLauncher(
+      { kind: 'app', id: 'app1', name: 'App', command: 'notepad.exe', args: [], source: 'config' },
+      {
+        platform: 'linux',
+        spawnObserveMs: 0,
+        spawnFn: ((_cmd: string, _args: string[], opts: { env?: NodeJS.ProcessEnv }) => {
+          capturedEnv = opts.env;
+          return {
+            unref() {},
+            on(ev: string, cb: () => void) {
+              if (ev === 'spawn') queueMicrotask(cb);
+              return this;
+            },
+            removeListener() {
+              return this;
+            }
+          } as unknown as import('child_process').ChildProcess;
+        }) as unknown as typeof import('child_process').spawn
+      }
+    );
+    assert.equal(capturedEnv?.TAPBRIDGE_MASTER_KEY, undefined);
+    assert.equal(capturedEnv?.ELECTRON_RUN_AS_NODE, undefined);
+  } finally {
+    if (prevMasterEnv === undefined) delete process.env.TAPBRIDGE_MASTER_KEY;
+    else process.env.TAPBRIDGE_MASTER_KEY = prevMasterEnv;
+    delete process.env.ELECTRON_RUN_AS_NODE;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('AUD-01/AUD-03: blocks async launch execution if revoked mid-flight, cancels disconnected pending pairing, and rejects ws-dev in production', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'production';
+    assert.throws(
+      () =>
+        createTapBridgeServer({
+          config: makeTestConfig({ insecureDevTransport: true }),
+          ephemeralSecrets: true,
+          disableAutoRefresh: true,
+          quiet: true
+        }),
+      /production/i
+    );
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+  }
+
+  assert.equal(normalizeClientIp('::ffff:192.168.1.50'), '192.168.1.50');
+
+  let executedCount = 0;
+  let releaseDiscover!: () => void;
+  const discoverWaiting = new Promise<void>((r) => {
+    releaseDiscover = r;
+  });
+
+  const server = createTapBridgeServer({
+    config: makeTestConfig(),
+    host: '127.0.0.1',
+    port: 0,
+    ephemeralSecrets: true,
+    disableAutoRefresh: true,
+    quiet: true,
+    discoverAppsFn: async () => {
+      await discoverWaiting;
+      return [];
+    },
+    executeLauncherFn: async () => {
+      executedCount += 1;
+      return { status: 'accepted', message: 'ok' };
+    }
+  });
+
+  try {
+    await new Promise<void>((resolve) => {
+      if (server.wss.address()) resolve();
+      else server.wss.once('listening', () => resolve());
+    });
+    const addr = server.wss.address();
+    assert.ok(addr && typeof addr === 'object');
+    const wssUrl = `wss://127.0.0.1:${addr.port}`;
+
+    // Pairing socket disconnecting during pending_approval must auto-cancel session.
+    server.handleControlRequest({ requestId: 'p1', action: 'pairing.start' });
+    const qrUrl = new URL(server.pairingManager.getStatus().qrPayload!);
+    const pairConn = await connectPinnedWss(wssUrl, server.tlsIdentity.certPem, server.tlsIdentity.certFingerprint);
+    pairConn.ws.send(
+      JSON.stringify({
+        type: 'pairing.request',
+        payload: {
+          protocolVersion: PROTOCOL_VERSION,
+          sessionId: qrUrl.searchParams.get('sid')!,
+          challenge: qrUrl.searchParams.get('chal')!,
+          deviceName: 'Temp Phone',
+          devicePlatform: 'android',
+          deviceFingerprint: 'fp-disconnect'
+        }
+      })
+    );
+    await waitForMessageType(pairConn.ws, pairConn.messages, 'pairing.status');
+    assert.equal(server.pairingManager.getStatus().state, 'pending_approval');
+    const closedPromise = new Promise<void>((r) => pairConn.ws.once('close', () => r()));
+    pairConn.ws.close();
+    await closedPromise;
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(server.pairingManager.getStatus().state, 'cancelled');
+
+    // Async launch must abort without executing if device is revoked while awaiting discovery.
+    const { device, credential } = server.registry.createDevice({
+      name: 'TOCTOU Phone',
+      platform: 'android',
+      deviceFingerprint: 'fp-toctou'
+    });
+    const authConn = await connectPinnedWss(wssUrl, server.tlsIdentity.certPem, server.tlsIdentity.certFingerprint);
+    const ch = await waitForMessageType(authConn.ws, authConn.messages, 'auth.challenge');
+    authConn.ws.send(
+      JSON.stringify({
+        type: 'auth.response',
+        payload: {
+          deviceId: device.deviceId,
+          nonce: ch.payload.nonce,
+          proof: computeProof(credential, ch.payload.nonce, device.deviceId, server.tlsIdentity.spkiPin)
+        }
+      })
+    );
+    await waitForMessageType(authConn.ws, authConn.messages, 'auth.success');
+
+    // Send launch (which awaits discoverWaiting), revoke device mid-flight, then release discovery.
+    authConn.ws.send(JSON.stringify({ type: 'launch', payload: { id: 'vscode', kind: 'app' } }));
+    await new Promise((r) => setTimeout(r, 20));
+    server.handleControlRequest({ requestId: 'rev-1', action: 'devices.revoke', deviceId: device.deviceId });
+    releaseDiscover();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(executedCount, 0);
+  } finally {
+    await server.close();
+  }
+});
+
+test('TLS identity refreshes SANs on LAN IP change while preserving SPKI pin and pcId', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-tls-san-'));
+  try {
+    const store = new SecureSecretStore({
+      dataDir: tmpDir,
+      provider: { name: 'test-fixed', loadOrCreateMasterKey: () => crypto.randomBytes(32) }
+    });
+    const first = loadOrCreateTlsIdentity({
+      dataDir: tmpDir,
+      secretStore: store,
+      pcName: 'WorkPC',
+      ips: ['192.168.1.10']
+    });
+    const x1 = new crypto.X509Certificate(first.certPem);
+    assert.ok(x1.subjectAltName?.includes('IP Address:192.168.1.10'));
+
+    const second = loadOrCreateTlsIdentity({
+      dataDir: tmpDir,
+      secretStore: store,
+      pcName: 'WorkPC',
+      ips: ['192.168.1.99', 'fd00::12']
+    });
+    const x2 = new crypto.X509Certificate(second.certPem);
+    assert.ok(x2.subjectAltName?.includes('IP Address:192.168.1.99'));
+    assert.ok(/IP Address:fd00(:0)+:12/i.test(x2.subjectAltName ?? ''));
+    assert.equal(second.spkiPin, first.spkiPin);
+    assert.equal(second.pcId, first.pcId);
+    assert.equal(second.spkiPin, computeSpkiPin(x2.publicKey.export({ type: 'spki', format: 'der' })));
+
+    // Key rotation without reusing private key produces a distinct SPKI pin.
+    const rotated = generateSelfSignedTlsIdentity({ pcName: 'WorkPC', ips: ['192.168.1.99'] });
+    assert.notEqual(rotated.spkiPin, first.spkiPin);
+    assert.notEqual(rotated.pcId, first.pcId);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('loadOrCreateTlsIdentity regenerates expired cert while keeping private key and SPKI pin', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-tls-exp-'));
+  try {
+    const store = new SecureSecretStore({
+      dataDir: tmpDir,
+      provider: { name: 'test-fixed', loadOrCreateMasterKey: () => crypto.randomBytes(32) }
+    });
+    const first = loadOrCreateTlsIdentity({
+      dataDir: tmpDir,
+      secretStore: store,
+      pcName: 'RenewPC',
+      ips: ['127.0.0.1']
+    });
+    const expired = generateSelfSignedTlsIdentity({
+      pcName: 'RenewPC',
+      ips: ['127.0.0.1'],
+      existingKeyPem: first.keyPem,
+      notBefore: new Date(Date.now() - 20 * 86_400_000),
+      notAfter: new Date(Date.now() - 60_000)
+    });
+    fs.writeFileSync(path.join(tmpDir, 'server.crt'), expired.certPem, 'utf8');
+
+    const reloaded = loadOrCreateTlsIdentity({
+      dataDir: tmpDir,
+      secretStore: store,
+      pcName: 'RenewPC',
+      ips: ['127.0.0.1']
+    });
+    assert.equal(reloaded.spkiPin, first.spkiPin);
+    const x509 = new crypto.X509Certificate(reloaded.certPem);
+    assert.ok(Date.parse(x509.validTo) > Date.now() + 300 * 86_400_000);
+    assert.ok(!x509.keyUsage?.includes('Certificate Sign'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Instrumented TLS server blocks SPKI mismatch, rogue trusted cert, SAN mismatch, expired/future certs, rotation, and ws downgrade before HTTP upgrade', async () => {
+  const hostPinConn = (
+    url: string,
+    opts: { caPem?: string; expectedSpkiPin: string }
+  ): Promise<{ opened: boolean; code?: string; firstMessage?: string }> =>
+    new Promise((resolve) => {
+      let settled = false;
+      const done = (res: { opened: boolean; code?: string; firstMessage?: string }) => {
+        if (settled) return;
+        settled = true;
+        resolve(res);
+      };
+
+      const ws = new WebSocket(url, {
+        ca: opts.caPem,
+        rejectUnauthorized: true,
+        checkServerIdentity: (host, cert) => {
+          const sanErr = tls.checkServerIdentity(host, cert);
+          if (sanErr) return sanErr;
+          const raw = (cert as { raw?: Buffer }).raw;
+          if (!raw) return new Error('CERTIFICATE_INVALID');
+          const x509 = new crypto.X509Certificate(raw);
+          const actualSpkiPin = computeSpkiPin(
+            x509.publicKey.export({ type: 'spki', format: 'der' })
+          );
+          if (actualSpkiPin !== opts.expectedSpkiPin) {
+            return new Error('CERTIFICATE_PIN_MISMATCH');
+          }
+          return undefined;
+        }
+      });
+
+      ws.on('message', (data) => {
+        const text = typeof data === 'string' ? data : data.toString('utf8');
+        ws.close();
+        done({ opened: true, firstMessage: text });
+      });
+      ws.on('open', () => {
+        ws.send(JSON.stringify({ type: 'sensitive.probe', secret: 'should-never-arrive' }));
+      });
+      ws.on('error', (err) => {
+        const code = (err as Error & { code?: string }).code || err.message;
+        done({ opened: false, code });
+      });
+    });
+
+  const withInstrumentedWss = async (
+    identity: ReturnType<typeof generateSelfSignedTlsIdentity>,
+    fn: (info: {
+      url: string;
+      wsUrl: string;
+      getCounters: () => { upgrades: number; wsConnections: number; receivedMessages: number };
+    }) => Promise<void>
+  ) => {
+    let upgrades = 0;
+    let wsConnections = 0;
+    let receivedMessages = 0;
+
+    const httpsServer = https.createServer({
+      key: identity.keyPem,
+      cert: identity.certPem
+    });
+    httpsServer.on('upgrade', () => {
+      upgrades += 1;
+    });
+    const wss = new WebSocketServer({ server: httpsServer });
+    wss.on('connection', (socket) => {
+      wsConnections += 1;
+      socket.on('message', () => {
+        receivedMessages += 1;
+      });
+      socket.send(JSON.stringify({ type: 'connection.status', spkiPin: identity.spkiPin }));
+    });
+
+    await new Promise<void>((resolve) => httpsServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = httpsServer.address();
+    assert.ok(addr && typeof addr === 'object');
+    try {
+      await fn({
+        url: `wss://127.0.0.1:${addr.port}`,
+        wsUrl: `ws://127.0.0.1:${addr.port}`,
+        getCounters: () => ({ upgrades, wsConnections, receivedMessages })
+      });
+    } finally {
+      await new Promise<void>((resolve) => {
+        wss.close(() => httpsServer.close(() => resolve()));
+      });
+    }
+  };
+
+  const legitimate = generateSelfSignedTlsIdentity({ pcName: 'LegitPC', ips: ['127.0.0.1'] });
+
+  // 1. Legitimate connection succeeds; 2. Wrong pin rejected pre-upgrade; 3. Plaintext ws:// rejected
+  await withInstrumentedWss(legitimate, async ({ url, wsUrl, getCounters }) => {
+    const okRes = await hostPinConn(url, {
+      caPem: legitimate.certPem,
+      expectedSpkiPin: legitimate.spkiPin
+    });
+    assert.equal(okRes.opened, true);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(getCounters(), { upgrades: 1, wsConnections: 1, receivedMessages: 1 });
+
+    const wrongPinRes = await hostPinConn(url, {
+      caPem: legitimate.certPem,
+      expectedSpkiPin: computeSpkiPin(Buffer.from('wrong-spki-material'))
+    });
+    assert.equal(wrongPinRes.opened, false);
+    assert.equal(wrongPinRes.code, 'CERTIFICATE_PIN_MISMATCH');
+    assert.deepEqual(getCounters(), { upgrades: 1, wsConnections: 1, receivedMessages: 1 });
+
+    const downgradeClosed = await new Promise<boolean>((resolve) => {
+      const ws = new WebSocket(wsUrl);
+      ws.on('open', () => {
+        ws.close();
+        resolve(false);
+      });
+      ws.on('error', () => resolve(true));
+    });
+    assert.equal(downgradeClosed, true);
+    assert.deepEqual(getCounters(), { upgrades: 1, wsConnections: 1, receivedMessages: 1 });
+  });
+
+  // 4. Rogue cert trusted by CA store but wrong SPKI pin is rejected before HTTP upgrade
+  const rogueTrusted = generateSelfSignedTlsIdentity({ pcName: 'RogueTrusted', ips: ['127.0.0.1'] });
+  await withInstrumentedWss(rogueTrusted, async ({ url, getCounters }) => {
+    const res = await hostPinConn(url, {
+      caPem: rogueTrusted.certPem,
+      expectedSpkiPin: legitimate.spkiPin
+    });
+    assert.equal(res.opened, false);
+    assert.equal(res.code, 'CERTIFICATE_PIN_MISMATCH');
+    assert.deepEqual(getCounters(), { upgrades: 0, wsConnections: 0, receivedMessages: 0 });
+  });
+
+  // 5. Valid dates + matching SPKI pin, but SAN hostname/IP mismatch must fail pre-upgrade
+  const wrongSan = generateSelfSignedTlsIdentity({
+    pcName: 'wrong-host.invalid',
+    ips: ['192.0.2.55'],
+    existingKeyPem: legitimate.keyPem,
+    includeLoopbackSans: false
+  });
+  await withInstrumentedWss(wrongSan, async ({ url, getCounters }) => {
+    const res = await hostPinConn(url, {
+      caPem: wrongSan.certPem,
+      expectedSpkiPin: legitimate.spkiPin
+    });
+    assert.equal(res.opened, false);
+    assert.equal(res.code, 'ERR_TLS_CERT_ALTNAME_INVALID');
+    assert.deepEqual(getCounters(), { upgrades: 0, wsConnections: 0, receivedMessages: 0 });
+  });
+
+  // 6. Expired cert with matching SPKI pin fails pre-upgrade
+  const expiredCert = generateSelfSignedTlsIdentity({
+    pcName: 'LegitPC',
+    ips: ['127.0.0.1'],
+    existingKeyPem: legitimate.keyPem,
+    notBefore: new Date(Date.now() - 10 * 86_400_000),
+    notAfter: new Date(Date.now() - 60_000)
+  });
+  await withInstrumentedWss(expiredCert, async ({ url, getCounters }) => {
+    const res = await hostPinConn(url, {
+      caPem: expiredCert.certPem,
+      expectedSpkiPin: legitimate.spkiPin
+    });
+    assert.equal(res.opened, false);
+    assert.equal(res.code, 'CERT_HAS_EXPIRED');
+    assert.deepEqual(getCounters(), { upgrades: 0, wsConnections: 0, receivedMessages: 0 });
+  });
+
+  // 7. Not-yet-valid cert with matching SPKI pin fails pre-upgrade
+  const futureCert = generateSelfSignedTlsIdentity({
+    pcName: 'LegitPC',
+    ips: ['127.0.0.1'],
+    existingKeyPem: legitimate.keyPem,
+    notBefore: new Date(Date.now() + 86_400_000),
+    notAfter: new Date(Date.now() + 10 * 86_400_000)
+  });
+  await withInstrumentedWss(futureCert, async ({ url, getCounters }) => {
+    const res = await hostPinConn(url, {
+      caPem: futureCert.certPem,
+      expectedSpkiPin: legitimate.spkiPin
+    });
+    assert.equal(res.opened, false);
+    assert.equal(res.code, 'CERT_NOT_YET_VALID');
+    assert.deepEqual(getCounters(), { upgrades: 0, wsConnections: 0, receivedMessages: 0 });
+  });
 });

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from 'electron';
+import { app, BrowserWindow, ipcMain, safeStorage, session } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -7,8 +7,11 @@ import { spawn, spawnSync } from 'child_process';
 import {
   DesktopStatePayload,
   PairingActionGuard,
+  clampPairingTtlMs,
   enrichStateWithQr,
-  validateDeviceRenameInput
+  validateDeviceId,
+  validateDeviceRenameInput,
+  validateSessionId
 } from './desktopBridge';
 
 let mainWindow: BrowserWindow | null = null;
@@ -84,6 +87,8 @@ const buildFallbackState = (
     pcId: 'pending',
     pcName: os.hostname(),
     certFingerprint: 'Initializing...',
+    spkiPin: 'Initializing...',
+    pinFormat: 'spki-sha256',
     transportMode: devInsecureOverride ? 'ws-dev' : 'wss',
     pairingEnabled: true,
     pairingTtlMs: 120_000,
@@ -243,10 +248,8 @@ const spawnServerNow = () => {
     ELECTRON_RUN_AS_NODE: '1',
     TAPBRIDGE_DATA_DIR: dataDir
   };
-  if (masterKeyHex) {
-    env.TAPBRIDGE_MASTER_KEY = masterKeyHex;
-  }
-  if (devInsecureOverride) {
+  delete env.TAPBRIDGE_MASTER_KEY;
+  if (devInsecureOverride && !app.isPackaged) {
     env.TAPBRIDGE_DEV_INSECURE_WS = '1';
   } else {
     delete env.TAPBRIDGE_DEV_INSECURE_WS;
@@ -258,7 +261,8 @@ const spawnServerNow = () => {
       const serverEntry = path.join(process.resourcesPath, 'server', 'dist', 'index.js');
       const serverConfig = path.join(process.resourcesPath, 'server', 'config.json');
       env.TAPBRIDGE_CONFIG = serverConfig;
-      proc = spawn(process.execPath, [serverEntry], {
+      env.NODE_ENV = 'production';
+      proc = spawn(process.execPath, [serverEntry, '--ipc-master'], {
         env,
         stdio: ['ignore', 'pipe', 'pipe', 'ipc']
       });
@@ -266,7 +270,7 @@ const spawnServerNow = () => {
       const pcClientDir = path.join(__dirname, '../../pc-client');
       const tsNodeBin = path.join(pcClientDir, 'node_modules/ts-node/dist/bin.js');
       const serverSrc = path.join(pcClientDir, 'src/index.ts');
-      proc = spawn(process.execPath, [tsNodeBin, '--transpile-only', serverSrc], {
+      proc = spawn(process.execPath, [tsNodeBin, '--transpile-only', serverSrc, '--ipc-master'], {
         cwd: pcClientDir,
         env,
         stdio: ['ignore', 'pipe', 'pipe', 'ipc']
@@ -281,6 +285,7 @@ const spawnServerNow = () => {
   }
 
   serverProcess = proc;
+  let bootstrapSent = false;
 
   let stdoutBuffer = '';
   proc.stdout?.on('data', (data) => {
@@ -304,6 +309,18 @@ const spawnServerNow = () => {
     if (serverProcess !== proc || serverGeneration !== gen) return;
     if (!msg || typeof msg !== 'object') return;
     const record = msg as Record<string, unknown>;
+
+    if (record.type === 'control.event' && record.event === 'bootstrap.ready') {
+      if (!bootstrapSent) {
+        bootstrapSent = true;
+        try {
+          proc.send({ type: 'control.bootstrap', masterKeyHex: masterKeyHex ?? '' });
+        } catch {
+          // ignore send error; child will fail closed on timeout
+        }
+      }
+      return;
+    }
 
     if (record.type === 'control.response' && typeof record.requestId === 'string') {
       const pending = pendingControls.get(record.requestId);
@@ -385,7 +402,12 @@ const registerIpcHandlers = () => {
   });
 
   ipcMain.handle('tapbridge:pairing-start', async (_evt, ttlMs?: unknown) => {
-    const safeTtl = typeof ttlMs === 'number' && Number.isFinite(ttlMs) ? ttlMs : undefined;
+    let safeTtl: number | undefined;
+    try {
+      safeTtl = clampPairingTtlMs(ttlMs);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Invalid pairing TTL' };
+    }
     const res = await sendControlRequest({ action: 'pairing.start', ttlMs: safeTtl });
     if (!res.ok) return res;
     const stateRes = await sendControlRequest({ action: 'state.get' });
@@ -396,21 +418,38 @@ const registerIpcHandlers = () => {
   });
 
   ipcMain.handle('tapbridge:pairing-cancel', async (_evt, sessionId?: unknown) => {
-    const sid = typeof sessionId === 'string' ? sessionId : undefined;
+    let sid: string | undefined;
+    if (sessionId !== undefined && sessionId !== null && sessionId !== '') {
+      try {
+        sid = validateSessionId(sessionId);
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Invalid session ID' };
+      }
+    }
     return sendControlRequest({ action: 'pairing.cancel', sessionId: sid });
   });
 
   ipcMain.handle('tapbridge:pairing-approve', async (_evt, sessionId: unknown) => {
-    if (typeof sessionId !== 'string') return { ok: false, error: 'Invalid session ID' };
-    return pairingGuard.runOnce(sessionId, () =>
-      sendControlRequest({ action: 'pairing.approve', sessionId })
+    let sid: string;
+    try {
+      sid = validateSessionId(sessionId);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Invalid session ID' };
+    }
+    return pairingGuard.runOnce(sid, () =>
+      sendControlRequest({ action: 'pairing.approve', sessionId: sid })
     );
   });
 
   ipcMain.handle('tapbridge:pairing-reject', async (_evt, sessionId: unknown) => {
-    if (typeof sessionId !== 'string') return { ok: false, error: 'Invalid session ID' };
-    return pairingGuard.runOnce(sessionId, () =>
-      sendControlRequest({ action: 'pairing.reject', sessionId })
+    let sid: string;
+    try {
+      sid = validateSessionId(sessionId);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Invalid session ID' };
+    }
+    return pairingGuard.runOnce(sid, () =>
+      sendControlRequest({ action: 'pairing.reject', sessionId: sid })
     );
   });
 
@@ -424,24 +463,30 @@ const registerIpcHandlers = () => {
   });
 
   ipcMain.handle('tapbridge:devices-revoke', async (_evt, deviceId: unknown) => {
-    if (typeof deviceId !== 'string' || !deviceId.trim()) {
-      return { ok: false, error: 'Invalid device ID' };
+    try {
+      const validId = validateDeviceId(deviceId);
+      return sendControlRequest({ action: 'devices.revoke', deviceId: validId });
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Invalid device ID' };
     }
-    return sendControlRequest({ action: 'devices.revoke', deviceId: deviceId.trim() });
   });
 
   ipcMain.handle('tapbridge:devices-delete', async (_evt, deviceId: unknown) => {
-    if (typeof deviceId !== 'string' || !deviceId.trim()) {
-      return { ok: false, error: 'Invalid device ID' };
+    try {
+      const validId = validateDeviceId(deviceId);
+      return sendControlRequest({ action: 'devices.delete', deviceId: validId });
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Invalid device ID' };
     }
-    return sendControlRequest({ action: 'devices.delete', deviceId: deviceId.trim() });
   });
 
   ipcMain.handle('tapbridge:devices-rotate', async (_evt, deviceId: unknown) => {
-    if (typeof deviceId !== 'string' || !deviceId.trim()) {
-      return { ok: false, error: 'Invalid device ID' };
+    try {
+      const validId = validateDeviceId(deviceId);
+      return sendControlRequest({ action: 'devices.rotate_credential', deviceId: validId });
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Invalid device ID' };
     }
-    return sendControlRequest({ action: 'devices.rotate_credential', deviceId: deviceId.trim() });
   });
 
   ipcMain.handle('tapbridge:settings-update', async (_evt, settings: unknown) => {
@@ -449,17 +494,28 @@ const registerIpcHandlers = () => {
       return { ok: false, error: 'Invalid settings' };
     }
     const s = settings as Record<string, unknown>;
-    if (typeof s.insecureDevTransport === 'boolean' && s.insecureDevTransport !== devInsecureOverride) {
-      devInsecureOverride = s.insecureDevTransport;
-      await startServer();
-      await waitForServerIpc(4000);
-      return { ok: true, restarted: true };
+    if (typeof s.insecureDevTransport === 'boolean') {
+      if (s.insecureDevTransport && app.isPackaged) {
+        return { ok: false, error: 'Insecure ws:// dev transport is disabled in packaged production builds' };
+      }
+      if (s.insecureDevTransport !== devInsecureOverride) {
+        devInsecureOverride = s.insecureDevTransport;
+        await startServer();
+        await waitForServerIpc(4000);
+        return { ok: true, restarted: true };
+      }
+    }
+    let clampedTtl: number | undefined;
+    try {
+      clampedTtl = clampPairingTtlMs(s.pairingTtlMs);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Invalid pairing TTL' };
     }
     return sendControlRequest({
       action: 'settings.update',
       settings: {
         pairingEnabled: typeof s.pairingEnabled === 'boolean' ? s.pairingEnabled : undefined,
-        pairingTtlMs: typeof s.pairingTtlMs === 'number' ? s.pairingTtlMs : undefined
+        pairingTtlMs: clampedTtl
       }
     });
   });
@@ -475,8 +531,14 @@ const createWindow = () => {
     webPreferences: {
       preload: path.join(__dirname, '../src/preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      sandbox: true
     }
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event) => {
+    event.preventDefault();
   });
 
   const page = path.join(__dirname, '../src/renderer/index.html');
@@ -491,6 +553,9 @@ const createWindow = () => {
 };
 
 app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => {
+    callback(false);
+  });
   registerIpcHandlers();
   createWindow();
   startServer();

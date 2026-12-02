@@ -12,7 +12,14 @@ import { StatusVariant } from '../components/StatusPill';
 import { ConnectionPhase, useWebSocketClient } from '../hooks/useWebSocketClient';
 import { PairingHandle, startPairingWithPc } from '../services/pairingService';
 import { LegacyMigrationResult, savedPcsStore } from '../services/savedPcsStore';
-import { LaunchOutcome, PairingProgressStep, PairingQrPayload, SavedPcRecord } from '../types/pairing';
+import { getPinningRuntimeSupport } from '../services/secureWebSocket';
+import {
+  LaunchOutcome,
+  PairingProgressStep,
+  PairingQrPayload,
+  SavedPcRecord,
+  SecureSocketErrorCode
+} from '../types/pairing';
 import { AppEntry, ClientMessage, ServerMessage } from '../types/ws';
 
 type ConnectionContextValue = {
@@ -21,6 +28,8 @@ type ConnectionContextValue = {
   status: StatusVariant;
   connectionPhase: ConnectionPhase;
   error: string | null;
+  tlsErrorCode: SecureSocketErrorCode | null;
+  pinningSupport: { supported: boolean; isExpoGo: boolean; reason?: string };
   lastLaunchStatus: { outcome: LaunchOutcome; message?: string } | null;
   savedPcs: SavedPcRecord[];
   activePc: SavedPcRecord | null;
@@ -231,12 +240,20 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   );
 
   const handleAuthenticated = useCallback(
-    (info: { pcId: string; pcName: string; deviceId: string; credentialVersion: number }) => {
+    (info: {
+      pcId: string;
+      pcName: string;
+      deviceId: string;
+      credentialVersion: number;
+      verifiedTls: boolean;
+    }) => {
       setIsRevoked(false);
+      const now = Date.now();
       void savedPcsStore
         .updateSavedPc(info.pcId, {
           pcName: info.pcName,
-          lastConnectedAt: Date.now(),
+          lastConnectedAt: now,
+          ...(info.verifiedTls ? { lastVerifiedAt: now } : {}),
           credentialVersion: info.credentialVersion
         })
         .then((updated) => setSavedPcs(updated));
@@ -253,6 +270,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     status,
     connectionPhase,
     error,
+    tlsErrorCode,
     connect: wsConnect,
     disconnect: wsDisconnect,
     send
@@ -263,6 +281,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     onAuthenticated: handleAuthenticated,
     onRevoked: handleRevoked
   });
+
+  const pinningSupport = useMemo(() => getPinningRuntimeSupport(), []);
 
   useEffect(() => {
     if (status === 'disconnected' || connectionPhase === 'revoked') {
@@ -342,8 +362,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       pairingHandleRef.current?.cancel();
       setIsRevoked(false);
       setPairingTargetName(qr.pcName);
-      setPairingStep('connecting');
-      setPairingMessage(`Connecting to ${qr.pcName}...`);
+      setPairingStep('validating_pc');
+      setPairingMessage(`Validating pairing details for ${qr.pcName}...`);
 
       const { deviceName, devicePlatform } = resolveDeviceInfo();
       const handle = startPairingWithPc({
@@ -426,6 +446,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       status,
       connectionPhase,
       error,
+      tlsErrorCode,
+      pinningSupport,
       lastLaunchStatus,
       savedPcs,
       activePc,
@@ -456,6 +478,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       status,
       connectionPhase,
       error,
+      tlsErrorCode,
+      pinningSupport,
       lastLaunchStatus,
       savedPcs,
       legacyMigration,

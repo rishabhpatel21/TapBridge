@@ -51,10 +51,13 @@ const sanitizeRecord = (raw: unknown): SavedPcRecord | null => {
     ip: obj.ip.trim(),
     port: obj.port,
     useTls: obj.useTls,
+    pinFormat: obj.pinFormat === 'spki-sha256' ? 'spki-sha256' : 'spki-sha256',
+    spkiPin: typeof obj.spkiPin === 'string' ? obj.spkiPin.trim() : '',
     certFingerprint: obj.certFingerprint.trim().toUpperCase(),
     deviceId: obj.deviceId.trim(),
     pairedAt: typeof obj.pairedAt === 'number' ? obj.pairedAt : Date.now(),
     lastConnectedAt: typeof obj.lastConnectedAt === 'number' ? obj.lastConnectedAt : null,
+    lastVerifiedAt: typeof obj.lastVerifiedAt === 'number' ? obj.lastVerifiedAt : null,
     credentialVersion: typeof obj.credentialVersion === 'number' ? obj.credentialVersion : 1
   };
 };
@@ -105,7 +108,17 @@ export const createSavedPcsStore = (
       patch: Partial<
         Pick<
           SavedPcRecord,
-          'pcName' | 'ip' | 'port' | 'useTls' | 'certFingerprint' | 'deviceId' | 'lastConnectedAt' | 'credentialVersion'
+          | 'pcName'
+          | 'ip'
+          | 'port'
+          | 'useTls'
+          | 'pinFormat'
+          | 'spkiPin'
+          | 'certFingerprint'
+          | 'deviceId'
+          | 'lastConnectedAt'
+          | 'lastVerifiedAt'
+          | 'credentialVersion'
         >
       >
     ): Promise<SavedPcRecord[]> {

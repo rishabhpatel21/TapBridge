@@ -173,9 +173,12 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     ephemeral: options.ephemeralSecrets
   });
 
-  const insecureDevTransport =
+  const requestedInsecure =
     config.insecureDevTransport === true || process.env.TAPBRIDGE_DEV_INSECURE_WS === '1';
-  const transportMode: 'wss' | 'ws-dev' = insecureDevTransport ? 'ws-dev' : 'wss';
+  if (requestedInsecure && process.env.NODE_ENV === 'production') {
+    throw new Error('Insecure ws-dev transport cannot be enabled when NODE_ENV=production');
+  }
+  const transportMode: 'wss' | 'ws-dev' = requestedInsecure ? 'ws-dev' : 'wss';
 
   if (transportMode === 'ws-dev' && !quiet) {
     log('WARNING: Running in DEV INSECURE TRANSPORT mode (ws://). Never use this in production.');
@@ -235,6 +238,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     pcId: tlsIdentity.pcId,
     pcName: tlsIdentity.pcName,
     certFingerprint: tlsIdentity.certFingerprint,
+    spkiPin: tlsIdentity.spkiPin,
+    pinFormat: tlsIdentity.pinFormat,
     transportMode,
     pairingEnabled,
     pairingTtlMs,
@@ -298,6 +303,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       log(`Server listening on ${transportMode === 'wss' ? 'wss' : 'ws'}://0.0.0.0:${actualPort}`);
       log(`PC Identity: ${tlsIdentity.pcName} (${tlsIdentity.pcId})`);
       log(`Certificate Fingerprint: ${tlsIdentity.certFingerprint}`);
+      log(`SPKI Pin (spki-sha256): ${tlsIdentity.spkiPin}`);
       log(`Secret Storage: ${secretStore.getBackendName()}`);
       log(`Local IPs: ${localIps.join(', ')}`);
       if (localIps.length > 0 && pairingEnabled && !process.send) {
@@ -308,6 +314,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           pcId: tlsIdentity.pcId,
           pcName: tlsIdentity.pcName,
           certFingerprint: tlsIdentity.certFingerprint,
+          spkiPin: tlsIdentity.spkiPin,
           ttlMs: pairingTtlMs
         });
         if (initial.qrPayload) {
@@ -536,6 +543,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         pcId: tlsIdentity.pcId,
         pcName: tlsIdentity.pcName,
         certFingerprint: tlsIdentity.certFingerprint,
+        spkiPin: tlsIdentity.spkiPin,
+        pinFormat: tlsIdentity.pinFormat,
         protocolVersion: PROTOCOL_VERSION,
         transport: transportMode
       }
@@ -548,6 +557,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         pcId: tlsIdentity.pcId,
         pcName: tlsIdentity.pcName,
         certFingerprint: tlsIdentity.certFingerprint,
+        spkiPin: tlsIdentity.spkiPin,
+        pinFormat: tlsIdentity.pinFormat,
         protocolVersion: PROTOCOL_VERSION
       }
     });
@@ -628,7 +639,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           deviceId: message.payload.deviceId,
           nonce: message.payload.nonce,
           proof: message.payload.proof,
-          certFingerprint: tlsIdentity.certFingerprint
+          certFingerprint: tlsIdentity.spkiPin
         });
         if (!authRes.ok) {
           pushActivity('security', `Authentication failed (${authRes.code})`, {
@@ -704,10 +715,20 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 
       if (message.type === 'launch') {
         const discoveredApps = await getDiscoveredApps(false);
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
+          sendError(socket, 'Unauthorized: device authentication revoked or expired', 'unauthorized');
+          socket.close(1008, 'Unauthorized');
+          return;
+        }
         const resolution = resolveLauncher(message, { config, discoveredApps });
         if (!resolution.ok) {
           sendError(socket, resolution.error, 'launcher_rejected');
           if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
+          return;
+        }
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
+          sendError(socket, 'Unauthorized: device authentication revoked or expired', 'unauthorized');
+          socket.close(1008, 'Unauthorized');
           return;
         }
 
@@ -764,6 +785,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           pcId: tlsIdentity.pcId,
           pcName: tlsIdentity.pcName,
           certFingerprint: tlsIdentity.certFingerprint,
+          spkiPin: tlsIdentity.spkiPin,
           ttlMs: req.ttlMs ?? pairingTtlMs
         });
         pushActivity('pairing', 'Generated new pairing QR session');
@@ -818,6 +840,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
               pcId: tlsIdentity.pcId,
               pcName: tlsIdentity.pcName,
               certFingerprint: tlsIdentity.certFingerprint,
+              spkiPin: tlsIdentity.spkiPin,
+              pinFormat: tlsIdentity.pinFormat,
               protocolVersion: PROTOCOL_VERSION
             }
           });
@@ -989,26 +1013,57 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 };
 
 if (require.main === module) {
-  const server = createTapBridgeServer();
-  if (typeof process.send === 'function') {
-    process.on('message', (msg: unknown) => {
-      if (!msg || typeof msg !== 'object') return;
-      const req = msg as ControlRequest;
-      if (!req.requestId || !req.action) return;
-      const res = server.handleControlRequest(req);
-      try {
-        process.send?.({
-          type: 'control.response',
-          requestId: req.requestId,
-          ...res
-        });
-      } catch {
-        // ignore IPC error
-      }
+  const startCliServer = (masterKeyProvider?: MasterKeyProvider) => {
+    const server = createTapBridgeServer({ masterKeyProvider });
+    if (typeof process.send === 'function') {
+      process.on('message', (msg: unknown) => {
+        if (!msg || typeof msg !== 'object') return;
+        const req = msg as ControlRequest;
+        if (!req.requestId || !req.action) return;
+        const res = server.handleControlRequest(req);
+        try {
+          process.send?.({
+            type: 'control.response',
+            requestId: req.requestId,
+            ...res
+          });
+        } catch {
+          // ignore IPC error
+        }
+      });
+    }
+    process.on('SIGINT', () => {
+      log('Shutting down...');
+      void server.close().then(() => process.exit(0));
     });
+  };
+
+  if (process.argv.includes('--ipc-master') && typeof process.send === 'function') {
+    const timer = setTimeout(() => {
+      log('Timed out waiting for IPC master key bootstrap');
+      process.exit(1);
+    }, 5_000);
+    const onBootstrap = (msg: unknown) => {
+      if (!msg || typeof msg !== 'object') return;
+      const record = msg as Record<string, unknown>;
+      if (record.type !== 'control.bootstrap') return;
+      clearTimeout(timer);
+      process.removeListener('message', onBootstrap);
+      const rawHex = typeof record.masterKeyHex === 'string' ? record.masterKeyHex.trim() : '';
+      let provider: MasterKeyProvider | undefined;
+      if (/^[a-f0-9]{64}$/i.test(rawHex)) {
+        const buf = Buffer.from(rawHex, 'hex');
+        provider = { name: 'electron-safeStorage', loadOrCreateMasterKey: () => buf };
+      }
+      startCliServer(provider);
+    };
+    process.on('message', onBootstrap);
+    try {
+      process.send({ type: 'control.event', event: 'bootstrap.ready' });
+    } catch {
+      // ignore
+    }
+  } else {
+    startCliServer();
   }
-  process.on('SIGINT', () => {
-    log('Shutting down...');
-    void server.close().then(() => process.exit(0));
-  });
 }

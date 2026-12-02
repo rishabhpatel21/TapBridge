@@ -2,7 +2,8 @@ import crypto from 'crypto';
 import type { WebSocket } from 'ws';
 import { DevicePlatform, DeviceRegistry, PairedDeviceRecord } from './deviceRegistry';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
+export const PIN_FORMAT = 'spki-sha256' as const;
 export const DEFAULT_PAIRING_TTL_MS = 120_000;
 export const MAX_PAIRING_ATTEMPTS = 5;
 
@@ -39,6 +40,8 @@ export type PublicPairingStatus = {
   port?: number;
   tls?: boolean;
   certFingerprint?: string;
+  spkiPin?: string;
+  pinFormat?: 'spki-sha256';
   pendingRequest?: PendingPairingRequest;
   message?: string;
 };
@@ -58,6 +61,7 @@ type InternalPairingSession = {
   port: number;
   tls: boolean;
   certFingerprint: string;
+  spkiPin: string;
   pendingRequest?: PendingPairingRequest;
   socket?: WebSocket;
   timer?: ReturnType<typeof setTimeout>;
@@ -105,6 +109,8 @@ export class PairingManager {
       port: session.port,
       tls: session.tls,
       certFingerprint: session.certFingerprint,
+      spkiPin: session.spkiPin,
+      pinFormat: PIN_FORMAT,
       pendingRequest: session.pendingRequest ? { ...session.pendingRequest } : undefined
     };
   }
@@ -150,6 +156,7 @@ export class PairingManager {
     pcId: string;
     pcName: string;
     certFingerprint: string;
+    spkiPin: string;
     ttlMs?: number;
   }): PublicPairingStatus {
     if (this.activeSession) {
@@ -169,6 +176,8 @@ export class PairingManager {
       tls: input.tls ? '1' : '0',
       pcId: input.pcId,
       pcName: input.pcName,
+      pinAlg: PIN_FORMAT,
+      pin: input.spkiPin,
       fp: input.certFingerprint,
       sid: sessionId,
       chal: challenge,
@@ -190,7 +199,8 @@ export class PairingManager {
       ip: input.ip,
       port: input.port,
       tls: input.tls,
-      certFingerprint: input.certFingerprint
+      certFingerprint: input.certFingerprint,
+      spkiPin: input.spkiPin
     };
 
     session.timer = setTimeout(() => {
@@ -371,7 +381,12 @@ export class PairingManager {
 
   handleSocketClosed(socket: WebSocket): void {
     if (this.activeSession?.socket === socket) {
+      const sid = this.activeSession.sessionId;
+      const wasPending = this.activeSession.state === 'pending_approval';
       this.activeSession.socket = undefined;
+      if (wasPending) {
+        this.cancelSession(sid);
+      }
     }
   }
 

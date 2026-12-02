@@ -17,13 +17,14 @@ type Props = {
 };
 
 const STEP_ORDER: { key: PairingProgressStep; label: string }[] = [
-  { key: 'connecting', label: 'Connecting to PC endpoint' },
-  { key: 'verifying_identity', label: 'Verifying certificate fingerprint' },
-  { key: 'requesting_approval', label: 'Sending pairing challenge' },
-  { key: 'waiting_approval', label: 'Awaiting PC owner approval' },
-  { key: 'approved', label: 'Approved by PC owner' },
-  { key: 'saving_credentials', label: 'Saving credential in OS SecureStore' },
-  { key: 'completed', label: 'Device paired & authenticated' }
+  { key: 'scanning_qr', label: 'Scanning QR' },
+  { key: 'validating_pc', label: 'Validating PC information' },
+  { key: 'connecting_tls', label: 'Establishing secure TLS connection' },
+  { key: 'verifying_certificate', label: 'Verifying PC certificate' },
+  { key: 'requesting_approval', label: 'Requesting pairing approval' },
+  { key: 'waiting_approval', label: 'Waiting for PC owner' },
+  { key: 'saving_credentials', label: 'Saving secure credentials' },
+  { key: 'completed', label: 'Pairing completed' }
 ];
 
 const isTerminalFailure = (step: PairingProgressStep) =>
@@ -63,9 +64,11 @@ export const PairingProgressModal = ({
               ? `Paired with ${pcName ?? 'PC'}`
               : step === 'waiting_approval'
                 ? 'Awaiting PC Approval...'
-                : failed
-                  ? 'Pairing Not Completed'
-                  : `Pairing with ${pcName ?? 'PC'}`}
+                : step === 'connecting_tls' || step === 'verifying_certificate'
+                  ? 'Verifying PC Security Identity'
+                  : failed
+                    ? 'Pairing Not Completed'
+                    : `Pairing with ${pcName ?? 'PC'}`}
           </Text>
 
           <Text style={styles.statusMessage}>

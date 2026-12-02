@@ -15,12 +15,14 @@
       "**/*"
     ],
     "ios": {
+      "bundleIdentifier": "com.tapbridge.launcher",
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Allow TapBridge to scan the pairing QR code."
       }
     },
     "android": {
+      "package": "com.tapbridge.launcher",
       "permissions": [
         "CAMERA"
       ],
@@ -33,6 +35,7 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
+      "expo-dev-client",
       "expo-status-bar",
       "expo-secure-store"
     ]

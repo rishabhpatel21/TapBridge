@@ -68,6 +68,7 @@ const LauncherScreen = ({ navigation }: Props) => {
   const {
     status,
     connectionPhase,
+    tlsErrorCode,
     send,
     ip,
     apps,
@@ -331,6 +332,7 @@ const LauncherScreen = ({ navigation }: Props) => {
         pc={activePc}
         isConnected={status === 'connected'}
         isRevoked={isRevoked}
+        tlsPinMismatch={tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH'}
         onClose={() => setShowSecurityModal(false)}
         onRepair={() => {
           setShowSecurityModal(false);

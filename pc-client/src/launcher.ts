@@ -517,12 +517,18 @@ const spawnDetachedSafe = (
     };
 
     try {
+      const sanitizedEnv = { ...process.env };
+      delete sanitizedEnv.TAPBRIDGE_MASTER_KEY;
+      delete sanitizedEnv.TAPBRIDGE_DATA_DIR;
+      delete sanitizedEnv.TAPBRIDGE_CONFIG;
+      delete sanitizedEnv.ELECTRON_RUN_AS_NODE;
       childRef = spawnFn(command, args, {
         detached: true,
         stdio: 'ignore',
         shell: false,
         cwd: options.cwd,
-        windowsHide: options.windowsHide
+        windowsHide: options.windowsHide,
+        env: sanitizedEnv
       });
     } catch (err) {
       const e = err as NodeJS.ErrnoException;

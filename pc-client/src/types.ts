@@ -90,6 +90,8 @@ export type ServerMessage =
         pcId: string;
         pcName: string;
         certFingerprint: string;
+        spkiPin: string;
+        pinFormat: 'spki-sha256';
         protocolVersion: number;
         transport: 'wss' | 'ws-dev';
       };
@@ -101,6 +103,8 @@ export type ServerMessage =
         pcId: string;
         pcName: string;
         certFingerprint: string;
+        spkiPin: string;
+        pinFormat: 'spki-sha256';
         protocolVersion: number;
       };
     }
@@ -138,6 +142,8 @@ export type ServerMessage =
         pcId: string;
         pcName: string;
         certFingerprint: string;
+        spkiPin: string;
+        pinFormat: 'spki-sha256';
         protocolVersion: number;
       };
     }
@@ -169,6 +175,8 @@ export type DesktopSettingsSnapshot = {
   pcId: string;
   pcName: string;
   certFingerprint: string;
+  spkiPin: string;
+  pinFormat: 'spki-sha256';
   transportMode: 'wss' | 'ws-dev';
   pairingEnabled: boolean;
   pairingTtlMs: number;

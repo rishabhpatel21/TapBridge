@@ -29,6 +29,14 @@ export type AuthLimits = {
   maxInvalidMessages: number;
 };
 
+export const normalizeClientIp = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('::ffff:')) {
+    return trimmed.slice(7);
+  }
+  return trimmed;
+};
+
 export class AuthMiddleware {
   private readonly registry: DeviceRegistry;
   private readonly limits: AuthLimits;
@@ -53,10 +61,11 @@ export class AuthMiddleware {
   }
 
   canAcceptConnection(ip: string): { ok: true } | { ok: false; reason: string } {
+    const cleanIp = normalizeClientIp(ip);
     if (this.connections.size >= this.limits.maxGlobalConnections) {
       return { ok: false, reason: 'Too many connections' };
     }
-    const perIp = this.ipConnections.get(ip) ?? 0;
+    const perIp = this.ipConnections.get(cleanIp) ?? 0;
     if (perIp >= this.limits.maxConnectionsPerIp) {
       return { ok: false, reason: 'Too many connections from this address' };
     }
@@ -68,10 +77,11 @@ export class AuthMiddleware {
     ip: string,
     onAuthTimeout: (socket: WebSocket) => void
   ): ConnectionContext {
+    const cleanIp = normalizeClientIp(ip);
     const authNonce = crypto.randomBytes(32).toString('base64url');
     const ctx: ConnectionContext = {
       state: 'AUTHENTICATING',
-      ip,
+      ip: cleanIp,
       authNonce,
       nonceUsed: false,
       windowStart: Date.now(),
@@ -89,7 +99,7 @@ export class AuthMiddleware {
     }
 
     this.connections.set(socket, ctx);
-    this.ipConnections.set(ip, (this.ipConnections.get(ip) ?? 0) + 1);
+    this.ipConnections.set(cleanIp, (this.ipConnections.get(cleanIp) ?? 0) + 1);
     return ctx;
   }
 
@@ -228,6 +238,12 @@ export class AuthMiddleware {
     let count = 0;
     for (const sock of Array.from(sockets)) {
       count += 1;
+      // Synchronously revoke connection auth state before async TCP close completes.
+      const ctx = this.connections.get(sock);
+      if (ctx) {
+        ctx.state = 'AUTHENTICATING';
+        ctx.deviceId = undefined;
+      }
       try {
         onNotify?.(sock);
       } catch {

@@ -42,10 +42,13 @@ const sanitizeRecord = (raw) => {
         ip: obj.ip.trim(),
         port: obj.port,
         useTls: obj.useTls,
+        pinFormat: obj.pinFormat === 'spki-sha256' ? 'spki-sha256' : 'spki-sha256',
+        spkiPin: typeof obj.spkiPin === 'string' ? obj.spkiPin.trim() : '',
         certFingerprint: obj.certFingerprint.trim().toUpperCase(),
         deviceId: obj.deviceId.trim(),
         pairedAt: typeof obj.pairedAt === 'number' ? obj.pairedAt : Date.now(),
         lastConnectedAt: typeof obj.lastConnectedAt === 'number' ? obj.lastConnectedAt : null,
+        lastVerifiedAt: typeof obj.lastVerifiedAt === 'number' ? obj.lastVerifiedAt : null,
         credentialVersion: typeof obj.credentialVersion === 'number' ? obj.credentialVersion : 1
     };
 };

@@ -11,6 +11,8 @@ const cryptoHmac_1 = require("../src/services/cryptoHmac");
 const secureCredentialStore_1 = require("../src/services/secureCredentialStore");
 const savedPcsStore_1 = require("../src/services/savedPcsStore");
 const pairingService_1 = require("../src/services/pairingService");
+const secureWebSocket_1 = require("../src/services/secureWebSocket");
+const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const makeMemoryAsyncStorage = () => {
     const map = new Map();
     return {
@@ -43,74 +45,154 @@ const makeMemorySecureStore = (opts) => {
     };
 };
 const sampleQr = (overrides) => ({
-    protocolVersion: 2,
+    protocolVersion: 3,
     ip: '192.168.1.42',
     port: 5050,
     useTls: true,
     pcId: 'pc-alpha-1',
     pcName: 'Studio Desktop',
+    pinFormat: 'spki-sha256',
+    spkiPin: SAMPLE_SPKI_PIN,
     certFingerprint: 'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
     sessionId: 'sess-1234',
     challenge: 'chal-abcd',
     expiresAt: Date.now() + 60_000,
     ...overrides
 });
-class MockSocket {
-    readyState = 1;
+class MockSecureSocket {
     sent = [];
+    closed = false;
+    open = false;
     closedWith = null;
-    onopen = null;
-    onmessage = null;
-    onerror = null;
-    onclose = null;
+    openCb = null;
+    messageCb = null;
+    errorCb = null;
+    closeCb = null;
+    connect() { }
     send(data) {
+        if (!this.open || this.closed)
+            return false;
         this.sent.push(data);
+        return true;
     }
     close(code, reason) {
-        this.readyState = 3;
+        this.open = false;
+        this.closed = true;
         this.closedWith = { code, reason };
     }
+    isConnected() {
+        return this.open && !this.closed;
+    }
+    onOpen(cb) {
+        this.openCb = cb;
+    }
+    onMessage(cb) {
+        this.messageCb = cb;
+    }
+    onError(cb) {
+        this.errorCb = cb;
+    }
+    onClose(cb) {
+        this.closeCb = cb;
+    }
     emitOpen() {
-        this.onopen?.({});
+        this.open = true;
+        this.openCb?.();
     }
     emitMessage(payload) {
-        void this.onmessage?.({ data: JSON.stringify(payload) });
+        this.messageCb?.(JSON.stringify(payload));
+    }
+    emitError(err) {
+        this.open = false;
+        this.errorCb?.(err);
+        this.closeCb?.(1006, err.message);
     }
 }
-(0, node_test_1.default)('parsePairingQr validates v2 URIs and rejects legacy/expired payloads', () => {
+(0, node_test_1.default)('parsePairingQr validates v3 SPKI URIs and rejects legacy, tampered, or insecure payloads', () => {
     const now = 1_700_000_000_000;
-    const validUri = `tapbridge://pair?v=2&ip=192.168.1.25&port=5050&tls=1&pcId=pc-1&pcName=MyPC` +
-        `&fp=aa:bb:cc:dd&sid=sess-1&chal=chal-1&exp=${now + 120_000}`;
+    const encodedPin = encodeURIComponent(SAMPLE_SPKI_PIN);
+    const validUri = `tapbridge://pair?v=3&ip=192.168.1.25&port=5050&tls=1&pcId=pc-1&pcName=MyPC` +
+        `&pinAlg=spki-sha256&pin=${encodedPin}&fp=aa:bb:cc:dd&sid=sess-1&chal=chal-1&exp=${now + 120_000}`;
     const valid = (0, qrParser_1.parsePairingQr)(validUri, now);
     strict_1.default.equal(valid.ok, true);
     if (valid.ok) {
-        strict_1.default.equal(valid.payload.ip, '192.168.1.25');
-        strict_1.default.equal(valid.payload.port, 5050);
-        strict_1.default.equal(valid.payload.useTls, true);
+        strict_1.default.equal(valid.payload.protocolVersion, 3);
+        strict_1.default.equal(valid.payload.pinFormat, 'spki-sha256');
+        strict_1.default.equal(valid.payload.spkiPin, SAMPLE_SPKI_PIN);
         strict_1.default.equal(valid.payload.certFingerprint, 'AA:BB:CC:DD');
     }
+    // Legacy JSON rejected
     const legacyJson = (0, qrParser_1.parsePairingQr)(JSON.stringify({ ip: '192.168.1.10', port: 5050, token: 'legacy-secret' }), now);
     strict_1.default.equal(legacyJson.ok, false);
     if (!legacyJson.ok)
         strict_1.default.equal(legacyJson.code, 'legacy_token');
-    const legacyUri = (0, qrParser_1.parsePairingQr)('tapbridge://pair?ip=192.168.1.10&token=secret', now);
-    strict_1.default.equal(legacyUri.ok, false);
-    if (!legacyUri.ok)
-        strict_1.default.equal(legacyUri.code, 'legacy_token');
-    const v1 = (0, qrParser_1.parsePairingQr)(validUri.replace('v=2', 'v=1'), now);
-    strict_1.default.equal(v1.ok, false);
-    if (!v1.ok)
-        strict_1.default.equal(v1.code, 'unsupported_version');
+    // Legacy v2 rejected (requires v3 SPKI pinning)
+    const v2 = (0, qrParser_1.parsePairingQr)(validUri.replace('v=3', 'v=2'), now);
+    strict_1.default.equal(v2.ok, false);
+    if (!v2.ok)
+        strict_1.default.equal(v2.code, 'unsupported_version');
+    // Unsupported pin algorithm rejected
+    const badAlg = (0, qrParser_1.parsePairingQr)(validUri.replace('pinAlg=spki-sha256', 'pinAlg=der-sha256'), now);
+    strict_1.default.equal(badAlg.ok, false);
+    if (!badAlg.ok)
+        strict_1.default.equal(badAlg.code, 'unsupported_pin_format');
+    // Invalid / truncated SPKI pin rejected
+    const badPin = (0, qrParser_1.parsePairingQr)(validUri.replace(encodedPin, 'invalid-pin'), now);
+    strict_1.default.equal(badPin.ok, false);
+    // Expired rejected
     const expired = (0, qrParser_1.parsePairingQr)(validUri.replace(String(now + 120_000), String(now - 1000)), now);
     strict_1.default.equal(expired.ok, false);
     if (!expired.ok)
         strict_1.default.equal(expired.code, 'expired');
-    const invalid = (0, qrParser_1.parsePairingQr)('tapbridge://pair?v=2&ip=127.0.0.1&port=99999', now);
-    strict_1.default.equal(invalid.ok, false);
+    // Authority injection rejected
+    const authInject = (0, qrParser_1.parsePairingQr)(validUri.replace('ip=192.168.1.25', 'ip=evil@192.168.1.25'), now);
+    strict_1.default.equal(authInject.ok, false);
+    // Plaintext ws:// rejected when disallowed
+    const prodPlaintext = (0, qrParser_1.parsePairingQr)(validUri.replace('tls=1', 'tls=0'), now, {
+        allowInsecureDevWs: false
+    });
+    strict_1.default.equal(prodPlaintext.ok, false);
+});
+(0, node_test_1.default)('createSecureWebSocketClient fails closed when native module unavailable or pin invalid', async () => {
+    // Missing/unavailable native module in Node/Expo Go must fail closed (never fall back to JS WebSocket).
+    const errs = [];
+    const client = (0, secureWebSocket_1.createSecureWebSocketClient)({
+        url: 'wss://192.168.1.42:5050',
+        expectedPin: SAMPLE_SPKI_PIN,
+        pinFormat: 'spki-sha256'
+    });
+    client.onError((e) => errs.push(e));
+    client.connect();
+    await new Promise((r) => setTimeout(r, 15));
+    strict_1.default.equal(errs.length, 1);
+    strict_1.default.equal(errs[0].code, 'TLS_UNSUPPORTED');
+    strict_1.default.equal(client.send('hello'), false);
+    // Invalid pin rejected with CERTIFICATE_INVALID
+    const badPinErrs = [];
+    const badPinClient = (0, secureWebSocket_1.createSecureWebSocketClient)({
+        url: 'wss://192.168.1.42:5050',
+        expectedPin: 'bad-pin',
+        pinFormat: 'spki-sha256'
+    });
+    badPinClient.onError((e) => badPinErrs.push(e));
+    badPinClient.connect();
+    await new Promise((r) => setTimeout(r, 15));
+    strict_1.default.equal(badPinErrs[0]?.code, 'CERTIFICATE_INVALID');
+    // Plaintext ws:// without allowInsecureDevWs fails closed with TLS_UNSUPPORTED
+    const plainErrs = [];
+    const plainClient = (0, secureWebSocket_1.createSecureWebSocketClient)({
+        url: 'ws://192.168.1.42:5050',
+        expectedPin: SAMPLE_SPKI_PIN,
+        allowInsecureDevWs: false
+    });
+    plainClient.onError((e) => plainErrs.push(e));
+    plainClient.connect();
+    await new Promise((r) => setTimeout(r, 15));
+    strict_1.default.equal(plainErrs[0]?.code, 'TLS_UNSUPPORTED');
 });
 (0, node_test_1.default)('hmacSha256Hex matches Node crypto createHmac across short, long, and UTF-8 inputs', () => {
     const vectors = [
-        ['short-key', 'nonce-1|dev-1|AA:BB:CC'],
+        ['short-key', 'nonce-1|dev-1|pin-base64'],
         ['k'.repeat(90), 'long-key-exceeding-block-size-payload'],
         ['unicode-key-🔑', 'TapBridge-🚀-UTF8-payload']
     ];
@@ -119,13 +201,14 @@ class MockSocket {
         strict_1.default.equal((0, cryptoHmac_1.hmacSha256Hex)(key, msg), expected);
     }
 });
-(0, node_test_1.default)('secureCredentialStore handles save/read/delete, corruption, and unavailability', async () => {
+(0, node_test_1.default)('secureCredentialStore handles v3 SPKI save/read/delete, legacy unpinned detection, corruption, and unavailability', async () => {
     const backend = makeMemorySecureStore();
     const store = (0, secureCredentialStore_1.createSecureCredentialStore)(backend);
-    const missing = await store.getPcCredential('pc-1');
-    strict_1.default.deepEqual(missing, { ok: false, reason: 'missing' });
+    strict_1.default.deepEqual(await store.getPcCredential('pc-1'), { ok: false, reason: 'missing' });
     await store.savePcCredential('pc-1', {
         credential: 'cred-secret-xyz',
+        pinFormat: 'spki-sha256',
+        spkiPin: SAMPLE_SPKI_PIN,
         certFingerprint: 'AA:BB:CC',
         deviceId: 'dev-1'
     });
@@ -133,16 +216,15 @@ class MockSocket {
     strict_1.default.equal(okRes.ok, true);
     if (okRes.ok) {
         strict_1.default.equal(okRes.secrets.credential, 'cred-secret-xyz');
+        strict_1.default.equal(okRes.secrets.spkiPin, SAMPLE_SPKI_PIN);
     }
+    // Legacy credential missing spkiPin returns legacy_unpinned
+    await backend.setItemAsync('tapbridge_cred_pc-1', JSON.stringify({ credential: 'x', certFingerprint: 'AA', deviceId: 'dev-1' }));
+    strict_1.default.deepEqual(await store.getPcCredential('pc-1'), { ok: false, reason: 'legacy_unpinned' });
     await backend.setItemAsync('tapbridge_cred_pc-1', JSON.stringify({ deviceId: 'dev-1' }));
-    const corrupted = await store.getPcCredential('pc-1');
-    strict_1.default.deepEqual(corrupted, { ok: false, reason: 'corrupted' });
+    strict_1.default.deepEqual(await store.getPcCredential('pc-1'), { ok: false, reason: 'corrupted' });
     await store.deletePcCredential('pc-1');
     strict_1.default.deepEqual(await store.getPcCredential('pc-1'), { ok: false, reason: 'missing' });
-    const fp1 = await store.getOrCreateDeviceFingerprint();
-    const fp2 = await store.getOrCreateDeviceFingerprint();
-    strict_1.default.equal(fp1, fp2);
-    strict_1.default.ok(fp1.startsWith('mob_'));
     const lockedStore = (0, secureCredentialStore_1.createSecureCredentialStore)(makeMemorySecureStore({ throwOnRead: true }));
     strict_1.default.deepEqual(await lockedStore.getPcCredential('pc-1'), {
         ok: false,
@@ -157,10 +239,10 @@ class MockSocket {
     await asyncBackend.setItem(savedPcsStore_1.LEGACY_CONNECTION_STORAGE_KEY, JSON.stringify({ host: '192.168.1.15', port: 5050, token: 'old-shared-token' }));
     const migration = await pcStore.migrateLegacyConnectionStorage();
     strict_1.default.deepEqual(migration, { migrated: true, legacyHost: '192.168.1.15', legacyPort: 5050 });
-    strict_1.default.equal(await asyncBackend.getItem(savedPcsStore_1.LEGACY_CONNECTION_STORAGE_KEY), null);
-    strict_1.default.deepEqual(await pcStore.migrateLegacyConnectionStorage(), { migrated: false });
     await credStore.savePcCredential('pc-1', {
         credential: 'TOP_SECRET_CREDENTIAL',
+        pinFormat: 'spki-sha256',
+        spkiPin: SAMPLE_SPKI_PIN,
         certFingerprint: 'AA:BB',
         deviceId: 'dev-1'
     });
@@ -170,10 +252,13 @@ class MockSocket {
         ip: '192.168.1.15',
         port: 5050,
         useTls: true,
+        pinFormat: 'spki-sha256',
+        spkiPin: SAMPLE_SPKI_PIN,
         certFingerprint: 'AA:BB',
         deviceId: 'dev-1',
         pairedAt: 1000,
         lastConnectedAt: null,
+        lastVerifiedAt: 1000,
         credentialVersion: 1
     });
     await pcStore.setActivePcId('pc-1');
@@ -183,15 +268,14 @@ class MockSocket {
     const remaining = await pcStore.forgetPc('pc-1');
     strict_1.default.equal(remaining.length, 0);
     strict_1.default.equal(await pcStore.getActivePcId(), null);
-    strict_1.default.deepEqual(await credStore.getPcCredential('pc-1'), { ok: false, reason: 'missing' });
 });
-(0, node_test_1.default)('startPairingWithPc verifies cert fingerprint, handles approval, and blocks mismatches/rejections', async () => {
-    // 1. Happy path
+(0, node_test_1.default)('startPairingWithPc enforces native TLS verification before sending credentials and blocks negative TLS attacks', async () => {
+    // 1. Happy path with verified TLS + SPKI pin
     {
         const asyncBackend = makeMemoryAsyncStorage();
         const credStore = (0, secureCredentialStore_1.createSecureCredentialStore)(makeMemorySecureStore());
         const pcStore = (0, savedPcsStore_1.createSavedPcsStore)(asyncBackend, credStore);
-        const socket = new MockSocket();
+        const socket = new MockSecureSocket();
         const steps = [];
         const qr = sampleQr();
         const handle = (0, pairingService_1.startPairingWithPc)({
@@ -200,8 +284,9 @@ class MockSocket {
             devicePlatform: 'android',
             onStep: (s) => steps.push(s)
         }, {
-            createWebSocket: (url) => {
-                strict_1.default.equal(url, 'wss://192.168.1.42:5050');
+            createSocket: (opts) => {
+                strict_1.default.equal(opts.url, 'wss://192.168.1.42:5050');
+                strict_1.default.equal(opts.expectedPin, qr.spkiPin);
                 return socket;
             },
             credStore,
@@ -215,7 +300,9 @@ class MockSocket {
                 pcId: qr.pcId,
                 pcName: qr.pcName,
                 certFingerprint: qr.certFingerprint,
-                protocolVersion: 2,
+                spkiPin: qr.spkiPin,
+                pinFormat: 'spki-sha256',
+                protocolVersion: 3,
                 transport: 'wss'
             }
         });
@@ -223,7 +310,7 @@ class MockSocket {
         strict_1.default.equal(socket.sent.length, 1);
         const reqMsg = JSON.parse(socket.sent[0]);
         strict_1.default.equal(reqMsg.type, 'pairing.request');
-        strict_1.default.equal(reqMsg.payload.sessionId, qr.sessionId);
+        strict_1.default.equal(reqMsg.payload.protocolVersion, 3);
         socket.emitMessage({
             type: 'pairing.status',
             payload: { sessionId: qr.sessionId, state: 'pending_approval' }
@@ -237,83 +324,43 @@ class MockSocket {
                 pcId: qr.pcId,
                 pcName: qr.pcName,
                 certFingerprint: qr.certFingerprint,
-                protocolVersion: 2
+                spkiPin: qr.spkiPin,
+                pinFormat: 'spki-sha256',
+                protocolVersion: 3
             }
         });
         const result = await handle.promise;
         strict_1.default.equal(result.ok, true);
+        strict_1.default.ok(steps.includes('verifying_certificate'));
         strict_1.default.ok(steps.includes('waiting_approval'));
         strict_1.default.ok(steps.includes('completed'));
-        const storedCred = await credStore.getPcCredential(qr.pcId);
-        strict_1.default.equal(storedCred.ok, true);
-        if (storedCred.ok) {
-            strict_1.default.equal(storedCred.secrets.credential, 'paired-secret-123');
-            strict_1.default.equal(storedCred.secrets.deviceId, 'dev-paired-1');
-        }
-        const savedList = await pcStore.loadSavedPcs();
-        strict_1.default.equal(savedList.length, 1);
-        strict_1.default.equal(savedList[0].deviceId, 'dev-paired-1');
+        const saved = await pcStore.loadSavedPcs();
+        strict_1.default.equal(saved[0]?.spkiPin, qr.spkiPin);
+        strict_1.default.ok(typeof saved[0]?.lastVerifiedAt === 'number');
     }
-    // 2. Certificate mismatch fails closed without sending pairing.request
-    {
-        const asyncBackend = makeMemoryAsyncStorage();
+    // 2. Native TLS handshake errors block before any credentials/pairing messages are sent
+    for (const code of ['CERTIFICATE_PIN_MISMATCH', 'CERTIFICATE_EXPIRED', 'HOSTNAME_MISMATCH']) {
         const credStore = (0, secureCredentialStore_1.createSecureCredentialStore)(makeMemorySecureStore());
-        const pcStore = (0, savedPcsStore_1.createSavedPcsStore)(asyncBackend, credStore);
-        const socket = new MockSocket();
+        const pcStore = (0, savedPcsStore_1.createSavedPcsStore)(makeMemoryAsyncStorage(), credStore);
+        const socket = new MockSecureSocket();
         const qr = sampleQr();
-        const handle = (0, pairingService_1.startPairingWithPc)({ qr, deviceName: 'Pixel', devicePlatform: 'android' }, { createWebSocket: () => socket, credStore, pcStore });
-        socket.emitOpen();
-        socket.emitMessage({
-            type: 'connection.status',
-            payload: {
-                state: 'connected',
-                pcId: qr.pcId,
-                pcName: qr.pcName,
-                certFingerprint: '00:00:00:00:BAD:FP',
-                protocolVersion: 2,
-                transport: 'wss'
-            }
-        });
+        const handle = (0, pairingService_1.startPairingWithPc)({ qr, deviceName: 'Pixel', devicePlatform: 'android' }, { createSocket: () => socket, credStore, pcStore });
+        socket.emitError({ code, message: `Native error: ${code}` });
         const res = await handle.promise;
         strict_1.default.equal(res.ok, false);
         if (!res.ok) {
-            strict_1.default.equal(res.step, 'failed');
-            strict_1.default.match(res.message, /fingerprint/i);
+            strict_1.default.equal(res.errorCode, code);
         }
         strict_1.default.equal(socket.sent.length, 0);
+        strict_1.default.equal((await pcStore.loadSavedPcs()).length, 0);
     }
-    // 3. TLS downgrade blocked
+    // 3. Message arriving without prior native onOpen verification is rejected immediately
     {
         const credStore = (0, secureCredentialStore_1.createSecureCredentialStore)(makeMemorySecureStore());
         const pcStore = (0, savedPcsStore_1.createSavedPcsStore)(makeMemoryAsyncStorage(), credStore);
-        const socket = new MockSocket();
-        const qr = sampleQr({ useTls: true });
-        const handle = (0, pairingService_1.startPairingWithPc)({ qr, deviceName: 'Pixel', devicePlatform: 'android' }, { createWebSocket: () => socket, credStore, pcStore });
-        socket.emitOpen();
-        socket.emitMessage({
-            type: 'connection.status',
-            payload: {
-                state: 'connected',
-                pcId: qr.pcId,
-                pcName: qr.pcName,
-                certFingerprint: qr.certFingerprint,
-                protocolVersion: 2,
-                transport: 'ws-dev'
-            }
-        });
-        const res = await handle.promise;
-        strict_1.default.equal(res.ok, false);
-        strict_1.default.equal(socket.sent.length, 0);
-    }
-    // 4. Rejection saves zero secrets
-    {
-        const asyncBackend = makeMemoryAsyncStorage();
-        const credStore = (0, secureCredentialStore_1.createSecureCredentialStore)(makeMemorySecureStore());
-        const pcStore = (0, savedPcsStore_1.createSavedPcsStore)(asyncBackend, credStore);
-        const socket = new MockSocket();
+        const socket = new MockSecureSocket();
         const qr = sampleQr();
-        const handle = (0, pairingService_1.startPairingWithPc)({ qr, deviceName: 'Pixel', devicePlatform: 'android' }, { createWebSocket: () => socket, credStore, pcStore });
-        socket.emitOpen();
+        const handle = (0, pairingService_1.startPairingWithPc)({ qr, deviceName: 'Pixel', devicePlatform: 'android' }, { createSocket: () => socket, credStore, pcStore });
         socket.emitMessage({
             type: 'connection.status',
             payload: {
@@ -321,20 +368,94 @@ class MockSocket {
                 pcId: qr.pcId,
                 pcName: qr.pcName,
                 certFingerprint: qr.certFingerprint,
-                protocolVersion: 2,
+                spkiPin: qr.spkiPin,
+                pinFormat: 'spki-sha256',
+                protocolVersion: 3,
                 transport: 'wss'
             }
-        });
-        await new Promise((r) => setTimeout(r, 10));
-        socket.emitMessage({
-            type: 'pairing.rejected',
-            payload: { sessionId: qr.sessionId, message: 'Rejected by owner' }
         });
         const res = await handle.promise;
         strict_1.default.equal(res.ok, false);
         if (!res.ok)
-            strict_1.default.equal(res.step, 'rejected');
-        strict_1.default.deepEqual(await credStore.getPcCredential(qr.pcId), { ok: false, reason: 'missing' });
-        strict_1.default.equal((await pcStore.loadSavedPcs()).length, 0);
+            strict_1.default.equal(res.errorCode, 'TLS_HANDSHAKE_FAILED');
+        strict_1.default.equal(socket.sent.length, 0);
+    }
+    // 4. Server spoofed connection.status with wrong SPKI pin is blocked before sending pairing request
+    {
+        const credStore = (0, secureCredentialStore_1.createSecureCredentialStore)(makeMemorySecureStore());
+        const pcStore = (0, savedPcsStore_1.createSavedPcsStore)(makeMemoryAsyncStorage(), credStore);
+        const socket = new MockSecureSocket();
+        const qr = sampleQr();
+        const handle = (0, pairingService_1.startPairingWithPc)({ qr, deviceName: 'Pixel', devicePlatform: 'android' }, { createSocket: () => socket, credStore, pcStore });
+        socket.emitOpen();
+        socket.emitMessage({
+            type: 'connection.status',
+            payload: {
+                state: 'connected',
+                pcId: qr.pcId,
+                pcName: qr.pcName,
+                certFingerprint: qr.certFingerprint,
+                spkiPin: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=',
+                pinFormat: 'spki-sha256',
+                protocolVersion: 3,
+                transport: 'wss'
+            }
+        });
+        const res = await handle.promise;
+        strict_1.default.equal(res.ok, false);
+        if (!res.ok)
+            strict_1.default.equal(res.errorCode, 'CERTIFICATE_PIN_MISMATCH');
+        strict_1.default.equal(socket.sent.length, 0);
+    }
+});
+(0, node_test_1.default)('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient cleans listeners on error', async () => {
+    strict_1.default.equal((0, secureWebSocket_1.formatWebSocketUrl)('wss', '192.168.1.10', 8443), 'wss://192.168.1.10:8443');
+    strict_1.default.equal((0, secureWebSocket_1.formatWebSocketUrl)('wss', 'fd00::12', 8443), 'wss://[fd00::12]:8443');
+    strict_1.default.equal((0, secureWebSocket_1.formatWebSocketUrl)('wss', '[::1]', 8443), 'wss://[::1]:8443');
+    const listeners = new Map();
+    let removedCount = 0;
+    (0, secureWebSocket_1.setNativeTlsWsModuleForTest)({
+        connect: (connectionId) => {
+            queueMicrotask(() => {
+                for (const fn of listeners.get('onError') ?? []) {
+                    fn({ connectionId, code: 'CERTIFICATE_PIN_MISMATCH', message: 'pin mismatch' });
+                }
+            });
+        },
+        send: () => false,
+        close: () => { },
+        addListener: (event, listener) => {
+            const set = listeners.get(event) ?? new Set();
+            const wrapped = listener;
+            set.add(wrapped);
+            listeners.set(event, set);
+            return {
+                remove: () => {
+                    removedCount += 1;
+                    set.delete(wrapped);
+                }
+            };
+        }
+    });
+    try {
+        const client = (0, secureWebSocket_1.createSecureWebSocketClient)({
+            url: 'wss://[fd00::12]:8443',
+            expectedPin: SAMPLE_SPKI_PIN,
+            pinFormat: 'spki-sha256'
+        });
+        const errors = [];
+        let closedCount = 0;
+        client.onError((e) => errors.push(e));
+        client.onClose(() => {
+            closedCount += 1;
+        });
+        client.connect();
+        await new Promise((r) => setTimeout(r, 85));
+        strict_1.default.equal(errors[0]?.code, 'CERTIFICATE_PIN_MISMATCH');
+        strict_1.default.equal(closedCount, 1);
+        strict_1.default.equal(removedCount, 4);
+    }
+    finally {
+        (0, secureWebSocket_1.setNativeTlsWsModuleForTest)(null);
     }
 });

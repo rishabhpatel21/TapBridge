@@ -14,7 +14,11 @@ const defaultBackend = {
 const safeKey = (prefix, pcId) => `${prefix}_${pcId.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 const createSecureCredentialStore = (backend = defaultBackend) => ({
     async savePcCredential(pcId, secrets) {
-        if (!secrets.credential || !secrets.certFingerprint || !secrets.deviceId) {
+        if (!secrets.credential ||
+            !secrets.certFingerprint ||
+            !secrets.deviceId ||
+            secrets.pinFormat !== 'spki-sha256' ||
+            !secrets.spkiPin) {
             throw new Error('Incomplete credential payload');
         }
         await backend.setItemAsync(safeKey('tapbridge_cred', pcId), JSON.stringify(secrets));
@@ -28,10 +32,15 @@ const createSecureCredentialStore = (backend = defaultBackend) => ({
             if (!parsed.credential || !parsed.certFingerprint || !parsed.deviceId) {
                 return { ok: false, reason: 'corrupted' };
             }
+            if (parsed.pinFormat !== 'spki-sha256' || !parsed.spkiPin) {
+                return { ok: false, reason: 'legacy_unpinned' };
+            }
             return {
                 ok: true,
                 secrets: {
                     credential: parsed.credential,
+                    pinFormat: 'spki-sha256',
+                    spkiPin: parsed.spkiPin,
                     certFingerprint: parsed.certFingerprint,
                     deviceId: parsed.deviceId
                 }

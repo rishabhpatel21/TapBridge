@@ -175,7 +175,7 @@ test('WebSocket integration: device auth, launcher authorization, target overrid
     // 2. Authenticate with HMAC proof.
     const proof = crypto
       .createHmac('sha256', credential)
-      .update(`${challengeMsg.payload.nonce}|${device.deviceId}|${challengeMsg.payload.certFingerprint}`)
+      .update(`${challengeMsg.payload.nonce}|${device.deviceId}|${challengeMsg.payload.spkiPin}`)
       .digest('hex');
     const authRes = await sendAndWait(ws, {
       type: 'auth.response',

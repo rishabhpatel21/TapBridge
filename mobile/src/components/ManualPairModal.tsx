@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { parsePairingQr } from '../services/qrParser';
+import { isInsecureDevWsAllowed, parsePairingQr } from '../services/qrParser';
 import { PairingQrPayload } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -33,6 +33,7 @@ export const ManualPairModal = ({ visible, onClose, onSubmit }: Props) => {
   const [port, setPort] = useState('5050');
   const [pcId, setPcId] = useState('');
   const [pcName, setPcName] = useState('TapBridge PC');
+  const [spkiPin, setSpkiPin] = useState('');
   const [fingerprint, setFingerprint] = useState('');
   const [sessionId, setSessionId] = useState('');
   const [challenge, setChallenge] = useState('');
@@ -45,12 +46,14 @@ export const ManualPairModal = ({ visible, onClose, onSubmit }: Props) => {
     if (mode === 'fields') {
       const exp = Date.now() + 120_000;
       const params = new URLSearchParams({
-        v: '2',
+        v: '3',
         ip: ip.trim(),
         port: port.trim() || '5050',
         tls: useTls ? '1' : '0',
         pcId: pcId.trim(),
         pcName: pcName.trim() || 'TapBridge PC',
+        pinAlg: 'spki-sha256',
+        pin: spkiPin.trim(),
         fp: fingerprint.trim(),
         sid: sessionId.trim(),
         chal: challenge.trim(),
@@ -179,6 +182,19 @@ export const ManualPairModal = ({ visible, onClose, onSubmit }: Props) => {
                 </View>
 
                 <View style={styles.fieldGroup}>
+                  <Text style={styles.label}>SPKI SHA-256 Pin (Base64)</Text>
+                  <TextInput
+                    style={styles.input}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={spkiPin}
+                    onChangeText={setSpkiPin}
+                    placeholder="44-char base64 SHA-256 pin (spki-sha256)"
+                    placeholderTextColor={colors.textSecondary}
+                  />
+                </View>
+
+                <View style={styles.fieldGroup}>
                   <Text style={styles.label}>TLS Certificate SHA-256 Fingerprint</Text>
                   <TextInput
                     style={styles.input}
@@ -218,10 +234,19 @@ export const ManualPairModal = ({ visible, onClose, onSubmit }: Props) => {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.label}>Encrypted TLS (wss://)</Text>
                     <Text style={styles.hint}>
-                      Disable only if the PC explicitly enabled Unencrypted Dev WS mode.
+                      {isInsecureDevWsAllowed()
+                        ? 'Disable only if the PC explicitly enabled Unencrypted Dev WS mode.'
+                        : 'Required in production builds.'}
                     </Text>
                   </View>
-                  <Switch value={useTls} onValueChange={setUseTls} />
+                  <Switch
+                    value={useTls}
+                    disabled={!isInsecureDevWsAllowed()}
+                    onValueChange={(next) => {
+                      if (!next && !isInsecureDevWsAllowed()) return;
+                      setUseTls(next);
+                    }}
+                  />
                 </View>
               </View>
             )}
