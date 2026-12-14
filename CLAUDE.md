@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude sessions working in this repository. See [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) for the longer description.
+Guidance for Claude sessions working in this repository. See [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) for the longer description and [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) for the coding standards (clean code, folder structure, server, desktop, mobile, protocol). Follow those standards when writing code.
 
 ## What this is
 
