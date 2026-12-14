@@ -1,10 +1,22 @@
 # CLAUDE.md
 
-Guidance for Claude sessions working in this repository. See [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) for the longer description and [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) for the coding standards (clean code, folder structure, server, desktop, mobile, protocol). Follow those standards when writing code.
+Guidance for Claude sessions working in this repository. Read these first:
+
+- [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md): what TapBridge is and how the parts fit together.
+- [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md): how code should be written (follow it).
+- [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md): branches, commits and pull requests (follow it).
+
+## Git rules (summary, details in docs/GIT_WORKFLOW.md)
+
+- **Never open a PR into `main` and never merge into `main`.** `main` is only updated by the owner.
+- Integration branch is **`development`**. Before starting, check that `origin/development` exists (`git ls-remote --heads origin development`). If it does not, create it from `main` and push it.
+- Create your work branch **from `development`** (`feature/…`, `fix/…`, `docs/…`, `chore/…`), and open the PR **into `development`**.
+- Write commit messages and PR descriptions like a professional developer: imperative subject under ~72 chars, a body that explains what and why, no filler. Do not leave placeholder or auto-generated-sounding text.
+- If the environment or session instructions require a specific branch name or trailer lines, follow them in addition to these rules.
 
 ## What this is
 
-TapBridge lets a phone launch desktop apps and websites on a PC over the local network. A Node WebSocket server runs on the PC (wrapped by an Electron app that shows a pairing QR), and an Expo / React Native app scans the QR and sends `launch` commands. No cloud component.
+TapBridge lets a phone launch desktop apps and websites on a PC over the local network, with no cloud. A Node WebSocket server (`pc-client`) runs on the PC, wrapped by an Electron app (`pc-desktop`) that generates pairing QR codes and approves devices. An Expo / React Native app (`mobile`) scans the QR, pairs, and sends launch commands. Security is central: TLS with certificate pinning, per-device HMAC challenge-response, no shell injection.
 
 ## Layout
 
@@ -12,76 +24,62 @@ Three independent npm projects (no root `package.json`, no workspaces):
 
 | Dir | What | Stack |
 |---|---|---|
-| `pc-client/` | WebSocket server: auth, validation, rate limiting, app discovery, launching | Node, TypeScript (strict, CommonJS), `ws`, `qrcode-terminal` |
-| `pc-desktop/` | Electron shell: spawns the server, parses its stdout, renders the pairing QR | Electron 31, TypeScript, `qrcode`, electron-builder |
-| `mobile/` | Phone app: scan QR, show launcher grid, send commands | Expo, React Native, TypeScript, React Navigation |
+| `pc-client/` | WebSocket server: pairing, auth, device registry, app discovery, launcher | Node, TypeScript (strict, CommonJS), `ws`, `qrcode-terminal` |
+| `pc-desktop/` | Electron shell: runs the server as a child process over IPC, shows QR, approves/revokes devices | Electron 31, TypeScript, `qrcode`, electron-builder |
+| `mobile/` | Phone app + native TLS-pinning module | Expo, React Native, TypeScript, React Navigation |
 
-Key files:
-- `pc-client/src/index.ts`: whole server (config loading, token, TLS, message parsing, rate limit, launch, icon streaming).
-- `pc-client/src/appDiscovery.ts`: per-OS installed-app discovery (Linux `.desktop` files, macOS `.app` bundles, Windows via PowerShell plus a Start Menu shortcut fallback) and icon-to-data-URI.
-- `pc-client/src/types.ts` and `mobile/src/types/ws.ts`: the wire protocol types. **These are duplicated by hand; change both together.**
-- `pc-desktop/src/main.ts`: Electron main process. `preload.js` exposes `window.tapbridge.onStatus`; `renderer/` is the plain HTML/JS window.
-- `mobile/src/state/ConnectionContext.tsx`: connection, app list and icon cache. `mobile/src/hooks/useWebSocketClient.ts` is the socket. `mobile/src/hooks/useLauncherItems.ts` persists the user's tiles in AsyncStorage.
-- `mobile/src/components/QrScannerModal.tsx`: parses the pairing QR.
+Server modules (`pc-client/src/`): `index.ts` (server, connection handling, desktop control channel), `protocol.ts` (client message validation), `types.ts` (config + wire types), `pairingManager.ts` (QR sessions, approval state machine), `authMiddleware.ts` (per-connection auth state, limits), `deviceRegistry.ts` (`devices.json`, HMAC proof check), `secureStore.ts` (encrypted secret vault + OS keychain master key), `tlsIdentity.ts` (self-signed ECDSA P-256 cert, SPKI pin), `launcher.ts` (resolve + safely execute launchers, URL policy), `execParser.ts` (parse `.desktop` Exec lines), `appDiscovery.ts` (installed apps + icons per OS).
+
+Desktop (`pc-desktop/src/`): `main.ts` (window, server process, IPC handlers), `desktopBridge.ts` (control-channel and QR helpers), `preload.js` (the only API exposed to the renderer), `renderer/` (plain HTML/JS UI).
+
+Mobile (`mobile/`): `App.tsx`, `src/screens/`, `src/components/`, `src/state/` (Connection, LauncherItems, theme providers), `src/hooks/`, `src/services/` (pairing, QR parsing, secure WebSocket, HMAC, SecureStore and saved-PC stores), `modules/tapbridge-tls-ws/` (native Kotlin/Swift module doing SPKI pinning).
 
 ## Commands
 
-Run each from its own directory.
+Run each from its own directory (or use `npm --prefix <dir> …`).
 
 ```bash
-# Server (pc-client)
+# pc-client
 npm install
-npm run dev        # ts-node src/index.ts (reads ./config.json from cwd)
-npm run build      # tsc -> dist/
-npm start          # node dist/index.js
-npx tsc -p . --noEmit   # typecheck only (passes on main)
+npm run dev          # ts-node src/index.ts (config.json from cwd)
+npm run build        # tsc -> dist/
+npm start            # node dist/index.js
+npm test             # build, then node --test test/*.test.ts (32 tests pass on development)
 
-# Desktop (pc-desktop)
+# pc-desktop
 npm install
-npm run dev        # Electron via ts-node; spawns `npm run dev` in ../pc-client
-npm run build      # builds pc-client, then tsc
-npm run dist       # build + electron-builder; installers in pc-desktop/dist
+npm run dev          # Electron via ts-node; also spawns the server from ../pc-client
+npm run build        # builds pc-client, then tsc
+npm test             # build + node --test test/*.test.ts
+npm run dist         # build + electron-builder -> pc-desktop/dist
 
-# Mobile
+# mobile
 npm install
-npm run start      # expo start (also: android, ios, web)
-npx tsc --noEmit   # typecheck
+npm run start        # expo start (pinned wss needs a Dev Client, not Expo Go)
+npm run typecheck    # tsc --noEmit
+npm test             # tsc -p tsconfig.test.json, then node --test dist-test/test/mobile.test.js
 ```
 
-There are **no tests** anywhere. `mobile/package.json` has a `lint` script (`eslint .`) but no ESLint dependency or config exists, so it will not work as-is. No CI config is present.
+`mobile` has a `lint` script (`eslint .`) but no ESLint dependency or config, so it does not run. No CI config is present. Only `pc-client` tests were run while writing these docs.
 
-## Wire protocol (WebSocket, JSON)
+## Protocol essentials
 
-- Pairing URL (QR content): `tapbridge://pair?ip=<ip>&port=<port>&token=<token>[&tls=1]`. Default port 5050.
-- Every client message carries `auth: { token }`; the server checks it per message with a constant-time compare.
-- Client to server: `ping`, `list_apps` (`{ includeIcons?, refresh? }`), `launch` (`{ id?, name?, kind: 'app'|'website', target }`).
-- Server to client: `status`, `error`, `pong`, `apps`, `apps_changed`, `app_icons`, `app_icons_done`. A `status` message is sent on connect before any auth.
-- Server limits (from `security` config, defaults): 64 KiB message, 80 messages per 10 s per socket, socket closed after 5 invalid messages.
-
-## How launching is resolved (`resolveLauncher` in `pc-client/src/index.ts`)
-
-1. `payload.id` matches an entry in `config.launchers`.
-2. For `kind: 'app'`, `id` or `target` matches a discovered installed app.
-3. Otherwise accepted only if `config.allowUnregistered` is true.
-
-Websites must be `http(s)://` URLs. Apps are spawned detached (`shell: true` on Linux, `cmd /c start` on Windows, `open -a` on macOS).
-
-## Conventions
-
-- TypeScript strict everywhere, 2-space indent, single quotes, semicolons.
-- Server logging goes through `log()` with a `[TapBridge]` prefix.
-- Mobile state uses React context providers composed in `AppProviders.tsx` (Theme, Connection, LauncherItems); screens are `Connection` and `Launcher` in a native stack.
-- Persisted mobile keys: `tapbridge_connection_v1`, `tapbridge_launcher_items_v1`.
+- Transport: `wss://` by default (self-signed cert generated by the server). Plain `ws://` only when `insecureDevTransport` is true or `TAPBRIDGE_DEV_INSECURE_WS=1`.
+- Pairing QR: `tapbridge://pair?v=3&ip&port&tls&pcId&pcName&pinAlg=spki-sha256&pin&fp&sid&chal&exp`. Single use, 2 minutes by default.
+- Pairing: phone sends `pairing.request`; the desktop owner approves or rejects; the server issues a per-device secret (stored in the phone's SecureStore, and in the server's encrypted vault).
+- Reconnect: server sends `auth.challenge` (nonce); phone answers `auth.response` with `HMAC-SHA256(secret, nonce|deviceId|certFingerprint)`.
+- After auth: `ping`, `list_apps`, `launch`. Server replies `status`, `error`, `pong`, `apps`, `apps_changed`, `app_icons`, `app_icons_done`.
+- Types are defined in `pc-client/src/types.ts` and mirrored by hand in `mobile/src/types/ws.ts`. Change both together.
 
 ## Gotchas
 
-- **The Electron app learns the token and port by regex-parsing the server's stdout** (`Pairing token: ...`, `Server listening on ws(s)://...`) in `pc-desktop/src/main.ts`. Changing those log lines in `pc-client/src/index.ts` silently breaks the QR.
-- The QR uses only the first local IPv4 address (link-local `169.254.x.x` deprioritized). On multi-NIC machines it may be the wrong one.
-- If `authToken` is empty or `CHANGE_ME`, a random token is generated on every start, so previously paired phones get `Unauthorized` after a restart. Set `authToken` or `TAPBRIDGE_AUTH_TOKEN` to persist it. `TAPBRIDGE_CONFIG` overrides the config path.
-- Shipped `pc-client/config.json` has `allowUnregistered: true` (the README example shows `false`). With it true, any paired phone can launch arbitrary commands (Linux uses a shell). Treat the token as a credential.
-- Packaged app: `pc-client/dist` and `config.json` are copied to `resources/server/` via electron-builder `extraResources`, and the server runs under `ELECTRON_RUN_AS_NODE`. Build `pc-client` first (`npm run build` in `pc-desktop` does this).
-- Dev mode of the desktop app runs the server from `../pc-client` with that directory as cwd, so it uses `pc-client/config.json`.
-- Mobile `connect` silently does nothing without a token. The default `defaultItems` targets (e.g. `brave-browser`) are Linux-flavored.
-- macOS discovery returns no icons; Windows icons are extracted to `os.tmpdir()/tapbridge-icons`. Icons over 300 KiB or of unsupported type are skipped.
-- `dist`, `node_modules` and `.env*` are git-ignored. `mobile/.expo/` is committed.
-- `pc-client/tapbridge.{service,plist,task.xml}` are templates for running the server standalone; they contain placeholder paths (`youruser`) and tokens.
+- Pairing and auth are the security boundary. Do not weaken validation, rate limits, constant-time comparisons or the HMAC input format without understanding both sides (`deviceRegistry.ts` and `mobile/src/services/`).
+- `allowUnregistered` is **ignored** (the server logs that arbitrary app targets are disabled). Apps launch only from `config.launchers` or discovered apps. Websites need `allowUnregisteredWebsites` unless listed; private-network URLs need `allowPrivateNetworkWebsites`.
+- `authToken` still exists in `config.json`/`ServerConfig` but static-token auth is gone; old `{ip,port,token}` QRs are rejected.
+- Desktop and server talk over Node IPC (`--ipc-master`, `process.send`), with `control.event`/control requests (`pairing.start`, `devices.revoke`, …). Add new desktop actions in `index.ts`, `main.ts` (`ipcMain.handle`) and `preload.js` together.
+- Renderer is sandboxed (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`). Keep it that way; expose only what `preload.js` lists.
+- Server data (`devices.json`, `secrets.vault.json`, `tls/`) lives in `dataDir` (`TAPBRIDGE_DATA_DIR`; the desktop app uses Electron's `userData`). Never commit it. Env vars: `TAPBRIDGE_CONFIG`, `TAPBRIDGE_DATA_DIR`, `TAPBRIDGE_DEV_INSECURE_WS`, `TAPBRIDGE_MASTER_KEY`, `TAPBRIDGE_RAW_KEY`, `TAPBRIDGE_KEY_FILE`, `TAPBRIDGE_ICON_DIR`, `TAPBRIDGE_SHORTCUT_PATH`.
+- Pinned TLS needs the native module, so the mobile app requires `npx expo prebuild` and a Dev Client; Expo Go fails closed.
+- `mobile/dist-test/` is compiled test output that is committed; regenerate it with `npm test` rather than hand-editing.
+- `pc-client/tapbridge.{service,plist,task.xml}` are standalone-service templates with placeholder paths and tokens.
+- `dist`, `node_modules`, `.env*` and `doc/` are git-ignored.
