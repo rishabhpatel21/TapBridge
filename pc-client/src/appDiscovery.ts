@@ -3,11 +3,15 @@ import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
 import { execFile } from 'child_process';
+import { DesktopExecMetadata, parseDesktopExec, unescapeDesktopString } from './execParser';
+
 export type DiscoveredAppInternal = {
   id: string;
   name: string;
   target: string;
   iconPath?: string;
+  execCommand?: string;
+  execArgs?: string[];
 };
 
 type DiscoverOptions = {
@@ -26,14 +30,119 @@ const getIconMime = (filePath: string) => {
   return '';
 };
 
-export const canLoadIcon = (filePath?: string) => {
+export type IconValidationOptions = {
+  approvedRoots?: string[];
+  realpathSync?: (filePath: string) => string;
+  statSync?: (filePath: string) => fs.Stats;
+  readFileSync?: typeof fs.readFileSync;
+};
+
+export type LinuxDiscoveryOptions = {
+  desktopDirs?: string[];
+  approvedDesktopRoots?: string[];
+  iconDirs?: string[];
+  approvedIconRoots?: string[];
+  maxDepth?: number;
+  maxFiles?: number;
+  existsSync?: (p: string) => boolean;
+  realpathSync?: (p: string) => string;
+  statSync?: (p: string) => fs.Stats;
+  readdirSync?: typeof fs.readdirSync;
+  readFileSync?: typeof fs.readFileSync;
+};
+
+export const getDefaultLinuxIconDirs = () => {
+  const home = os.homedir();
+  return [
+    path.join(home, '.local/share/icons'),
+    path.join(home, '.icons'),
+    '/usr/local/share/icons',
+    '/usr/share/icons',
+    '/usr/share/pixmaps',
+    '/var/lib/snapd/desktop/icons',
+    '/var/lib/flatpak/exports/share/icons'
+  ];
+};
+
+export const getDefaultLinuxDesktopDirs = () => [
+  '/usr/share/applications',
+  '/usr/local/share/applications',
+  path.join(os.homedir(), '.local/share/applications'),
+  '/var/lib/flatpak/exports/share/applications',
+  path.join(os.homedir(), '.local/share/flatpak/exports/share/applications'),
+  '/var/lib/snapd/desktop/applications'
+];
+
+export const getDefaultLinuxDesktopTargetRoots = () => [
+  ...getDefaultLinuxDesktopDirs(),
+  '/usr/share',
+  '/usr/local/share',
+  '/var/lib/flatpak',
+  '/var/lib/snapd',
+  '/snap',
+  '/opt',
+  path.join(os.homedir(), '.local/share')
+];
+
+const isSameOrChildPath = (candidate: string, root: string) => {
+  if (candidate === root) return true;
+  const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+  return candidate.startsWith(prefix);
+};
+
+export const resolvePathWithinRoots = (
+  targetPath: string,
+  approvedRoots: string[],
+  realpathSyncFn: (p: string) => string = fs.realpathSync
+): string | undefined => {
+  let canonicalTarget: string;
+  try {
+    canonicalTarget = realpathSyncFn(targetPath);
+  } catch {
+    return undefined;
+  }
+
+  for (const root of approvedRoots) {
+    let canonicalRoot: string;
+    try {
+      canonicalRoot = realpathSyncFn(root);
+    } catch {
+      continue;
+    }
+    if (isSameOrChildPath(canonicalTarget, canonicalRoot)) {
+      return canonicalTarget;
+    }
+  }
+  return undefined;
+};
+
+const getApprovedIconRootsForPlatform = (options?: IconValidationOptions): string[] | undefined => {
+  if (options?.approvedRoots) return options.approvedRoots;
+  if (process.platform !== 'win32' && process.platform !== 'darwin') {
+    return getDefaultLinuxIconDirs();
+  }
+  return undefined;
+};
+
+export const canLoadIcon = (filePath?: string, options?: IconValidationOptions) => {
   if (!filePath) return false;
   const mime = getIconMime(filePath);
   if (!mime) return false;
 
+  const approvedRoots = getApprovedIconRootsForPlatform(options);
+  const realpathFn = options?.realpathSync ?? fs.realpathSync;
+  const statFn = options?.statSync ?? fs.statSync;
+
+  let targetToStat = filePath;
+  if (approvedRoots) {
+    const canonical = resolvePathWithinRoots(filePath, approvedRoots, realpathFn);
+    if (!canonical) return false;
+    targetToStat = canonical;
+  }
+
   try {
-    const stat = fs.statSync(filePath);
-    return stat.size <= MAX_ICON_BYTES;
+    const stat = statFn(targetToStat);
+    return stat.isFile() && stat.size <= MAX_ICON_BYTES;
   } catch {
     return false;
   }
@@ -45,69 +154,132 @@ const slugify = (value: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '') || 'app';
 
-const hash = (value: string) => {
-  let h = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    h = (h * 31 + value.charCodeAt(i)) | 0;
-  }
-  return Math.abs(h).toString(36);
+const makeId = (name: string, target: string) => {
+  const digest = crypto.createHash('sha256').update(target, 'utf8').digest('hex').slice(0, 10);
+  return `${slugify(name)}-${digest}`;
 };
 
-const makeId = (name: string, target: string) => `${slugify(name)}-${hash(target)}`;
+const listFilesRecursive = (
+  dir: string,
+  predicate: (file: string) => boolean,
+  out: string[],
+  options: {
+    approvedRoots?: string[];
+    maxDepth?: number;
+    maxFiles?: number;
+    depth?: number;
+    visitedDirs?: Set<string>;
+    realpathSync?: (p: string) => string;
+    statSync?: (p: string) => fs.Stats;
+    readdirSync?: typeof fs.readdirSync;
+  } = {}
+) => {
+  const maxDepth = options.maxDepth ?? 6;
+  const maxFiles = options.maxFiles ?? 5000;
+  const depth = options.depth ?? 0;
+  const visitedDirs = options.visitedDirs ?? new Set<string>();
+  const realpathFn = options.realpathSync ?? fs.realpathSync;
+  const statFn = options.statSync ?? fs.statSync;
+  const readdirFn = options.readdirSync ?? fs.readdirSync;
 
-const listFilesRecursive = (dir: string, predicate: (file: string) => boolean, out: string[]) => {
+  if (depth > maxDepth || out.length >= maxFiles) return;
+
+  let canonicalDir: string;
+  try {
+    canonicalDir = realpathFn(dir);
+  } catch {
+    return;
+  }
+  if (options.approvedRoots && !resolvePathWithinRoots(canonicalDir, options.approvedRoots, realpathFn)) {
+    return;
+  }
+  if (visitedDirs.has(canonicalDir)) {
+    return;
+  }
+  visitedDirs.add(canonicalDir);
+
   let entries: fs.Dirent[] = [];
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
+    entries = readdirFn(dir, { withFileTypes: true });
   } catch {
     return;
   }
 
   for (const entry of entries) {
+    if (out.length >= maxFiles) break;
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      listFilesRecursive(full, predicate, out);
-    } else if (entry.isFile() && predicate(full)) {
-      out.push(full);
+
+    let canonicalEntry: string;
+    let stat: fs.Stats;
+    try {
+      canonicalEntry = realpathFn(full);
+      stat = statFn(canonicalEntry);
+    } catch {
+      continue;
+    }
+
+    if (options.approvedRoots && !resolvePathWithinRoots(canonicalEntry, options.approvedRoots, realpathFn)) {
+      continue;
+    }
+
+    if (stat.isDirectory()) {
+      listFilesRecursive(full, predicate, out, {
+        ...options,
+        depth: depth + 1,
+        visitedDirs
+      });
+    } else if (stat.isFile() && predicate(full)) {
+      out.push(canonicalEntry);
     }
   }
 };
 
-export const iconPathToDataUri = (filePath?: string) => {
+export const iconPathToDataUri = (filePath?: string, options?: IconValidationOptions) => {
   if (!filePath) return undefined;
   const mime = getIconMime(filePath);
   if (!mime) return undefined;
-  if (!canLoadIcon(filePath)) return undefined;
+  if (!canLoadIcon(filePath, options)) return undefined;
+
+  const approvedRoots = getApprovedIconRootsForPlatform(options);
+  const realpathFn = options?.realpathSync ?? fs.realpathSync;
+  const readFileFn = options?.readFileSync ?? fs.readFileSync;
+  let targetToRead = filePath;
+  if (approvedRoots) {
+    const canonical = resolvePathWithinRoots(filePath, approvedRoots, realpathFn);
+    if (!canonical) return undefined;
+    targetToRead = canonical;
+  }
 
   try {
     if (mime === 'image/svg+xml') {
-      const raw = fs.readFileSync(filePath, 'utf8');
+      const raw = readFileFn(targetToRead, 'utf8');
       const encoded = encodeURIComponent(raw);
       return `data:${mime};utf8,${encoded}`;
     }
-    const data = fs.readFileSync(filePath);
+    const data = readFileFn(targetToRead);
     return `data:${mime};base64,${data.toString('base64')}`;
   } catch {
     return undefined;
   }
 };
 
-const resolveLinuxIconPath = (iconName?: string) => {
+export const resolveLinuxIconPath = (iconName?: string, options?: LinuxDiscoveryOptions) => {
   if (!iconName) return undefined;
 
-  if (iconName.includes('/') && fs.existsSync(iconName)) {
-    return iconName;
-  }
+  const iconDirs = options?.iconDirs ?? getDefaultLinuxIconDirs();
+  const approvedRoots = options?.approvedIconRoots ?? iconDirs;
+  const existsFn = options?.existsSync ?? fs.existsSync;
+  const realpathFn = options?.realpathSync ?? fs.realpathSync;
+  const readdirFn = options?.readdirSync ?? fs.readdirSync;
 
-  const home = os.homedir();
-  const iconDirs = [
-    path.join(home, '.local/share/icons'),
-    path.join(home, '.icons'),
-    '/usr/local/share/icons',
-    '/usr/share/icons',
-    '/usr/share/pixmaps',
-    '/var/lib/snapd/desktop/icons'
-  ];
+  const verifyApproved = (candidate: string): string | undefined => {
+    if (!existsFn(candidate)) return undefined;
+    return resolvePathWithinRoots(candidate, approvedRoots, realpathFn);
+  };
+
+  if (iconName.includes('/') || iconName.includes('\\') || path.isAbsolute(iconName)) {
+    return verifyApproved(iconName);
+  }
 
   const sizes = ['512x512', '256x256', '192x192', '128x128', '96x96', '64x64', '48x48', '32x32', '24x24', '22x22', '16x16'];
   const exts = ['png', 'jpg', 'jpeg', 'webp', 'svg'];
@@ -117,21 +289,21 @@ const resolveLinuxIconPath = (iconName?: string) => {
   for (const base of iconDirs) {
     for (const size of sizes) {
       for (const name of names) {
-        const candidate = path.join(base, 'hicolor', size, 'apps', name);
-        if (fs.existsSync(candidate)) return candidate;
+        const verified = verifyApproved(path.join(base, 'hicolor', size, 'apps', name));
+        if (verified) return verified;
       }
     }
 
     for (const name of names) {
-      const pixmapCandidate = path.join(base, name);
-      if (fs.existsSync(pixmapCandidate)) return pixmapCandidate;
+      const verified = verifyApproved(path.join(base, name));
+      if (verified) return verified;
     }
   }
 
   for (const base of iconDirs) {
     let themes: fs.Dirent[] = [];
     try {
-      themes = fs.readdirSync(base, { withFileTypes: true });
+      themes = readdirFn(base, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -141,28 +313,20 @@ const resolveLinuxIconPath = (iconName?: string) => {
       const themeRoot = path.join(base, theme.name);
       for (const size of sizes) {
         for (const name of names) {
-          const candidate = path.join(themeRoot, size, 'apps', name);
-          if (fs.existsSync(candidate)) return candidate;
+          const verified = verifyApproved(path.join(themeRoot, size, 'apps', name));
+          if (verified) return verified;
         }
       }
       for (const name of names) {
-        const scalableCandidate = path.join(themeRoot, 'scalable', 'apps', name);
-        if (fs.existsSync(scalableCandidate)) return scalableCandidate;
-        const appsCandidate = path.join(themeRoot, 'apps', name);
-        if (fs.existsSync(appsCandidate)) return appsCandidate;
+        const scalableVerified = verifyApproved(path.join(themeRoot, 'scalable', 'apps', name));
+        if (scalableVerified) return scalableVerified;
+        const appsVerified = verifyApproved(path.join(themeRoot, 'apps', name));
+        if (appsVerified) return appsVerified;
       }
     }
   }
 
   return undefined;
-};
-
-const sanitizeDesktopExec = (exec: string) => {
-  if (!exec) return '';
-  let cleaned = exec.replace(/%%/g, '%');
-  cleaned = cleaned.replace(/%[fFuUdDnNickvm]/g, '');
-  cleaned = cleaned.replace(/\s+/g, ' ').trim();
-  return cleaned;
 };
 
 const parseDesktopEntry = (content: string) => {
@@ -181,7 +345,7 @@ const parseDesktopEntry = (content: string) => {
     const idx = line.indexOf('=');
     if (idx === -1) continue;
     const key = line.slice(0, idx).trim();
-    const value = line.slice(idx + 1).trim();
+    const value = unescapeDesktopString(line.slice(idx + 1).trim());
     entry[key] = value;
   }
 
@@ -194,19 +358,23 @@ const pickDesktopName = (entry: Record<string, string>) => {
   return localized ? entry[localized] : undefined;
 };
 
-const discoverLinuxApps = () => {
-  const desktopDirs = [
-    '/usr/share/applications',
-    '/usr/local/share/applications',
-    path.join(os.homedir(), '.local/share/applications'),
-    '/var/lib/flatpak/exports/share/applications',
-    path.join(os.homedir(), '.local/share/flatpak/exports/share/applications'),
-    '/var/lib/snapd/desktop/applications'
-  ];
+export const discoverLinuxApps = (options?: LinuxDiscoveryOptions) => {
+  const desktopDirs = options?.desktopDirs ?? getDefaultLinuxDesktopDirs();
+  const approvedDesktopRoots = options?.approvedDesktopRoots ?? getDefaultLinuxDesktopTargetRoots();
+  const readFileFn = options?.readFileSync ?? fs.readFileSync;
 
   const desktopFiles: string[] = [];
+  const visitedDirs = new Set<string>();
   for (const dir of desktopDirs) {
-    listFilesRecursive(dir, (file) => file.endsWith('.desktop'), desktopFiles);
+    listFilesRecursive(dir, (file) => file.endsWith('.desktop'), desktopFiles, {
+      approvedRoots: approvedDesktopRoots,
+      maxDepth: options?.maxDepth ?? 6,
+      maxFiles: options?.maxFiles ?? 5000,
+      visitedDirs,
+      realpathSync: options?.realpathSync,
+      statSync: options?.statSync,
+      readdirSync: options?.readdirSync
+    });
   }
 
   const seen = new Set<string>();
@@ -215,7 +383,7 @@ const discoverLinuxApps = () => {
   for (const filePath of desktopFiles) {
     let raw = '';
     try {
-      raw = fs.readFileSync(filePath, 'utf8');
+      raw = readFileFn(filePath, 'utf8');
     } catch {
       continue;
     }
@@ -228,10 +396,16 @@ const discoverLinuxApps = () => {
     const name = pickDesktopName(entry);
     if (!name) continue;
 
-    const target = sanitizeDesktopExec(entry.Exec || '');
-    if (!target) continue;
+    const meta: DesktopExecMetadata = {
+      name,
+      icon: entry.Icon,
+      desktopFilePath: filePath
+    };
+    const parsedExec = parseDesktopExec(entry.Exec || '', meta);
+    if (!parsedExec) continue;
+    const target = [parsedExec.command, ...parsedExec.args].join(' ');
 
-    const iconPath = resolveLinuxIconPath(entry.Icon);
+    const iconPath = resolveLinuxIconPath(entry.Icon, options);
 
     const idBase = makeId(name, target);
     let id = idBase;
@@ -246,7 +420,9 @@ const discoverLinuxApps = () => {
       id,
       name,
       target,
-      iconPath
+      iconPath,
+      execCommand: parsedExec.command,
+      execArgs: parsedExec.args
     });
   }
 
@@ -417,11 +593,13 @@ const discoverWindowsShortcutsFallback = () => {
   ];
 
   const shortcutFiles: string[] = [];
+  const visitedDirs = new Set<string>();
   for (const dir of dirs) {
     listFilesRecursive(
       dir,
       (file) => file.endsWith('.lnk') || file.endsWith('.appref-ms'),
-      shortcutFiles
+      shortcutFiles,
+      { approvedRoots: dirs, visitedDirs }
     );
   }
 

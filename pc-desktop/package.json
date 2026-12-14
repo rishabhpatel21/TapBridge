@@ -8,6 +8,7 @@
     "dev": "electron src/dev-main.cjs",
     "build:server": "npm --prefix ../pc-client run build",
     "build": "npm run build:server && tsc -p .",
+    "test": "npm run build && node --test -r ts-node/register/transpile-only test/*.test.ts",
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {

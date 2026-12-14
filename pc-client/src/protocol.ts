@@ -1,0 +1,131 @@
+import { ClientMessage } from './types';
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isNonEmptyString = (value: unknown, maxLength: number): value is string =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= maxLength;
+
+const isOptionalString = (value: unknown, maxLength: number): value is string | undefined =>
+  value === undefined || (typeof value === 'string' && value.length <= maxLength);
+
+export const parseClientMessage = (
+  value: Record<string, unknown>
+): { ok: true; message: ClientMessage } | { ok: false; error: string } => {
+  const type = value.type;
+
+  if (type === 'ping') {
+    return { ok: true, message: { type: 'ping' } };
+  }
+
+  if (type === 'pairing.request') {
+    if (!isObject(value.payload)) {
+      return { ok: false, error: 'Invalid pairing.request payload' };
+    }
+    const p = value.payload;
+    if (
+      typeof p.protocolVersion !== 'number' ||
+      !Number.isInteger(p.protocolVersion) ||
+      !isNonEmptyString(p.sessionId, 128) ||
+      !isNonEmptyString(p.challenge, 256) ||
+      !isNonEmptyString(p.deviceName, 120) ||
+      !isNonEmptyString(p.deviceFingerprint, 256)
+    ) {
+      return { ok: false, error: 'Invalid pairing.request fields' };
+    }
+    const platform =
+      p.devicePlatform === 'android' || p.devicePlatform === 'ios' ? p.devicePlatform : 'unknown';
+    return {
+      ok: true,
+      message: {
+        type: 'pairing.request',
+        payload: {
+          protocolVersion: p.protocolVersion,
+          sessionId: p.sessionId,
+          challenge: p.challenge,
+          deviceName: p.deviceName,
+          devicePlatform: platform,
+          deviceFingerprint: p.deviceFingerprint
+        }
+      }
+    };
+  }
+
+  if (type === 'auth.response') {
+    if (!isObject(value.payload)) {
+      return { ok: false, error: 'Invalid auth.response payload' };
+    }
+    const p = value.payload;
+    if (
+      !isNonEmptyString(p.deviceId, 128) ||
+      !isNonEmptyString(p.nonce, 256) ||
+      !isNonEmptyString(p.proof, 256)
+    ) {
+      return { ok: false, error: 'Invalid auth.response fields' };
+    }
+    return {
+      ok: true,
+      message: {
+        type: 'auth.response',
+        payload: {
+          deviceId: p.deviceId,
+          nonce: p.nonce,
+          proof: p.proof
+        }
+      }
+    };
+  }
+
+  if (type === 'list_apps') {
+    if (value.payload === undefined) {
+      return { ok: true, message: { type: 'list_apps' } };
+    }
+    if (!isObject(value.payload)) {
+      return { ok: false, error: 'Invalid list_apps payload' };
+    }
+    const includeIcons = value.payload.includeIcons;
+    if (includeIcons !== undefined && typeof includeIcons !== 'boolean') {
+      return { ok: false, error: 'Invalid list_apps payload' };
+    }
+    const refresh = value.payload.refresh;
+    if (refresh !== undefined && typeof refresh !== 'boolean') {
+      return { ok: false, error: 'Invalid list_apps payload' };
+    }
+    return { ok: true, message: { type: 'list_apps', payload: { includeIcons, refresh } } };
+  }
+
+  if (type === 'launch') {
+    if (!isObject(value.payload)) {
+      return { ok: false, error: 'Invalid launch payload' };
+    }
+    const payload = value.payload;
+    const kind = payload.kind;
+    if (typeof kind !== 'string' || (kind !== 'app' && kind !== 'website')) {
+      return { ok: false, error: 'Invalid launch kind' };
+    }
+    if (kind === 'website') {
+      if (!isNonEmptyString(payload.target, 2048)) {
+        return { ok: false, error: 'Invalid launch target' };
+      }
+    } else if (!isOptionalString(payload.target, 2048)) {
+      return { ok: false, error: 'Invalid launch target' };
+    }
+    if (!isOptionalString(payload.id, 120) || !isOptionalString(payload.name, 200)) {
+      return { ok: false, error: 'Invalid launch metadata' };
+    }
+    return {
+      ok: true,
+      message: {
+        type: 'launch',
+        payload: {
+          id: payload.id as string | undefined,
+          name: payload.name as string | undefined,
+          kind,
+          target: payload.target as string | undefined
+        }
+      }
+    };
+  }
+
+  return { ok: false, error: 'Unsupported message type' };
+};
