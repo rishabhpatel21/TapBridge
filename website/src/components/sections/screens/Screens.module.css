@@ -59,10 +59,8 @@
   transform: translateX(-50%) translateX(calc(var(--x) * var(--step) * var(--spread)))
     translateZ(calc(var(--d) * -48px)) rotate(calc(var(--r) * var(--spread))) scale(var(--s));
   transform-origin: 50% 110%;
-  transition:
-    transform 700ms var(--ease-out),
-    opacity 700ms var(--ease-out),
-    filter 700ms var(--ease-out);
+  /* Poses are animated in JavaScript every frame, so no CSS transition here. */
+  will-change: transform, opacity, filter;
 }
 
 .pick {
@@ -135,10 +133,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card {
-    transition: none;
-  }
-
   .deck {
     transform: none;
   }
