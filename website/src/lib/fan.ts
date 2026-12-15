@@ -7,12 +7,16 @@ export interface FanPose {
   scale: number;
   zIndex: number;
   opacity: number;
+  /** Absolute distance from the active card, in cards. */
+  distance: number;
+  blurPx: number;
 }
 
 const ROTATE_PER_STEP_DEG = 7;
 const SCALE_LOSS_PER_STEP = 0.1;
 const OPACITY_LOSS_PER_STEP = 0.2;
 const MIN_OPACITY = 0.35;
+const BLUR_PER_STEP_PX = 1.2;
 
 /** Shortest signed distance from `active` to `index` on a ring of `count` cards. */
 export function ringOffset(index: number, active: number, count: number): number {
@@ -32,10 +36,49 @@ export function fanPose(index: number, active: number, count: number): FanPose {
     rotateDeg: offset * ROTATE_PER_STEP_DEG,
     scale: 1 - distance * SCALE_LOSS_PER_STEP,
     zIndex: count - distance,
-    opacity: Math.max(MIN_OPACITY, 1 - distance * OPACITY_LOSS_PER_STEP)
+    opacity: Math.max(MIN_OPACITY, 1 - distance * OPACITY_LOSS_PER_STEP),
+    distance,
+    blurPx: distance * BLUR_PER_STEP_PX
   };
 }
 
 export function wrapIndex(index: number, count: number): number {
   return ((index % count) + count) % count;
+}
+
+/** Clamp a value into [-1, 1]. */
+export function clampUnit(value: number): number {
+  return Math.min(1, Math.max(-1, value));
+}
+
+/** Pointer position inside a rect as -1..1 on each axis, 0 at the centre. */
+export function pointerOffset(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number; width: number; height: number }
+): { x: number; y: number } {
+  if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+  return {
+    x: clampUnit(((clientX - rect.left) / rect.width) * 2 - 1),
+    y: clampUnit(((clientY - rect.top) / rect.height) * 2 - 1)
+  };
+}
+
+/** 0 until the section top reaches `startRatio` of the viewport, 1 once it reaches `endRatio`. */
+export function scrollProgress(
+  rectTop: number,
+  viewportHeight: number,
+  startRatio = 0.9,
+  endRatio = 0.5
+): number {
+  if (viewportHeight <= 0) return 1;
+  const span = (startRatio - endRatio) * viewportHeight;
+  const progress = (startRatio * viewportHeight - rectTop) / span;
+  return Math.min(1, Math.max(0, progress));
+}
+
+/** Which way a horizontal swipe or wheel moves the deck, or 0 if too small. */
+export function swipeStep(deltaX: number, thresholdPx: number): -1 | 0 | 1 {
+  if (Math.abs(deltaX) < thresholdPx) return 0;
+  return deltaX < 0 ? 1 : -1;
 }

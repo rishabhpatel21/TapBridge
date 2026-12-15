@@ -10,10 +10,43 @@
 }
 
 .stage {
+  --mx: 0;
+  --my: 0;
+  --spread: 1;
+  --lift: 0px;
   position: relative;
   width: 100%;
   max-width: 900px;
   height: calc(var(--card-width) * 844 / 390 + var(--space-5));
+  perspective: 1400px;
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+}
+
+.stage img {
+  -webkit-user-drag: none;
+}
+
+.stage:active {
+  cursor: grabbing;
+}
+
+/* The deck leans toward the cursor and rises into place on scroll. */
+.deck {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: translateY(var(--lift)) rotateY(calc(var(--mx) * 9deg))
+    rotateX(calc(var(--my) * -5deg));
+}
+
+.cards {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  transform-style: preserve-3d;
 }
 
 .card {
@@ -22,12 +55,14 @@
   left: 50%;
   width: var(--card-width);
   opacity: var(--o);
-  transform: translateX(-50%) translateX(calc(var(--x) * var(--step))) rotate(var(--r))
-    scale(var(--s));
+  filter: blur(var(--b));
+  transform: translateX(-50%) translateX(calc(var(--x) * var(--step) * var(--spread)))
+    translateZ(calc(var(--d) * -48px)) rotate(calc(var(--r) * var(--spread))) scale(var(--s));
   transform-origin: 50% 110%;
   transition:
     transform 700ms var(--ease-out),
-    opacity 700ms var(--ease-out);
+    opacity 700ms var(--ease-out),
+    filter 700ms var(--ease-out);
 }
 
 .pick {
@@ -102,5 +137,9 @@
 @media (prefers-reduced-motion: reduce) {
   .card {
     transition: none;
+  }
+
+  .deck {
+    transform: none;
   }
 }
