@@ -1,6 +1,13 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
-import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, getSiteUrl } from '@/config/site';
+import {
+  SITE_DESCRIPTION,
+  SITE_KEYWORDS,
+  SITE_NAME,
+  SITE_TAGLINE,
+  SITE_TITLE,
+  getSiteUrl
+} from '@/config/site';
 import { PRE_PAINT_SCRIPT } from '@/lib/theme';
 import { InputModality } from '@/components/layout/InputModality';
 import { CustomCursor } from '@/components/layout/CustomCursor';
@@ -11,16 +18,27 @@ import '@/styles/globals.css';
 
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
-  title: { default: `${SITE_NAME}: your PC, one tap away`, template: `%s | ${SITE_NAME}` },
+  title: { default: SITE_TITLE, template: `%s | ${SITE_NAME}` },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
+  keywords: [...SITE_KEYWORDS],
+  category: 'technology',
+  alternates: { canonical: '/' },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true, 'max-image-preview': 'large', 'max-snippet': -1 }
+  },
   openGraph: {
     type: 'website',
+    url: '/',
     siteName: SITE_NAME,
-    title: `${SITE_NAME}: your PC, one tap away`,
+    locale: 'en_US',
+    title: SITE_TITLE,
     description: SITE_TAGLINE
   },
-  twitter: { card: 'summary_large_image' }
+  twitter: { card: 'summary_large_image', title: SITE_TITLE, description: SITE_TAGLINE },
+  formatDetection: { telephone: false, email: false, address: false }
 };
 
 export const viewport: Viewport = {
