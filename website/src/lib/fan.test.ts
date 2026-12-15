@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clampUnit,
+  easeToward,
   fanPose,
   pointerOffset,
   ringOffset,
@@ -87,5 +88,25 @@ describe('swipeStep', () => {
     expect(swipeStep(10, 50)).toBe(0);
     expect(swipeStep(-80, 50)).toBe(1);
     expect(swipeStep(80, 50)).toBe(-1);
+  });
+});
+
+describe('fractional positions', () => {
+  it('is continuous between two cards', () => {
+    expect(ringOffset(1, 0.5, 5)).toBeCloseTo(0.5);
+    expect(ringOffset(0, 0.5, 5)).toBeCloseTo(-0.5);
+  });
+
+  it('fades cards out at the far edge of the ring', () => {
+    expect(fanPose(2, 0, 5).opacity).toBeGreaterThan(0);
+    expect(fanPose(2.5, 0, 5).opacity).toBe(0);
+    expect(fanPose(2, 0, 5).opacity).toBeCloseTo(0.6);
+  });
+});
+
+describe('easeToward', () => {
+  it('moves part of the way, then snaps when close', () => {
+    expect(easeToward(0, 10, 0.5)).toBe(5);
+    expect(easeToward(9.9995, 10, 0.5)).toBe(10);
   });
 });
