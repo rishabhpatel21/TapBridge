@@ -1,7 +1,7 @@
 /** Share of each step's scroll range that the phone rests before it starts to turn. */
 export const HOLD_RATIO = 0.55;
 /** Scroll distance per step, as a fraction of the viewport height. */
-export const STEP_SCROLL_VH = 0.95;
+export const STEP_SCROLL_VH = 0.55;
 const FULL_TURN_DEG = 360;
 /** Where inside a step a dash click lands, so the phone is at rest. */
 const REST_OFFSET = 0.2;
