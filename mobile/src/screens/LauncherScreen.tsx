@@ -6,7 +6,7 @@ import DraggableFlatList, { ScaleDecorator } from 'react-native-draggable-flatli
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../App';
 import { AddEditModal } from '../components/AddEditModal';
-import { FloatingActionButton } from '../components/FloatingActionButton';
+import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
@@ -227,22 +227,6 @@ const LauncherScreen = ({ navigation }: Props) => {
             ) : null}
           </View>
         </View>
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={() => setShowSecurityModal(true)}
-            style={styles.themeToggle}
-            accessibilityLabel="Security & Pairing Settings"
-          >
-            <Ionicons name="shield-checkmark-outline" size={18} color={colors.accent} />
-          </Pressable>
-          <Pressable onPress={toggleTheme} style={styles.themeToggle} accessibilityLabel="Toggle theme">
-            <Ionicons
-              name={scheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
-              size={18}
-              color={colors.textPrimary}
-            />
-          </Pressable>
-        </View>
       </View>
 
       {isRevoked ? (
@@ -325,7 +309,19 @@ const LauncherScreen = ({ navigation }: Props) => {
         />
       )}
 
-      <FloatingActionButton onPress={openAdd} />
+      <BottomBar
+        actions={[
+          { key: 'home', label: 'Home', icon: 'home-outline', active: true, onPress: () => undefined },
+          { key: 'apps', label: 'Add apps', icon: 'grid-outline', onPress: openAdd },
+          { key: 'security', label: 'Security and pairing', icon: 'shield-checkmark-outline', onPress: () => setShowSecurityModal(true) },
+          {
+            key: 'theme',
+            label: scheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+            icon: scheme === 'dark' ? 'sunny-outline' : 'moon-outline',
+            onPress: toggleTheme
+          }
+        ]}
+      />
 
       <AddEditModal
         visible={showModal}
@@ -493,7 +489,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   },
   list: {
     paddingHorizontal: spacing.md,
-    paddingBottom: 120
+    paddingBottom: 110
   },
   row: {
     gap: spacing.sm
