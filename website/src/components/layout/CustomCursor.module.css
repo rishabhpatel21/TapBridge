@@ -19,7 +19,7 @@
   width: 560px;
   height: 560px;
   border-radius: 50%;
-  background: radial-gradient(circle, var(--color-glow) 0%, transparent 65%);
+  background: radial-gradient(circle, var(--color-cursor-glow) 0%, transparent 65%);
   will-change: transform;
 }
 

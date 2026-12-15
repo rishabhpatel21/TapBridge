@@ -12,6 +12,7 @@
   --color-accent-2: #9cc188;
   --color-on-accent: #080808;
   --color-glow: rgb(219 250 196 / 0.18);
+  --color-cursor-glow: rgb(219 250 196 / 0.18);
 }
 
 :root[data-theme='light'] {
@@ -26,6 +27,8 @@
   --color-accent-2: #285718;
   --color-on-accent: #dbfac4;
   --color-glow: rgb(40 87 24 / 0.12);
+  /* Dark green on cream needs more weight than mint on black to read as a glow. */
+  --color-cursor-glow: rgb(70 140 40 / 0.22);
 }
 
 :root {
