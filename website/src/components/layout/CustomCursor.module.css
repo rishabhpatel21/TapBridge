@@ -1,3 +1,14 @@
+/*
+ * The press squeeze is part of the ring's transform (see paintRing), not the `scale` property:
+ * `scale` is applied outside `transform`, so it would also shrink the ring's translation and
+ * drag the ring toward the top left of the page while the button is held.
+ */
+@property --press {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
 .layer {
   position: fixed;
   inset: 0;
@@ -55,7 +66,7 @@
   transition:
     background-color var(--duration-base) var(--ease-out),
     border-color var(--duration-base) var(--ease-out),
-    scale 160ms var(--ease-out);
+    --press 160ms var(--ease-out);
 }
 
 /*
@@ -83,7 +94,7 @@
 }
 
 .ring[data-pressed='true'] {
-  scale: 0.9;
+  --press: 0.9;
 }
 
 .label {

@@ -106,7 +106,7 @@ export function CustomCursor() {
     const paintRing = () => {
       const node = ringRef.current;
       if (!node) return;
-      node.style.transform = `translate3d(${ring.x}px, ${ring.y}px, 0)`;
+      node.style.transform = `translate3d(${ring.x}px, ${ring.y}px, 0) scale(var(--press))`;
       node.style.width = `${ring.width}px`;
       node.style.height = `${ring.height}px`;
       node.style.borderRadius = `${ring.radius}px`;
