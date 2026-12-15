@@ -103,3 +103,10 @@
   width: min(100%, 1560px);
   margin-inline: auto;
 }
+
+/* On wide, short windows keep the whole scene on screen: the copy takes about 520px. */
+@media (min-width: 701px) {
+  .stage {
+    width: min(100%, 1560px, max(720px, calc((100svh - 520px) * 100 / 47)));
+  }
+}

@@ -12,7 +12,7 @@
 
   position: relative;
   container-type: inline-size;
-  aspect-ratio: 100 / 54;
+  aspect-ratio: 100 / 47;
   overflow: clip;
 }
 
@@ -203,7 +203,7 @@
 /* Layer 2: the phone */
 
 .slotPhone {
-  top: 17cqw;
+  top: 12.5cqw;
   left: 6cqw;
   z-index: 3;
   width: 15.5cqw;
@@ -276,7 +276,7 @@
 /* Layer 3: the iPad (HTML, so it follows the theme and reacts to the launch) */
 
 .slotIpad {
-  top: 27cqw;
+  top: 19cqw;
   left: 64cqw;
   z-index: 2;
   width: 34cqw;
