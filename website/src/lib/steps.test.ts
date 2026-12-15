@@ -7,6 +7,7 @@ import {
   restProgress,
   smoothProgress,
   stepFrame,
+  swipeFrame,
   type Pose
 } from './steps';
 
@@ -118,5 +119,31 @@ describe('smoothProgress', () => {
   it('does not move when no time has passed', () => {
     expect(smoothProgress(0.2, 1, 0)).toBe(0.2);
     expect(smoothProgress(0.2, 1, -5)).toBe(0.2);
+  });
+});
+
+describe('swipeFrame', () => {
+  it('rests exactly on each slide', () => {
+    for (let slide = 0; slide < POSES.length; slide++) {
+      const frame = swipeFrame(slide, POSES);
+      expect(frame.index).toBe(slide);
+      expect(frame.flip).toBe(0);
+      expect(frame.pose).toEqual(POSES[slide]);
+    }
+  });
+
+  it('turns through the whole gap and swaps the screen halfway', () => {
+    expect(swipeFrame(0.25, POSES).index).toBe(0);
+    expect(swipeFrame(0.75, POSES).index).toBe(1);
+    const mid = swipeFrame(0.5, POSES);
+    expect(mid.flip).toBe(0.5);
+    // Halfway through a full turn from -14 to 12 + 360 degrees.
+    expect(mid.pose.yaw).toBeCloseTo(179, 5);
+  });
+
+  it('clamps outside the slides and copes with no poses', () => {
+    expect(swipeFrame(-3, POSES).index).toBe(0);
+    expect(swipeFrame(99, POSES).index).toBe(POSES.length - 1);
+    expect(swipeFrame(1, []).index).toBe(0);
   });
 });

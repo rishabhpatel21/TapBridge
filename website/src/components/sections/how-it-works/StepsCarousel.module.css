@@ -1,0 +1,200 @@
+/*
+ * Phone-sized layout of the steps. The pinned 3D story needs a tall scroll and two columns,
+ * so below 860px the phone sits above a row of slides and turns as you swipe them sideways.
+ * Scroll-snap does the swiping; the script reads the position and turns the phone.
+ */
+.root {
+  --phone-h: clamp(240px, 34svh, 320px);
+  --slide-w: min(82vw, 380px);
+  --slide-gap: var(--space-4);
+  padding: var(--space-8) 0;
+}
+
+.heading {
+  padding-inline: var(--container-pad);
+}
+
+.deck {
+  position: relative;
+}
+
+/* The phone is behind the slides, so a swipe that starts on it still scrolls the row. */
+.stage {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  place-items: center;
+  height: calc(var(--phone-h) + 64px);
+  pointer-events: none;
+}
+
+.float {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.float > .perspective {
+  animation: bob 6s ease-in-out infinite alternate;
+}
+
+.float > .shadow {
+  animation: shadow-breathe 6s ease-in-out infinite alternate;
+}
+
+.perspective {
+  perspective: 1500px;
+  perspective-origin: 50% 40%;
+}
+
+.glow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--phone-h) * 1.2);
+  height: calc(var(--phone-h) * 1.2);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(219 250 196 / 0.28), transparent 65%);
+  transform: translate(-50%, -50%);
+}
+
+:global(:root[data-theme='light']) .glow {
+  background: radial-gradient(circle, rgb(40 87 24 / 0.2), transparent 65%);
+}
+
+.shadow {
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  width: calc(var(--phone-h) * 0.5);
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.5), transparent);
+  transform: translateX(-50%);
+  filter: blur(6px);
+}
+
+.scroller {
+  position: relative;
+  display: flex;
+  gap: var(--slide-gap);
+  margin: 0;
+  padding: 0 calc((100% - var(--slide-w)) / 2);
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+
+/* The top of each slide is empty: it is where the phone shows through. */
+.slide {
+  display: grid;
+  flex: none;
+  align-content: start;
+  gap: var(--space-2);
+  width: var(--slide-w);
+  padding-top: calc(var(--phone-h) + 64px);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  text-align: center;
+  opacity: 0.35;
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
+.slide[data-active='true'] {
+  opacity: 1;
+}
+
+.label {
+  color: var(--color-accent-2);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.title {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.body {
+  color: var(--color-muted);
+  font-size: 1rem;
+}
+
+.dashes {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash {
+  position: relative;
+  width: 36px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dash::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-border);
+  transform: translateY(-50%);
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    height var(--duration-base) var(--ease-out);
+}
+
+.dash[data-active='true']::after {
+  height: 6px;
+  background: var(--color-accent);
+}
+
+@keyframes bob {
+  from {
+    transform: translateY(-10px);
+  }
+  to {
+    transform: translateY(10px);
+  }
+}
+
+@keyframes shadow-breathe {
+  from {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1);
+  }
+  to {
+    opacity: 0.55;
+    transform: translateX(-50%) scaleX(0.82);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .float > .perspective,
+  .float > .shadow {
+    animation: none;
+  }
+
+  .slide {
+    transition: none;
+  }
+}
