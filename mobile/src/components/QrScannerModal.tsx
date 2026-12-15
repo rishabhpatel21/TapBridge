@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { parsePairingQr } from '../services/qrParser';
 import { PairingQrPayload } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
+
+const STEPS = ['Open TapBridge on your PC', 'Choose Pair New Device', 'Scan the code, then approve on the PC'];
+const FRAME_SIZE = 240;
+const CORNER = 36;
+const CORNER_WIDTH = 4;
 
 type Props = {
   visible: boolean;
@@ -18,6 +23,7 @@ type Props = {
 
 export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }: Props) => {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
@@ -45,59 +51,69 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
     onScanned(parsed.payload);
   };
 
+  const manual = () => {
+    onClose();
+    onManualFallback?.();
+  };
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <LinearGradient colors={[colors.panel, colors.bgElevated]} style={styles.card}>
-          <View style={styles.header}>
-            <View style={styles.titleRow}>
-              <Ionicons name="qr-code-outline" size={20} color={colors.accent} />
-              <Text style={styles.title}>Scan PC Pairing QR</Text>
-            </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={colors.textPrimary} />
-            </Pressable>
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={styles.screen}>
+        {permission?.granted ? (
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={scanned ? undefined : handleBarcodeScanned}
+          />
+        ) : null}
+
+        <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
+          <Pressable onPress={onClose} style={styles.roundBtn} accessibilityLabel="Close scanner">
+            <Ionicons name="close" size={20} color={colors.textPrimary} />
+          </Pressable>
+          <View style={styles.hint}>
+            <Text style={styles.hintText}>Point at the QR on your PC</Text>
           </View>
+          <View style={styles.roundBtnSpacer} />
+        </View>
 
-          <Text style={styles.subtitle}>
-            Point your camera at the temporary QR code displayed in TapBridge Desktop. No permanent
-            credentials are embedded in the QR code.
-          </Text>
+        {permission?.granted ? (
+          <View pointerEvents="none" style={styles.frame}>
+            <View style={[styles.corner, styles.cornerTL]} />
+            <View style={[styles.corner, styles.cornerTR]} />
+            <View style={[styles.corner, styles.cornerBL]} />
+            <View style={[styles.corner, styles.cornerBR]} />
+          </View>
+        ) : (
+          <View style={styles.permissionBox}>
+            <Ionicons name="camera-outline" size={32} color={colors.textSecondary} />
+            <Text style={styles.permissionTitle}>Camera permission required</Text>
+            <Text style={styles.permissionText}>
+              Allow camera access to scan the pairing QR code, or enter the details manually.
+            </Text>
+            <Pressable style={styles.primaryBtn} onPress={() => void requestPermission()}>
+              <Text style={styles.primaryBtnText}>Allow camera</Text>
+            </Pressable>
+            {permission?.canAskAgain === false && (
+              <Pressable style={styles.outlineBtn} onPress={() => void Linking.openSettings()}>
+                <Text style={styles.outlineBtnText}>Open settings</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
 
-          {permission?.granted ? (
-            <View style={styles.cameraWrap}>
-              <CameraView
-                style={styles.camera}
-                facing="back"
-                barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                onBarcodeScanned={scanned ? undefined : handleBarcodeScanned}
-              />
-              <View pointerEvents="none" style={styles.scanFrameOverlay}>
-                <View style={styles.scanCornerTL} />
-                <View style={styles.scanCornerTR} />
-                <View style={styles.scanCornerBL} />
-                <View style={styles.scanCornerBR} />
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.md }]}>
+          <View style={styles.handle} />
+          <Text style={styles.sheetTitle}>Scan the QR code</Text>
+          {STEPS.map((step, index) => (
+            <View key={step} style={styles.stepRow}>
+              <View style={styles.stepNum}>
+                <Text style={styles.stepNumText}>{index + 1}</Text>
               </View>
+              <Text style={styles.stepText}>{step}</Text>
             </View>
-          ) : (
-            <View style={styles.permissionBox}>
-              <Ionicons name="camera-outline" size={32} color={colors.textSecondary} />
-              <Text style={styles.permissionTitle}>Camera permission required</Text>
-              <Text style={styles.permissionText}>
-                Grant camera access to scan the pairing QR code, or enter pairing details manually.
-              </Text>
-              <View style={styles.permissionActions}>
-                <Pressable style={styles.primaryBtn} onPress={() => void requestPermission()}>
-                  <Text style={styles.primaryBtnText}>Allow Camera</Text>
-                </Pressable>
-                {permission?.canAskAgain === false && (
-                  <Pressable style={styles.secondaryBtn} onPress={() => void Linking.openSettings()}>
-                    <Text style={styles.secondaryBtnText}>Open Settings</Text>
-                  </Pressable>
-                )}
-              </View>
-            </View>
-          )}
+          ))}
 
           {scanError && (
             <View style={styles.errorBanner}>
@@ -106,31 +122,24 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
             </View>
           )}
 
-          <View style={styles.footerActions}>
-            {scanned && (
-              <Pressable
-                style={styles.secondaryBtn}
-                onPress={() => {
-                  setScanError(null);
-                  setScanned(false);
-                }}
-              >
-                <Text style={styles.secondaryBtnText}>Scan Again</Text>
-              </Pressable>
-            )}
-            {onManualFallback && (
-              <Pressable
-                style={styles.secondaryBtn}
-                onPress={() => {
-                  onClose();
-                  onManualFallback();
-                }}
-              >
-                <Text style={styles.secondaryBtnText}>Enter Pairing Details Manually</Text>
-              </Pressable>
-            )}
-          </View>
-        </LinearGradient>
+          {scanned && (
+            <Pressable
+              style={styles.outlineBtn}
+              onPress={() => {
+                setScanError(null);
+                setScanned(false);
+              }}
+            >
+              <Text style={styles.outlineBtnText}>Scan again</Text>
+            </Pressable>
+          )}
+          {onManualFallback && (
+            <Pressable style={styles.outlineBtn} onPress={manual}>
+              <Text style={styles.outlineBtnText}>Enter code manually</Text>
+            </Pressable>
+          )}
+          <Text style={styles.footnote}>Your camera is only used to read this code.</Text>
+        </View>
       </View>
     </Modal>
   );
@@ -138,135 +147,85 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: {
-      flex: 1,
-      backgroundColor: 'rgba(6, 10, 18, 0.78)',
+    screen: { flex: 1, backgroundColor: colors.bg },
+    topBar: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: spacing.md,
+      zIndex: 2
+    },
+    roundBtn: {
+      height: 40,
+      width: 40,
+      borderRadius: 20,
+      alignItems: 'center',
       justifyContent: 'center',
-      padding: spacing.md
-    },
-    card: {
-      borderRadius: radius.xl,
-      padding: spacing.lg,
+      backgroundColor: colors.panel,
       borderWidth: 1,
-      borderColor: colors.outline,
-      gap: spacing.md
+      borderColor: colors.outline
     },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between'
-    },
-    titleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs
-    },
-    title: {
-      ...typography.title,
-      color: colors.textPrimary
-    },
-    subtitle: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      lineHeight: 16
-    },
-    closeBtn: {
-      width: 34,
-      height: 34,
+    roundBtnSpacer: { width: 40 },
+    hint: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
       borderRadius: radius.pill,
+      backgroundColor: colors.panel
+    },
+    hintText: { ...typography.label, color: colors.textSecondary },
+    frame: {
+      position: 'absolute',
+      top: '14%',
+      alignSelf: 'center',
+      height: FRAME_SIZE,
+      width: FRAME_SIZE
+    },
+    corner: {
+      position: 'absolute',
+      height: CORNER,
+      width: CORNER,
+      borderColor: colors.accent
+    },
+    cornerTL: { top: 0, left: 0, borderTopWidth: CORNER_WIDTH, borderLeftWidth: CORNER_WIDTH, borderTopLeftRadius: 12 },
+    cornerTR: { top: 0, right: 0, borderTopWidth: CORNER_WIDTH, borderRightWidth: CORNER_WIDTH, borderTopRightRadius: 12 },
+    cornerBL: { bottom: 0, left: 0, borderBottomWidth: CORNER_WIDTH, borderLeftWidth: CORNER_WIDTH, borderBottomLeftRadius: 12 },
+    cornerBR: { bottom: 0, right: 0, borderBottomWidth: CORNER_WIDTH, borderRightWidth: CORNER_WIDTH, borderBottomRightRadius: 12 },
+    sheet: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      padding: spacing.lg,
+      gap: spacing.sm,
+      borderTopLeftRadius: radius.xxl,
+      borderTopRightRadius: radius.xxl,
+      backgroundColor: colors.panel
+    },
+    handle: {
+      alignSelf: 'center',
+      width: 40,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.outlineStrong,
+      marginBottom: spacing.xs
+    },
+    sheetTitle: { ...typography.title, color: colors.textPrimary, marginBottom: spacing.xs },
+    stepRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    stepNum: {
+      height: 28,
+      width: 28,
+      borderRadius: 14,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      backgroundColor: colors.glassStrong
     },
-    cameraWrap: {
-      height: 290,
-      borderRadius: radius.lg,
-      overflow: 'hidden',
-      borderWidth: 1,
-      borderColor: colors.outline,
-      position: 'relative'
-    },
-    camera: {
-      flex: 1
-    },
-    scanFrameOverlay: {
-      position: 'absolute',
-      top: 0,
-      right: 0,
-      bottom: 0,
-      left: 0,
-      margin: 44
-    },
-    scanCornerTL: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      width: 28,
-      height: 28,
-      borderTopWidth: 3,
-      borderLeftWidth: 3,
-      borderColor: colors.accent,
-      borderTopLeftRadius: 8
-    },
-    scanCornerTR: {
-      position: 'absolute',
-      top: 0,
-      right: 0,
-      width: 28,
-      height: 28,
-      borderTopWidth: 3,
-      borderRightWidth: 3,
-      borderColor: colors.accent,
-      borderTopRightRadius: 8
-    },
-    scanCornerBL: {
-      position: 'absolute',
-      bottom: 0,
-      left: 0,
-      width: 28,
-      height: 28,
-      borderBottomWidth: 3,
-      borderLeftWidth: 3,
-      borderColor: colors.accent,
-      borderBottomLeftRadius: 8
-    },
-    scanCornerBR: {
-      position: 'absolute',
-      bottom: 0,
-      right: 0,
-      width: 28,
-      height: 28,
-      borderBottomWidth: 3,
-      borderRightWidth: 3,
-      borderColor: colors.accent,
-      borderBottomRightRadius: 8
-    },
-    permissionBox: {
-      padding: spacing.lg,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
-      alignItems: 'center',
-      gap: spacing.sm
-    },
-    permissionTitle: {
-      ...typography.subtitle,
-      color: colors.textPrimary
-    },
-    permissionText: {
-      ...typography.body,
-      color: colors.textSecondary,
-      textAlign: 'center'
-    },
-    permissionActions: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: spacing.sm,
-      justifyContent: 'center'
-    },
+    stepNumText: { ...typography.label, color: colors.accentStrong },
+    stepText: { ...typography.body, flex: 1, color: colors.textPrimary },
+    footnote: { ...typography.caption, textAlign: 'center', color: colors.textSecondary },
     errorBanner: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -274,40 +233,33 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       padding: spacing.sm,
       borderRadius: radius.md,
       borderWidth: 1,
-      borderColor: colors.danger,
-      backgroundColor: 'rgba(255, 107, 107, 0.12)'
+      borderColor: colors.danger
     },
-    errorText: {
-      ...typography.caption,
-      color: colors.danger,
-      flex: 1
-    },
-    footerActions: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
+    errorText: { ...typography.caption, flex: 1, color: colors.danger },
+    permissionBox: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
       gap: spacing.sm,
-      justifyContent: 'center'
+      paddingHorizontal: spacing.xl,
+      paddingBottom: 280
     },
+    permissionTitle: { ...typography.subtitle, color: colors.textPrimary },
+    permissionText: { ...typography.body, textAlign: 'center', color: colors.textSecondary },
     primaryBtn: {
+      alignSelf: 'stretch',
+      alignItems: 'center',
       paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      borderRadius: radius.md,
+      borderRadius: radius.pill,
       backgroundColor: colors.accent
     },
-    primaryBtnText: {
-      ...typography.label,
-      color: colors.onAccent
-    },
-    secondaryBtn: {
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.md,
-      borderRadius: radius.md,
+    primaryBtnText: { ...typography.subtitle, color: colors.onAccent },
+    outlineBtn: {
+      alignItems: 'center',
+      paddingVertical: spacing.sm + 2,
+      borderRadius: radius.pill,
       borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      borderColor: colors.outlineStrong
     },
-    secondaryBtnText: {
-      ...typography.label,
-      color: colors.textPrimary
-    }
+    outlineBtnText: { ...typography.subtitle, color: colors.textPrimary }
   });
