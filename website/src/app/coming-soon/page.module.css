@@ -1,0 +1,35 @@
+.main {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-5);
+  min-height: 100svh;
+  padding: calc(var(--nav-height) + var(--space-8)) var(--container-pad) var(--space-8);
+  text-align: center;
+}
+
+.eyebrow {
+  color: var(--color-accent-2);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.title {
+  max-width: 16ch;
+  font-size: clamp(2.5rem, 7vw, 4.5rem);
+  font-weight: 600;
+}
+
+.body {
+  max-width: 48ch;
+  color: var(--color-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
