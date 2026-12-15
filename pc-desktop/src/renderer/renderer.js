@@ -1,5 +1,5 @@
 let currentState = null;
-let activeView = 'overview';
+let activeView = 'pair';
 let deviceFilter = 'all';
 let pendingRevokeDeviceId = null;
 let pendingDeleteDeviceId = null;
@@ -8,9 +8,9 @@ let approvalBusy = false;
 let lastRenderedStageKey = '';
 
 const viewMeta = {
-  overview: ['Overview', 'PC launcher security & device authority'],
-  devices: ['Devices', 'Manage paired mobile devices and credentials'],
-  pair: ['Pair New Device', 'Temporary single-use QR pairing with explicit approval'],
+  overview: ['Activity', 'Device activity, host summary and every app a phone opened on this PC'],
+  devices: ['Paired devices', 'Phones that can open apps on this PC. You can rename, rotate or revoke each one.'],
+  pair: ['Pair a new phone', 'Scan the code with the TapBridge app. You will approve the phone here before it connects.'],
   settings: ['Settings', 'PC identity, transport security, and pairing limits']
 };
 
@@ -232,6 +232,16 @@ const renderState = (state) => {
   trPill.textContent = isDevInsecure ? 'ws (dev)' : 'wss';
   trPill.className = `pill ${isDevInsecure ? 'danger' : 'ok'}`;
   el('dev-warning-banner').classList.toggle('visible', isDevInsecure);
+
+  // Status bar
+  const statusDot = el('status-dot');
+  statusDot.className = `status-dot ${state.serverStatus === 'running' ? 'ok' : state.serverStatus === 'error' ? 'danger' : ''}`;
+  el('status-server').textContent = state.serverStatus === 'running' ? 'Server running' : `Server ${state.serverStatus}`;
+  el('status-endpoint').textContent = `${isDevInsecure ? 'ws' : 'wss'}://${(settings.ips && settings.ips[0]) || '127.0.0.1'}:${settings.port}`;
+  el('status-phones').textContent = `${connectedIds.length} ${connectedIds.length === 1 ? 'phone' : 'phones'} online`;
+  const secureEl = el('status-secure');
+  secureEl.textContent = isDevInsecure ? 'Unencrypted · dev mode' : 'Encrypted · pinned TLS';
+  secureEl.classList.toggle('insecure', isDevInsecure);
   const errBanner = el('server-error-banner');
   const errText = el('server-error-text');
   if (state.errorMessage && state.serverStatus !== 'running') {
@@ -338,7 +348,7 @@ const createSvgIcon = (kind) => {
     r.setAttribute('height', String(h));
     r.setAttribute('rx', '1.8');
     r.setAttribute('fill', 'none');
-    r.setAttribute('stroke', '#5de4c7');
+    r.setAttribute('stroke', getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#8b7cff');
     r.setAttribute('stroke-width', '2');
     svg.appendChild(r);
   }
