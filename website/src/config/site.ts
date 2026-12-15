@@ -23,3 +23,9 @@ export function getSiteUrl(env: Record<string, string | undefined> = process.env
   if (!raw) return FALLBACK_SITE_URL;
   return raw.replace(/\/+$/, '');
 }
+
+/** Feature flags for sections that are built but not published yet. */
+export const FEATURE_FLAGS = {
+  /** Early-feedback quotes. Needs real quotes before it goes live. */
+  showFeedback: false
+} as const;

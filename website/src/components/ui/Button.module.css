@@ -37,6 +37,11 @@
   color: var(--color-on-accent);
 }
 
+.ink {
+  background: #080808;
+  color: #dbfac4;
+}
+
 .secondary {
   background: transparent;
   color: var(--color-text);

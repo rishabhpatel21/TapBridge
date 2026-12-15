@@ -1,0 +1,109 @@
+.diagram {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 760px;
+  margin: 0 auto var(--space-8);
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.node {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  color: var(--color-accent-2);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.node span {
+  color: var(--color-text);
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.line {
+  flex: 1;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--color-accent-2) 0 8px, transparent 8px 14px);
+  background-size: 14px 2px;
+  animation: flow 1.2s linear infinite;
+}
+
+.pill {
+  padding: 4px 12px;
+  border: 1px solid var(--color-accent-2);
+  border-radius: var(--radius-pill);
+  color: var(--color-accent-2);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.note {
+  grid-column: 1 / -1;
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.points {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.point {
+  padding: var(--space-5) 0 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.pointTitle {
+  margin-bottom: var(--space-2);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.pointBody {
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+@keyframes flow {
+  to {
+    background-position: 14px 0;
+  }
+}
+
+@media (min-width: 700px) {
+  .points {
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--space-6) var(--space-8);
+  }
+}
+
+@media (min-width: 1000px) {
+  .points {
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--space-6);
+  }
+}
+
+@media (max-width: 480px) {
+  .diagram {
+    padding: var(--space-4);
+  }
+
+  .pill {
+    display: none;
+  }
+}
