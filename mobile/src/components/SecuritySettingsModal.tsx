@@ -6,7 +6,7 @@ import { getPinningRuntimeSupport } from '../services/secureWebSocket';
 import { SavedPcRecord } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
-import { typography } from '../theme/typography';
+import { fontFamily, typography } from '../theme/typography';
 
 type Props = {
   visible: boolean;
@@ -355,7 +355,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     mono: {
       ...typography.caption,
       color: colors.textPrimary,
-      fontFamily: 'monospace'
+      fontFamily: fontFamily.mono
     },
     hint: {
       ...typography.caption,
@@ -408,7 +408,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     primaryBtnText: {
       ...typography.label,
-      color: '#06141a'
+      color: colors.onAccent
     },
     dangerOutlineBtn: {
       paddingVertical: spacing.sm,
@@ -470,7 +470,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     smallPrimaryBtnText: {
       ...typography.caption,
-      color: '#06141a'
+      color: colors.onAccent
     },
     emptyBox: {
       alignItems: 'center',

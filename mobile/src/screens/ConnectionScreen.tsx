@@ -20,7 +20,7 @@ import { StatusPill } from '../components/StatusPill';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
-import { typography } from '../theme/typography';
+import { fontFamily, typography } from '../theme/typography';
 import { PairingQrPayload, SavedPcRecord } from '../types/pairing';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList, 'Connection'>;
@@ -744,7 +744,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     fpText: {
       ...typography.caption,
       color: colors.textSecondary,
-      fontFamily: 'monospace'
+      fontFamily: fontFamily.mono
     },
     pcActions: {
       flexDirection: 'row',
@@ -759,7 +759,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     smallAccentBtnText: {
       ...typography.caption,
       color: '#06141a',
-      fontWeight: '700'
+      fontFamily: fontFamily.bold
     },
     smallGhostBtn: {
       borderWidth: 1,

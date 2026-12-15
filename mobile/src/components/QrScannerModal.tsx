@@ -296,7 +296,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     primaryBtnText: {
       ...typography.label,
-      color: '#06141a'
+      color: colors.onAccent
     },
     secondaryBtn: {
       paddingVertical: spacing.sm,

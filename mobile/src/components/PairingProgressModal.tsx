@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { PairingProgressStep } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
-import { typography } from '../theme/typography';
+import { fontFamily, typography } from '../theme/typography';
 
 type Props = {
   visible: boolean;
@@ -175,7 +175,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     stepLabelActive: {
       color: colors.textPrimary,
-      fontWeight: '600'
+      fontFamily: fontFamily.semibold
     },
     actions: {
       flexDirection: 'row',
@@ -190,7 +190,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     primaryBtnText: {
       ...typography.label,
-      color: '#06141a'
+      color: colors.onAccent
     },
     secondaryBtn: {
       paddingVertical: spacing.sm,
