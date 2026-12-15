@@ -19,6 +19,8 @@ const RING_EASING = 0.2;
 const GLOW_EASING = 0.08;
 const REFERENCE_FRAME_MS = 1000 / 60;
 const MAX_FRAME_MS = 64;
+/** After a click or a finished transition the page may have shifted under a still pointer. */
+const WATCH_AFTER_LAYOUT_MS = 700;
 const GLOW_SIZE_PX = 560;
 const SETTLE_EPSILON_PX = 0.3;
 const CHIP_OFFSET_PX = 16;
@@ -65,6 +67,8 @@ export function CustomCursor() {
     let ring: RingGeometry = circleAt(pointer.x, pointer.y, RING_SIZE_PX);
     let target: CursorTarget = { mode: 'default' };
     let frameElement: Element | null = null;
+    let underPointer: Element | null = null;
+    let watchUntil = 0;
     let frame = 0;
     let lastTime = 0;
 
@@ -118,6 +122,13 @@ export function CustomCursor() {
       const elapsed = Math.min(now - (lastTime || now - REFERENCE_FRAME_MS), MAX_FRAME_MS);
       lastTime = now;
 
+      // The page can move under a still pointer (an accordion closing, a scroll finishing), and
+      // the browser sends no pointer event for that. Look again every frame while it matters.
+      if (pointer.seen && (target.mode !== 'default' || now < watchUntil)) {
+        const under = document.elementFromPoint(pointer.x, pointer.y);
+        if (under !== underPointer) retarget(under);
+      }
+
       // Read layout first, then write, so each frame does one layout pass at most.
       const wanted = wantedGeometry();
       const lit = readCards();
@@ -141,7 +152,7 @@ export function CustomCursor() {
         geometryDistance(ring, wanted) < SETTLE_EPSILON_PX &&
         Math.abs(glow.x - pointer.x) < 1 &&
         Math.abs(glow.y - pointer.y) < 1;
-      if (settled && target.mode === 'default') {
+      if (settled && target.mode === 'default' && now >= watchUntil) {
         frame = 0;
         lastTime = 0;
         return;
@@ -154,6 +165,7 @@ export function CustomCursor() {
     };
 
     const retarget = (element: Element | null) => {
+      underPointer = element;
       target = resolveCursorTarget(element);
       frameElement = target.mode === 'frame' ? target.element : null;
       if (target.mode === 'drag') setVisual('drag', target.label, null);
@@ -186,6 +198,12 @@ export function CustomCursor() {
       kick();
     };
 
+    const watchLayout = () => {
+      if (!pointer.seen) return;
+      watchUntil = performance.now() + WATCH_AFTER_LAYOUT_MS;
+      kick();
+    };
+
     const onScrollOrResize = () => {
       if (!pointer.seen) return;
       retarget(document.elementFromPoint(pointer.x, pointer.y));
@@ -203,7 +221,10 @@ export function CustomCursor() {
       }
     };
     const onDown = () => press(true);
-    const onUp = () => press(false);
+    const onUp = () => {
+      press(false);
+      watchLayout();
+    };
     const onLeave = (event: MouseEvent) => {
       if (event.relatedTarget === null) show(false);
     };
@@ -218,6 +239,8 @@ export function CustomCursor() {
     window.addEventListener('resize', onScrollOrResize);
     document.addEventListener('mouseout', onLeave);
     document.addEventListener('mouseover', onEnter);
+    document.addEventListener('transitionend', watchLayout);
+    document.addEventListener('keyup', watchLayout);
 
     return () => {
       cancelAnimationFrame(frame);
@@ -228,6 +251,8 @@ export function CustomCursor() {
       window.removeEventListener('resize', onScrollOrResize);
       document.removeEventListener('mouseout', onLeave);
       document.removeEventListener('mouseover', onEnter);
+      document.removeEventListener('transitionend', watchLayout);
+      document.removeEventListener('keyup', watchLayout);
       delete root.dataset.cursor;
       delete root.dataset.cursorVisible;
     };
