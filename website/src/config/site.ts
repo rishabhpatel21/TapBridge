@@ -8,10 +8,10 @@ export const SITE_DESCRIPTION =
 export const GITHUB_URL = 'https://github.com/rishabhpatel21/TapBridge';
 
 /**
- * Placeholder until the real address is provided. Replace before launch.
+ * Public contact address shown in the footer.
  * Kept in one place so the footer and contact links stay in sync.
  */
-export const CONTACT_EMAIL = 'hello@example.com';
+export const CONTACT_EMAIL = 'rishabhpatel21.work@gmail.com';
 
 export const COMING_SOON_PATH = '/coming-soon';
 

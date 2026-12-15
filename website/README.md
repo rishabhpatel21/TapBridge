@@ -33,7 +33,7 @@ src/
 ## Configuration
 
 - `NEXT_PUBLIC_SITE_URL` (optional): absolute site URL for metadata. Falls back to localhost.
-- `CONTACT_EMAIL` in `src/config/site.ts` is a placeholder until the real address is set.
+- `CONTACT_EMAIL` in `src/config/site.ts` is the public contact address in the footer.
 
 ## Not live yet
 
