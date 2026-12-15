@@ -17,6 +17,8 @@ import styles from './CustomCursor.module.css';
 
 const RING_EASING = 0.2;
 const GLOW_EASING = 0.08;
+const REFERENCE_FRAME_MS = 1000 / 60;
+const MAX_FRAME_MS = 64;
 const GLOW_SIZE_PX = 560;
 const SETTLE_EPSILON_PX = 0.3;
 const CHIP_OFFSET_PX = 16;
@@ -64,6 +66,11 @@ export function CustomCursor() {
     let target: CursorTarget = { mode: 'default' };
     let frameElement: Element | null = null;
     let frame = 0;
+    let lastTime = 0;
+
+    /** Easing that takes the same wall-clock time at 60fps and at 20fps. */
+    const easeFactor = (base: number, elapsedMs: number) =>
+      1 - Math.pow(1 - base, elapsedMs / REFERENCE_FRAME_MS);
 
     const setVisual = (visual: Visual, label: string | null, chip: string | null) => {
       const ringNode = ringRef.current;
@@ -96,34 +103,50 @@ export function CustomCursor() {
       node.style.borderRadius = `${ring.radius}px`;
     };
 
-    const lightCards = () => {
+    const readCards = () => {
       const vh = window.innerHeight;
+      const lit: Array<{ card: HTMLElement; left: number; top: number }> = [];
       document.querySelectorAll<HTMLElement>('[data-spotlight]').forEach((card) => {
         const rect = card.getBoundingClientRect();
         if (rect.bottom < 0 || rect.top > vh) return;
-        card.style.setProperty('--sx', `${(pointer.x - rect.left).toFixed(1)}px`);
-        card.style.setProperty('--sy', `${(pointer.y - rect.top).toFixed(1)}px`);
+        lit.push({ card, left: rect.left, top: rect.top });
       });
+      return lit;
     };
 
-    const tick = () => {
+    const tick = (now: number) => {
+      const elapsed = Math.min(now - (lastTime || now - REFERENCE_FRAME_MS), MAX_FRAME_MS);
+      lastTime = now;
+
+      // Read layout first, then write, so each frame does one layout pass at most.
       const wanted = wantedGeometry();
-      const factor = target.mode === 'default' ? RING_EASING : RING_EASING * 1.2;
-      ring = lerpGeometry(ring, wanted, factor);
+      const lit = readCards();
+
+      const base = target.mode === 'default' ? RING_EASING : RING_EASING * 1.2;
+      ring = lerpGeometry(ring, wanted, easeFactor(base, elapsed));
       paintRing();
 
-      glow.x += (pointer.x - glow.x) * GLOW_EASING;
-      glow.y += (pointer.y - glow.y) * GLOW_EASING;
+      const glowFactor = easeFactor(GLOW_EASING, elapsed);
+      glow.x += (pointer.x - glow.x) * glowFactor;
+      glow.y += (pointer.y - glow.y) * glowFactor;
       if (glowRef.current) {
         glowRef.current.style.transform = `translate3d(${glow.x - GLOW_SIZE_PX / 2}px, ${glow.y - GLOW_SIZE_PX / 2}px, 0)`;
       }
-      lightCards();
+      lit.forEach(({ card, left, top }) => {
+        card.style.setProperty('--sx', `${(pointer.x - left).toFixed(1)}px`);
+        card.style.setProperty('--sy', `${(pointer.y - top).toFixed(1)}px`);
+      });
 
       const settled =
         geometryDistance(ring, wanted) < SETTLE_EPSILON_PX &&
         Math.abs(glow.x - pointer.x) < 1 &&
         Math.abs(glow.y - pointer.y) < 1;
-      frame = settled && target.mode === 'default' ? 0 : requestAnimationFrame(tick);
+      if (settled && target.mode === 'default') {
+        frame = 0;
+        lastTime = 0;
+        return;
+      }
+      frame = requestAnimationFrame(tick);
     };
 
     const kick = () => {
