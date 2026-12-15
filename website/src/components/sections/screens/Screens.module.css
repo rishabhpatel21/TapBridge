@@ -1,5 +1,5 @@
 .wrap {
-  --card-width: min(240px, 58vw);
+  --card-width: min(clamp(240px, 16vw, 300px), 58vw);
   --step: 62%;
   display: grid;
   gap: var(--space-5);
@@ -16,7 +16,7 @@
   --lift: 0px;
   position: relative;
   width: 100%;
-  max-width: 900px;
+  max-width: 1280px;
   height: calc(var(--card-width) * 844 / 390 + var(--space-5));
   perspective: 1400px;
   touch-action: pan-y;

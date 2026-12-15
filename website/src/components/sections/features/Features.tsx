@@ -6,6 +6,7 @@ import { FEATURES } from '@/content/features';
 import styles from './Features.module.css';
 
 const STAGGER_MS = 70;
+const CARD_CURSOR = { 'data-cursor': 'frame', 'data-spotlight': '' } as const;
 
 export function Features() {
   return (
@@ -18,6 +19,7 @@ export function Features() {
             key={feature.title}
             delay={(index % 4) * STAGGER_MS}
             className={styles.card}
+            data={CARD_CURSOR}
           >
             <span className={styles.icon}>
               <FeatureIcon name={feature.icon} />

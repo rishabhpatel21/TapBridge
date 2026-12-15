@@ -5,6 +5,7 @@ import { SECURITY } from '@/content/security';
 import styles from './Security.module.css';
 
 const { diagram } = SECURITY;
+const CARD_CURSOR = { 'data-cursor': 'frame', 'data-spotlight': '' } as const;
 
 export function Security() {
   return (
@@ -15,7 +16,7 @@ export function Security() {
         title={SECURITY.title}
         description={SECURITY.description}
       />
-      <Reveal className={styles.diagram}>
+      <Reveal className={styles.diagram} data={CARD_CURSOR}>
         <div className={styles.node}>
           <svg
             width="28"

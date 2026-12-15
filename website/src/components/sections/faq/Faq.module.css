@@ -1,5 +1,6 @@
 .layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   max-width: 980px;
   margin-inline: auto;
@@ -8,6 +9,7 @@
 /* Left rail: rotated label and rotated contact line. On small screens it becomes a plain row. */
 .rail {
   display: flex;
+  min-width: 0;
   align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-4);
@@ -22,6 +24,7 @@
 }
 
 .contactLink {
+  overflow-wrap: anywhere;
   color: var(--color-text);
   font-weight: 600;
 }

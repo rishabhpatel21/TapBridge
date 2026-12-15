@@ -1,0 +1,225 @@
+'use client';
+
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  DRAG_SIZE_PX,
+  RING_SIZE_PX,
+  circleAt,
+  frameAround,
+  geometryDistance,
+  lerpGeometry,
+  parseRadiusPx,
+  resolveCursorTarget,
+  type CursorTarget,
+  type RingGeometry
+} from '@/lib/cursor';
+import styles from './CustomCursor.module.css';
+
+const RING_EASING = 0.2;
+const GLOW_EASING = 0.08;
+const GLOW_SIZE_PX = 560;
+const SETTLE_EPSILON_PX = 0.3;
+const CHIP_OFFSET_PX = 16;
+const FINE_POINTER_QUERY = '(hover: hover) and (pointer: fine)';
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+/** The custom cursor is only for fine pointers, and never for reduced-motion users. */
+function subscribe(onChange: () => void): () => void {
+  const queries = [window.matchMedia(FINE_POINTER_QUERY), window.matchMedia(REDUCED_MOTION_QUERY)];
+  queries.forEach((query) => query.addEventListener('change', onChange));
+  return () => queries.forEach((query) => query.removeEventListener('change', onChange));
+}
+
+function isEnabled(): boolean {
+  return (
+    window.matchMedia(FINE_POINTER_QUERY).matches &&
+    !window.matchMedia(REDUCED_MOTION_QUERY).matches
+  );
+}
+
+type Visual = 'default' | 'frame' | 'drag';
+
+/**
+ * Custom cursor: a precise dot, a trailing ring that morphs into a frame around whatever is
+ * clickable or marked `data-cursor="frame"`, a "Drag" bubble over `data-cursor="drag"` areas,
+ * and a soft spotlight that also lights up the border of `[data-spotlight]` cards.
+ */
+export function CustomCursor() {
+  const enabled = useSyncExternalStore(subscribe, isEnabled, () => false);
+
+  const dotRef = useRef<HTMLDivElement>(null);
+  const ringRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const chipRef = useRef<HTMLDivElement>(null);
+  const glowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const root = document.documentElement;
+    root.dataset.cursor = 'custom';
+
+    const pointer = { x: -100, y: -100, seen: false };
+    const glow = { x: -1000, y: -1000 };
+    let ring: RingGeometry = circleAt(pointer.x, pointer.y, RING_SIZE_PX);
+    let target: CursorTarget = { mode: 'default' };
+    let frameElement: Element | null = null;
+    let frame = 0;
+
+    const setVisual = (visual: Visual, label: string | null, chip: string | null) => {
+      const ringNode = ringRef.current;
+      if (!ringNode) return;
+      ringNode.dataset.visual = visual;
+      if (labelRef.current) labelRef.current.textContent = visual === 'drag' ? label : '';
+      if (chipRef.current) {
+        chipRef.current.textContent = chip ?? '';
+        chipRef.current.dataset.on = chip ? 'true' : 'false';
+      }
+      if (dotRef.current) dotRef.current.dataset.hidden = String(visual === 'drag');
+    };
+
+    const wantedGeometry = (): RingGeometry => {
+      if (target.mode === 'drag') return circleAt(pointer.x, pointer.y, DRAG_SIZE_PX);
+      if (target.mode === 'frame' && frameElement?.isConnected) {
+        const rect = frameElement.getBoundingClientRect();
+        const radius = parseRadiusPx(getComputedStyle(frameElement).borderTopLeftRadius);
+        return frameAround(rect, radius);
+      }
+      return circleAt(pointer.x, pointer.y, RING_SIZE_PX);
+    };
+
+    const paintRing = () => {
+      const node = ringRef.current;
+      if (!node) return;
+      node.style.transform = `translate3d(${ring.x}px, ${ring.y}px, 0)`;
+      node.style.width = `${ring.width}px`;
+      node.style.height = `${ring.height}px`;
+      node.style.borderRadius = `${ring.radius}px`;
+    };
+
+    const lightCards = () => {
+      const vh = window.innerHeight;
+      document.querySelectorAll<HTMLElement>('[data-spotlight]').forEach((card) => {
+        const rect = card.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > vh) return;
+        card.style.setProperty('--sx', `${(pointer.x - rect.left).toFixed(1)}px`);
+        card.style.setProperty('--sy', `${(pointer.y - rect.top).toFixed(1)}px`);
+      });
+    };
+
+    const tick = () => {
+      const wanted = wantedGeometry();
+      const factor = target.mode === 'default' ? RING_EASING : RING_EASING * 1.2;
+      ring = lerpGeometry(ring, wanted, factor);
+      paintRing();
+
+      glow.x += (pointer.x - glow.x) * GLOW_EASING;
+      glow.y += (pointer.y - glow.y) * GLOW_EASING;
+      if (glowRef.current) {
+        glowRef.current.style.transform = `translate3d(${glow.x - GLOW_SIZE_PX / 2}px, ${glow.y - GLOW_SIZE_PX / 2}px, 0)`;
+      }
+      lightCards();
+
+      const settled =
+        geometryDistance(ring, wanted) < SETTLE_EPSILON_PX &&
+        Math.abs(glow.x - pointer.x) < 1 &&
+        Math.abs(glow.y - pointer.y) < 1;
+      frame = settled && target.mode === 'default' ? 0 : requestAnimationFrame(tick);
+    };
+
+    const kick = () => {
+      if (frame === 0) frame = requestAnimationFrame(tick);
+    };
+
+    const retarget = (element: Element | null) => {
+      target = resolveCursorTarget(element);
+      frameElement = target.mode === 'frame' ? target.element : null;
+      if (target.mode === 'drag') setVisual('drag', target.label, null);
+      else if (target.mode === 'frame') setVisual('frame', null, target.label);
+      else setVisual('default', null, null);
+    };
+
+    const show = (visible: boolean) => {
+      root.dataset.cursorVisible = String(visible);
+    };
+
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      pointer.x = event.clientX;
+      pointer.y = event.clientY;
+      if (!pointer.seen) {
+        pointer.seen = true;
+        ring = circleAt(pointer.x, pointer.y, RING_SIZE_PX);
+        glow.x = pointer.x;
+        glow.y = pointer.y;
+        show(true);
+      }
+      if (dotRef.current) {
+        dotRef.current.style.transform = `translate3d(${pointer.x}px, ${pointer.y}px, 0)`;
+      }
+      if (chipRef.current) {
+        chipRef.current.style.transform = `translate3d(${pointer.x + CHIP_OFFSET_PX}px, ${pointer.y + CHIP_OFFSET_PX}px, 0)`;
+      }
+      retarget(event.target instanceof Element ? event.target : null);
+      kick();
+    };
+
+    const onScrollOrResize = () => {
+      if (!pointer.seen) return;
+      retarget(document.elementFromPoint(pointer.x, pointer.y));
+      kick();
+    };
+
+    const press = (down: boolean) => {
+      const node = ringRef.current;
+      if (!node) return;
+      node.dataset.pressed = String(down);
+      if (!down) {
+        node.classList.remove(styles.pulse!);
+        void node.offsetWidth; // restart the ripple animation
+        node.classList.add(styles.pulse!);
+      }
+    };
+    const onDown = () => press(true);
+    const onUp = () => press(false);
+    const onLeave = (event: MouseEvent) => {
+      if (event.relatedTarget === null) show(false);
+    };
+    const onEnter = () => {
+      if (pointer.seen) show(true);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerdown', onDown, { passive: true });
+    window.addEventListener('pointerup', onUp, { passive: true });
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize);
+    document.addEventListener('mouseout', onLeave);
+    document.addEventListener('mouseover', onEnter);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+      document.removeEventListener('mouseout', onLeave);
+      document.removeEventListener('mouseover', onEnter);
+      delete root.dataset.cursor;
+      delete root.dataset.cursorVisible;
+    };
+  }, [enabled]);
+
+  if (!enabled) return null;
+
+  return (
+    <div className={styles.layer} aria-hidden="true">
+      <div ref={glowRef} className={styles.glow} />
+      <div ref={ringRef} className={styles.ring} data-visual="default">
+        <span ref={labelRef} className={styles.label} />
+      </div>
+      <div ref={chipRef} className={styles.chip} data-on="false" />
+      <div ref={dotRef} className={styles.dot} />
+    </div>
+  );
+}

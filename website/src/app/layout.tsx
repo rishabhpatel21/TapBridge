@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, getSiteUrl } from '@/config/site';
 import { PRE_PAINT_SCRIPT } from '@/lib/theme';
+import { CustomCursor } from '@/components/layout/CustomCursor';
 import { PageLoader } from '@/components/layout/PageLoader';
 import { geist, geistMono } from './fonts';
 import '@/styles/globals.css';
@@ -40,6 +41,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body>
         {/* Analytics is intentionally not wired yet. Add the provider script here when chosen. */}
+        <CustomCursor />
         <PageLoader />
         <a href="#main" className="skip-link">
           Skip to content
