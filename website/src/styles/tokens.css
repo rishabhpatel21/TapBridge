@@ -1,0 +1,59 @@
+/* Mint design tokens. Dark is the default; light overrides under data-theme. */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #080808;
+  --color-surface: #1c1c1c;
+  --color-surface-raised: #242424;
+  --color-border: rgb(250 249 245 / 0.1);
+  --color-text: #faf9f5;
+  --color-muted: #9b9a95;
+  --color-accent: #dbfac4;
+  --color-accent-2: #9cc188;
+  --color-on-accent: #080808;
+  --color-glow: rgb(219 250 196 / 0.18);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-bg: #faf9f5;
+  --color-surface: #ffffff;
+  --color-surface-raised: #f1f0ea;
+  --color-border: rgb(8 8 8 / 0.1);
+  --color-text: #080808;
+  --color-muted: #6a6a64;
+  --color-accent: #080808;
+  --color-accent-2: #285718;
+  --color-on-accent: #dbfac4;
+  --color-glow: rgb(40 87 24 / 0.12);
+}
+
+:root {
+  --font-sans: var(--font-geist), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+  --space-10: 128px;
+
+  --container-max: 1200px;
+  --container-pad: clamp(20px, 5vw, 48px);
+  --nav-height: 72px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 160ms;
+  --duration-base: 320ms;
+  --duration-slow: 700ms;
+}
