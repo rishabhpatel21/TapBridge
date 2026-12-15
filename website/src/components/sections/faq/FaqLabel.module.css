@@ -1,0 +1,30 @@
+.label {
+  display: inline-flex;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: clamp(3.5rem, 7vw, 5.5rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.letter {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(40px);
+  transition:
+    opacity 600ms var(--ease-out),
+    transform 600ms var(--ease-out);
+}
+
+.in .letter {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .letter {
+    opacity: 1;
+    transform: none;
+  }
+}
