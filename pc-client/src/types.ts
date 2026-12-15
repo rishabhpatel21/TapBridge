@@ -169,6 +169,7 @@ export type ActivityEntry = {
   message: string;
   deviceId?: string;
   deviceName?: string;
+  outcome?: 'ok' | 'failed';
 };
 
 export type DesktopSettingsSnapshot = {
