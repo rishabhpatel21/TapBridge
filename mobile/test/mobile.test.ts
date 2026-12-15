@@ -21,6 +21,7 @@ import type { NativeTlsWsEvents } from '../modules/tapbridge-tls-ws/src';
 import { PairingProgressStep, PairingQrPayload, SecureSocketError } from '../src/types/pairing';
 
 import { filterByCategory, itemCategory, mergeCategoryOrder, searchItems } from '../src/services/launcherCategories';
+import { buildAppRows, filterApps } from '../src/services/appPickerList';
 import type { LauncherItem } from '../src/types/launcher';
 
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -569,4 +570,28 @@ test('search matches name or target across categories and ignores case', () => {
   assert.deepEqual(searchItems(all, 'bin/chr').map((i) => i.id), ['Chrome']);
   assert.equal(searchItems(all, '   ').length, 2);
   assert.equal(searchItems(all, 'zzz').length, 0);
+});
+
+const pickerApps = [
+  { id: 'z', name: 'Zoom', target: 'zoom' },
+  { id: 'a', name: 'arc', target: '/opt/arc' },
+  { id: '1', name: '1Password', target: 'op' },
+  { id: 'c', name: 'Chrome', target: 'chrome' }
+];
+
+test('app picker groups apps alphabetically with a hash group last', () => {
+  const rows = buildAppRows(pickerApps);
+  assert.deepEqual(
+    rows.map((r) => (r.kind === 'header' ? r.letter : r.app.id)),
+    ['A', 'a', 'C', 'c', 'Z', 'z', '#', '1']
+  );
+});
+
+test('app picker filters by query, running and added state', () => {
+  const added = new Set(['c']);
+  const running = new Set(['z', 'c']);
+  assert.deepEqual(filterApps(pickerApps, 'ARC', 'all', added, running).map((a) => a.id), ['a']);
+  assert.deepEqual(filterApps(pickerApps, '', 'running', added, running).map((a) => a.id), ['z', 'c']);
+  assert.deepEqual(filterApps(pickerApps, '', 'added', added, running).map((a) => a.id), ['c']);
+  assert.deepEqual(filterApps(pickerApps, '', 'new', added, running).map((a) => a.id), ['z', 'a', '1']);
 });

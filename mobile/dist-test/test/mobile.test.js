@@ -13,6 +13,7 @@ const savedPcsStore_1 = require("../src/services/savedPcsStore");
 const pairingService_1 = require("../src/services/pairingService");
 const secureWebSocket_1 = require("../src/services/secureWebSocket");
 const launcherCategories_1 = require("../src/services/launcherCategories");
+const appPickerList_1 = require("../src/services/appPickerList");
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const makeMemoryAsyncStorage = () => {
     const map = new Map();
@@ -487,4 +488,22 @@ const makeItem = (id, category) => ({
     strict_1.default.deepEqual((0, launcherCategories_1.searchItems)(all, 'bin/chr').map((i) => i.id), ['Chrome']);
     strict_1.default.equal((0, launcherCategories_1.searchItems)(all, '   ').length, 2);
     strict_1.default.equal((0, launcherCategories_1.searchItems)(all, 'zzz').length, 0);
+});
+const pickerApps = [
+    { id: 'z', name: 'Zoom', target: 'zoom' },
+    { id: 'a', name: 'arc', target: '/opt/arc' },
+    { id: '1', name: '1Password', target: 'op' },
+    { id: 'c', name: 'Chrome', target: 'chrome' }
+];
+(0, node_test_1.default)('app picker groups apps alphabetically with a hash group last', () => {
+    const rows = (0, appPickerList_1.buildAppRows)(pickerApps);
+    strict_1.default.deepEqual(rows.map((r) => (r.kind === 'header' ? r.letter : r.app.id)), ['A', 'a', 'C', 'c', 'Z', 'z', '#', '1']);
+});
+(0, node_test_1.default)('app picker filters by query, running and added state', () => {
+    const added = new Set(['c']);
+    const running = new Set(['z', 'c']);
+    strict_1.default.deepEqual((0, appPickerList_1.filterApps)(pickerApps, 'ARC', 'all', added, running).map((a) => a.id), ['a']);
+    strict_1.default.deepEqual((0, appPickerList_1.filterApps)(pickerApps, '', 'running', added, running).map((a) => a.id), ['z', 'c']);
+    strict_1.default.deepEqual((0, appPickerList_1.filterApps)(pickerApps, '', 'added', added, running).map((a) => a.id), ['c']);
+    strict_1.default.deepEqual((0, appPickerList_1.filterApps)(pickerApps, '', 'new', added, running).map((a) => a.id), ['z', 'a', '1']);
 });

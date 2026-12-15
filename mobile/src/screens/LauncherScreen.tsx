@@ -6,6 +6,7 @@ import DraggableFlatList, { ScaleDecorator } from 'react-native-draggable-flatli
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../App';
 import { AddEditModal } from '../components/AddEditModal';
+import { AppPickerModal } from '../components/AppPickerModal';
 import { RunningCard } from '../components/RunningCard';
 import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
@@ -81,6 +82,11 @@ const LauncherScreen = ({ navigation }: Props) => {
     ip,
     apps,
     runningIds,
+    appsLoading,
+    iconsLoading,
+    iconsTotal,
+    appsError,
+    requestApps,
     activePc,
     isRevoked,
     lastLaunchStatus,
@@ -88,6 +94,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     renamePc
   } = useConnectionContext();
   const [showModal, setShowModal] = useState(false);
+  const [showPicker, setShowPicker] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [editingItem, setEditingItem] = useState<LauncherItem | undefined>(undefined);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -221,9 +228,17 @@ const LauncherScreen = ({ navigation }: Props) => {
       navigation.replace('Connection');
       return;
     }
+    setShowPicker(true);
+    if (apps.length === 0) requestApps(false, true);
+  };
+
+  const openCustom = () => {
+    setShowPicker(false);
     setEditingItem(undefined);
     setShowModal(true);
   };
+
+  const addedIds = useMemo(() => items.map((item) => item.id), [items]);
 
   const openEdit = (item: LauncherItem) => {
     setEditingItem(item);
@@ -379,6 +394,31 @@ const LauncherScreen = ({ navigation }: Props) => {
             onPress: toggleTheme
           }
         ]}
+      />
+
+      <AppPickerModal
+        visible={showPicker}
+        apps={apps}
+        loading={appsLoading}
+        iconsLoading={iconsLoading}
+        iconsTotal={iconsTotal}
+        error={appsError}
+        addedIds={addedIds}
+        runningIds={runningIds}
+        closeOnSelect={false}
+        onCreateCustom={openCustom}
+        onClose={() => setShowPicker(false)}
+        onRefresh={() => requestApps(true, true)}
+        onSelect={(app) =>
+          upsertItem({
+            id: app.id,
+            name: app.name,
+            kind: 'app',
+            target: app.target,
+            icon: app.icon?.dataUri ? { type: 'image', uri: app.icon.dataUri } : defaultAutoIcon,
+            category: activeCategory
+          })
+        }
       />
 
       <AddEditModal
