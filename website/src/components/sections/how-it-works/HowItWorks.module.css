@@ -1,136 +1,329 @@
-.layout {
+/*
+ * A tall section with a sticky stage inside it: scrolling through the section turns the
+ * phone, one step per --step-scroll of viewport height. Without JavaScript, or with reduced
+ * motion, the stage is dropped and the steps are listed one after another.
+ */
+.root {
+  --step-scroll: 95svh;
+  position: relative;
+  height: calc(var(--step-count) * var(--step-scroll) + 100svh);
+}
+
+.pin {
+  position: sticky;
+  top: 0;
   display: grid;
-  gap: var(--space-8);
-  align-items: center;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100svh;
+  padding: calc(var(--nav-height) + var(--space-3)) var(--container-pad) var(--space-5);
+  overflow: clip;
 }
 
-.steps {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.step {
-  display: flex;
-  gap: var(--space-4);
-  width: 100%;
-  padding: var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-base) var(--ease-out),
-    border-color var(--duration-base) var(--ease-out);
-}
-
-.stepActive {
-  border-color: var(--color-accent-2);
-  background: var(--color-surface);
-}
-
-.number {
-  flex: none;
+.stage {
+  --phone-h: min(44svh, 420px);
+  position: relative;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--color-surface-raised);
-  font-family: var(--font-mono);
-  font-weight: 500;
-  transition:
-    background-color var(--duration-base) var(--ease-out),
-    color var(--duration-base) var(--ease-out);
+  grid-row: 1;
+  min-height: 0;
 }
 
-.stepActive .number {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+.perspective {
+  perspective: 1500px;
+  perspective-origin: 50% 40%;
+}
+
+.glow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--phone-h) * 1.2);
+  height: calc(var(--phone-h) * 1.2);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(219 250 196 / 0.28), transparent 65%);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+:global(:root[data-theme='light']) .glow {
+  background: radial-gradient(circle, rgb(40 87 24 / 0.2), transparent 65%);
+}
+
+.shadow {
+  position: absolute;
+  bottom: calc(50% - var(--phone-h) / 2 - 18px);
+  left: 50%;
+  width: calc(var(--phone-h) * 0.5);
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.5), transparent);
+  transform: translateX(-50%);
+  filter: blur(6px);
+  pointer-events: none;
 }
 
 .text {
+  grid-row: 2;
+  display: grid;
+  gap: var(--space-3);
+  justify-items: center;
+  text-align: center;
+}
+
+.eyebrow {
+  color: var(--color-accent-2);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.title {
+  font-size: clamp(1.5rem, 5vw, 2.5rem);
+  font-weight: 600;
+}
+
+.dashes {
+  display: flex;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dash {
+  width: 36px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+}
+
+.dash::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-border);
+  transform: translateY(-50%);
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    height var(--duration-base) var(--ease-out);
+}
+
+.dash[data-active='true']::after {
+  height: 6px;
+  background: var(--color-accent);
+}
+
+.copy {
+  display: grid;
+  width: min(100%, 560px);
+}
+
+.copyStep {
+  grid-area: 1 / 1;
   display: grid;
   gap: var(--space-2);
+  align-content: start;
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
+}
+
+.copyStep[data-active='true'] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-delay: 120ms;
+}
+
+.label {
+  color: var(--color-accent-2);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .stepTitle {
-  font-size: 1.25rem;
+  font-size: clamp(1.5rem, 4.5vw, 2.25rem);
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 
 .stepBody {
   color: var(--color-muted);
-  font-size: 0.9375rem;
+  font-size: 1rem;
 }
 
-.stage {
-  position: relative;
+.companion {
+  display: none;
+}
+
+.fallback {
+  display: none;
+}
+
+.fallbackList {
   display: grid;
+  gap: var(--space-8);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fallbackItem {
+  display: grid;
+  gap: var(--space-5);
   justify-items: center;
+  text-align: center;
 }
 
-.phone {
-  width: min(260px, 64vw);
+.fallbackPhone {
+  width: min(240px, 64vw);
 }
 
-.screen {
-  animation: swap var(--duration-base) var(--ease-out);
-}
-
-.toast {
-  position: absolute;
-  bottom: 12%;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 10px 18px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 0.35);
-  font-size: 0.9375rem;
-  font-weight: 500;
-  animation: toast-in var(--duration-slow) var(--ease-out);
-}
-
-.check {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font-size: 0.75rem;
-}
-
-@keyframes swap {
-  from {
-    opacity: 0;
-    transform: scale(0.97);
+@media (min-width: 860px) {
+  .pin {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    align-items: center;
+    gap: var(--space-8);
+    padding-block: calc(var(--nav-height) + var(--space-5)) var(--space-6);
   }
-  to {
+
+  .text {
+    grid-row: 1;
+    grid-column: 1;
+    justify-items: start;
+    align-content: center;
+    text-align: left;
+    gap: var(--space-4);
+  }
+
+  .stage {
+    --phone-h: min(66svh, 600px);
+    grid-row: 1;
+    grid-column: 2;
+    height: 100%;
+  }
+
+  .title {
+    font-size: clamp(1rem, 1.6vw, 1.25rem);
+    color: var(--color-muted);
+    font-weight: 500;
+  }
+
+  .stepTitle {
+    font-size: clamp(2.25rem, 4vw, 3.75rem);
+    line-height: 1.04;
+  }
+
+  .stepBody {
+    font-size: 1.1875rem;
+    max-width: 44ch;
+  }
+
+  .copy {
+    width: 100%;
+    min-height: 15rem;
+  }
+
+  .dashes {
+    order: 2;
+  }
+
+  .perspective {
+    transform: translateX(-16%);
+  }
+
+  .companion {
+    position: absolute;
+    display: grid;
+    gap: var(--space-1);
+    min-width: 220px;
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: 0 24px 60px rgb(0 0 0 / 0.35);
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+    transition:
+      opacity var(--duration-slow) var(--ease-out),
+      transform var(--duration-slow) var(--ease-out);
+  }
+
+  .companion[data-shown='true'] {
     opacity: 1;
     transform: none;
+    transition-delay: 240ms;
+  }
+
+  .companionApprove {
+    top: 22%;
+    right: 2%;
+  }
+
+  .companionPc {
+    bottom: 22%;
+    right: 0;
+    min-width: 260px;
+  }
+
+  .companionTitle {
+    font-weight: 600;
+  }
+
+  .companionBody {
+    color: var(--color-muted);
+    font-size: 0.9375rem;
+  }
+
+  .companionAction {
+    justify-self: start;
+    margin-top: var(--space-2);
+    padding: 6px 16px;
+    border-radius: var(--radius-pill);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: 0.875rem;
+    font-weight: 600;
   }
 }
 
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+/* No JavaScript: just list the steps. */
+:global(html:not([data-js])) .root {
+  height: auto;
 }
 
-@media (min-width: 900px) {
-  .layout {
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-9);
+:global(html:not([data-js])) .pin {
+  display: none;
+}
+
+:global(html:not([data-js])) .fallback {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root {
+    height: auto;
+  }
+
+  .pin {
+    display: none;
+  }
+
+  .fallback {
+    display: block;
   }
 }
