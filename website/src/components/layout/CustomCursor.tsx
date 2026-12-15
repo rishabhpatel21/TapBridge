@@ -21,10 +21,8 @@ const REFERENCE_FRAME_MS = 1000 / 60;
 const MAX_FRAME_MS = 64;
 /** After a click or a finished transition the page may have shifted under a still pointer. */
 const WATCH_AFTER_LAYOUT_MS = 700;
-/** Leaving one framed element and entering another within this long counts as one hop. */
-const FRAME_HOP_MS = 250;
-/** Easing used while framing: quick, so the frame is on its element almost at once. */
-const FRAME_EASING = 0.5;
+/** Easing while framing: the ring visibly morphs into the box, in about a tenth of a second. */
+const FRAME_EASING = 0.26;
 const GLOW_SIZE_PX = 560;
 const SETTLE_EPSILON_PX = 0.3;
 const CHIP_OFFSET_PX = 16;
@@ -73,7 +71,6 @@ export function CustomCursor() {
     let frameElement: Element | null = null;
     let underPointer: Element | null = null;
     let watchUntil = 0;
-    let lastFramedAt = 0;
     let frame = 0;
     let lastTime = 0;
 
@@ -129,7 +126,6 @@ export function CustomCursor() {
 
       // The page can move under a still pointer (an accordion closing, a scroll finishing), and
       // the browser sends no pointer event for that. Look again every frame while it matters.
-      if (target.mode === 'frame') lastFramedAt = performance.now();
       if (pointer.seen && (target.mode !== 'default' || now < watchUntil)) {
         const under = document.elementFromPoint(pointer.x, pointer.y);
         if (under !== underPointer) retarget(under);
@@ -171,22 +167,12 @@ export function CustomCursor() {
     };
 
     const retarget = (element: Element | null) => {
-      const now = performance.now();
-      const wasFraming = target.mode === 'frame' || now - lastFramedAt < FRAME_HOP_MS;
       underPointer = element;
       target = resolveCursorTarget(element);
       frameElement = target.mode === 'frame' ? target.element : null;
       if (target.mode === 'drag') setVisual('drag', target.label, null);
       else if (target.mode === 'frame') setVisual('frame', null, target.label);
       else setVisual('default', null, null);
-
-      // Hopping from one framed element to the next: jump straight to the new one instead of
-      // sliding over from the old one, so the frame is never left on the previous link.
-      if (target.mode === 'frame') lastFramedAt = now;
-      if (wasFraming && target.mode === 'frame') {
-        ring = wantedGeometry();
-        paintRing();
-      }
     };
 
     const show = (visible: boolean) => {
