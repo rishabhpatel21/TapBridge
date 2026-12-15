@@ -5,13 +5,15 @@ import { PhoneFrame } from '@/components/ui/PhoneFrame';
 import { Section } from '@/components/ui/Section';
 import { SectionHeading } from '@/components/ui/SectionHeading';
 import { HOW_IT_WORKS, type Companion } from '@/content/howItWorks';
-import { pinnedProgress, restProgress, stepFrame } from '@/lib/steps';
+import { pinnedProgress, restProgress, smoothProgress, stepFrame } from '@/lib/steps';
 import { Phone3D } from './Phone3D';
 import styles from './HowItWorks.module.css';
 
 const { steps } = HOW_IT_WORKS;
 const POSES = steps.map((step) => step.pose);
 const SHEEN_DEG_PER_UNIT = Math.PI / 180;
+/** Longest frame the smoothing will count, so a stalled tab does not jump on return. */
+const MAX_FRAME_MS = 64;
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -41,11 +43,16 @@ export function HowItWorks() {
     const stage = stageRef.current;
     if (!root || !stage || prefersReducedMotion()) return;
     let frame = 0;
+    let lastTime = 0;
+    let target = 0;
+    let shown = 0;
 
-    const update = () => {
-      frame = 0;
+    const readTarget = () => {
       const rect = root.getBoundingClientRect();
-      const progress = pinnedProgress(rect.top, rect.height, window.innerHeight);
+      return pinnedProgress(rect.top, rect.height, window.innerHeight);
+    };
+
+    const paint = (progress: number) => {
       const next = stepFrame(progress, POSES);
       const { pose } = next;
       stage.style.setProperty('--yaw', `${pose.yaw.toFixed(2)}deg`);
@@ -57,16 +64,31 @@ export function HowItWorks() {
       );
       setActive((current) => (current === next.index ? current : next.index));
     };
-    const schedule = () => {
-      if (!frame) frame = window.requestAnimationFrame(update);
+
+    /** Glides the shown progress toward the scroll position, so wheel notches do not jump. */
+    function tick(now: number) {
+      const elapsed = Math.min(now - lastTime, MAX_FRAME_MS);
+      lastTime = now;
+      shown = smoothProgress(shown, target, elapsed);
+      paint(shown);
+      frame = shown === target ? 0 : window.requestAnimationFrame(tick);
+    }
+
+    const onScroll = () => {
+      target = readTarget();
+      if (frame) return;
+      lastTime = performance.now();
+      frame = window.requestAnimationFrame(tick);
     };
 
-    update();
-    window.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
+    target = readTarget();
+    shown = target;
+    paint(shown);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
     return () => {
-      window.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
       if (frame) window.cancelAnimationFrame(frame);
     };
   }, []);
@@ -125,10 +147,12 @@ export function HowItWorks() {
 
         <div className={styles.stage} ref={stageRef}>
           <div className={styles.glow} aria-hidden="true" />
-          <div className={styles.perspective}>
-            <Phone3D steps={steps} active={active} />
+          <div className={styles.float}>
+            <div className={styles.perspective}>
+              <Phone3D steps={steps} active={active} />
+            </div>
+            <div className={styles.shadow} aria-hidden="true" />
           </div>
-          <div className={styles.shadow} aria-hidden="true" />
           {steps.map((step, index) =>
             step.companion ? (
               <CompanionCard key={step.label} companion={step.companion} shown={index === active} />

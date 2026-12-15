@@ -28,6 +28,21 @@
   min-height: 0;
 }
 
+.float {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+/* The phone hovers: a slow bob, with its shadow breathing the other way. */
+.float > .perspective {
+  animation: bob 6s ease-in-out infinite alternate;
+}
+
+.float > .shadow {
+  animation: shadow-breathe 6s ease-in-out infinite alternate;
+}
+
 .perspective {
   perspective: 1500px;
   perspective-origin: 50% 40%;
@@ -51,13 +66,14 @@
 
 .shadow {
   position: absolute;
-  bottom: calc(50% - var(--phone-h) / 2 - 18px);
+  bottom: calc(-18px);
   left: 50%;
   width: calc(var(--phone-h) * 0.5);
   height: 26px;
   border-radius: 50%;
   background: radial-gradient(closest-side, rgb(0 0 0 / 0.5), transparent);
   transform: translateX(-50%);
+  transform-origin: center;
   filter: blur(6px);
   pointer-events: none;
 }
@@ -193,11 +209,14 @@
 }
 
 @media (min-width: 860px) {
+  /* Both columns have a fixed width and the pair is centred, so the gaps on the left of the
+     text and the right of the phone match. */
   .pin {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 500px) minmax(0, 320px);
+    justify-content: center;
     grid-template-rows: 1fr;
     align-items: center;
-    gap: var(--space-8);
+    gap: clamp(var(--space-7), 6vw, var(--space-10));
     padding-block: calc(var(--nav-height) + var(--space-5)) var(--space-6);
   }
 
@@ -242,13 +261,8 @@
     order: 2;
   }
 
-  .perspective {
-    transform: translateX(-16%);
-  }
-
   .companion {
     position: absolute;
-    display: grid;
     gap: var(--space-1);
     min-width: 220px;
     padding: var(--space-4);
@@ -271,12 +285,12 @@
 
   .companionApprove {
     top: 22%;
-    right: 2%;
+    left: calc(100% - 60px);
   }
 
   .companionPc {
     bottom: 22%;
-    right: 0;
+    left: calc(100% - 60px);
     min-width: 260px;
   }
 
@@ -298,6 +312,33 @@
     color: var(--color-on-accent);
     font-size: 0.875rem;
     font-weight: 600;
+  }
+}
+
+/* The cards sit beside the phone, so they need room on the right. */
+@media (min-width: 1180px) {
+  .companion {
+    display: grid;
+  }
+}
+
+@keyframes bob {
+  from {
+    transform: translateY(-12px);
+  }
+  to {
+    transform: translateY(12px);
+  }
+}
+
+@keyframes shadow-breathe {
+  from {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1);
+  }
+  to {
+    opacity: 0.55;
+    transform: translateX(-50%) scaleX(0.82);
   }
 }
 
