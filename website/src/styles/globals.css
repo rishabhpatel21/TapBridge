@@ -74,6 +74,11 @@ ol {
   border-radius: var(--radius-sm);
 }
 
+/* A mouse click leaves focus on the link; do not leave an outline behind it. */
+html[data-input='pointer'] :focus-visible {
+  outline: none;
+}
+
 ::selection {
   background: var(--color-accent);
   color: var(--color-on-accent);
