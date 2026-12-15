@@ -10,7 +10,8 @@ import {
   View
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LauncherItem, LauncherKind, IconSpec } from '../types/launcher';
+import { LauncherCategory, LauncherItem, LauncherKind, IconSpec } from '../types/launcher';
+import { DEFAULT_CATEGORY, itemCategory, LAUNCHER_CATEGORIES } from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -35,6 +36,7 @@ type Props = {
 export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }: Props) => {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<LauncherKind>('app');
+  const [category, setCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
   const [target, setTarget] = useState('');
   const [icon, setIcon] = useState<IconSpec>(defaultIcon);
   const [showIconPicker, setShowIconPicker] = useState(false);
@@ -49,6 +51,7 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
     if (initialItem) {
       setName(initialItem.name);
       setKind(initialItem.kind);
+      setCategory(itemCategory(initialItem));
       setTarget(initialItem.target);
       setIcon(initialItem.icon ?? defaultIcon);
       if ('uri' in initialItem.icon && initialItem.icon.auto) {
@@ -59,6 +62,7 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
     } else {
       setName('');
       setKind('app');
+      setCategory(DEFAULT_CATEGORY);
       setTarget('');
       setIcon(defaultIcon);
       setIconTouched(false);
@@ -79,7 +83,8 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
       name: trimmedName,
       kind,
       target: trimmedTarget,
-      icon: nextIcon
+      icon: nextIcon,
+      category
     };
     onSave(item);
     onClose();
@@ -96,7 +101,8 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
       name: app.name,
       kind: 'app',
       target: app.target,
-      icon: iconSpec
+      icon: iconSpec,
+      category
     });
     setShowAppPicker(false);
     onClose();
@@ -134,6 +140,21 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
               placeholderTextColor={colors.textSecondary}
               style={styles.input}
             />
+          </View>
+
+          <View style={styles.formRow}>
+            <Text style={styles.label}>Tab</Text>
+            <View style={styles.segmented}>
+              {LAUNCHER_CATEGORIES.map(({ id, label }) => (
+                <Pressable
+                  key={id}
+                  style={[styles.segment, category === id && styles.segmentActive]}
+                  onPress={() => setCategory(id)}
+                >
+                  <Text style={[styles.segmentText, category === id && styles.segmentTextActive]}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
 
           <View style={styles.formRow}>

@@ -11,7 +11,13 @@ import { LauncherTile } from '../components/LauncherTile';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
-import { IconSpec, LauncherItem } from '../types/launcher';
+import { IconSpec, LauncherCategory, LauncherItem } from '../types/launcher';
+import {
+  DEFAULT_CATEGORY,
+  filterByCategory,
+  LAUNCHER_CATEGORIES,
+  mergeCategoryOrder
+} from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -86,7 +92,8 @@ const LauncherScreen = ({ navigation }: Props) => {
   const knownAppsRef = useRef<Set<string> | null>(null);
   const [knownLoaded, setKnownLoaded] = useState(false);
 
-  const gridData = useMemo(() => items, [items]);
+  const [activeCategory, setActiveCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
+  const gridData = useMemo(() => filterByCategory(items, activeCategory), [items, activeCategory]);
 
   useEffect(() => {
     let mounted = true;
@@ -266,6 +273,23 @@ const LauncherScreen = ({ navigation }: Props) => {
         </View>
       )}
 
+      <View style={styles.tabs}>
+        {LAUNCHER_CATEGORIES.map(({ id, label }) => {
+          const active = id === activeCategory;
+          return (
+            <Pressable
+              key={id}
+              onPress={() => setActiveCategory(id)}
+              style={[styles.tab, active && styles.tabActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {loading ? (
         <Text style={styles.subtitle}>Loading...</Text>
       ) : (
@@ -273,7 +297,7 @@ const LauncherScreen = ({ navigation }: Props) => {
           data={gridData}
           keyExtractor={(item) => item.id}
           numColumns={NUM_COLUMNS}
-          onDragEnd={({ data }) => reorderItems(data)}
+          onDragEnd={({ data }) => reorderItems(mergeCategoryOrder(items, data, activeCategory))}
           contentContainerStyle={styles.list}
           columnWrapperStyle={styles.row}
           renderItem={({ item, getIndex, drag }) => {
@@ -294,8 +318,8 @@ const LauncherScreen = ({ navigation }: Props) => {
           }}
           ListEmptyComponent={() => (
             <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>No shortcuts yet</Text>
-              <Text style={styles.subtitle}>Tap + to add your first app or website.</Text>
+              <Text style={styles.emptyTitle}>Nothing in this tab yet</Text>
+              <Text style={styles.subtitle}>Tap + to add an app or website, or move one here from Edit.</Text>
             </View>
           )}
         />
@@ -386,6 +410,32 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     borderWidth: 1,
     borderColor: colors.outlineStrong,
     backgroundColor: colors.glass
+  },
+  tabs: {
+    flexDirection: 'row',
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.md,
+    padding: 4,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.outline,
+    backgroundColor: colors.glass
+  },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill
+  },
+  tabActive: {
+    backgroundColor: colors.accent
+  },
+  tabText: {
+    ...typography.label,
+    color: colors.textSecondary
+  },
+  tabTextActive: {
+    color: colors.onAccent
   },
   pcPill: {
     flex: 1,

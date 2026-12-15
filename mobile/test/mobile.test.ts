@@ -20,6 +20,9 @@ import {
 import type { NativeTlsWsEvents } from '../modules/tapbridge-tls-ws/src';
 import { PairingProgressStep, PairingQrPayload, SecureSocketError } from '../src/types/pairing';
 
+import { filterByCategory, itemCategory, mergeCategoryOrder } from '../src/services/launcherCategories';
+import type { LauncherItem } from '../src/types/launcher';
+
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 const makeMemoryAsyncStorage = (): AsyncStorageBackend & { dump: () => Map<string, string> } => {
@@ -534,4 +537,25 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
   } finally {
     setNativeTlsWsModuleForTest(null);
   }
+});
+
+const makeItem = (id: string, category?: LauncherItem['category']): LauncherItem => ({
+  id,
+  name: id,
+  kind: 'app',
+  target: id,
+  icon: { set: 'Ionicons', name: 'apps', color: '#fff' },
+  category
+});
+
+test('items without a category belong to Work', () => {
+  assert.equal(itemCategory(makeItem('a')), 'work');
+  assert.equal(itemCategory({ ...makeItem('a'), category: 'bogus' as never }), 'work');
+  assert.deepEqual(filterByCategory([makeItem('a'), makeItem('b', 'games')], 'work').map((i) => i.id), ['a']);
+});
+
+test('reordering one category keeps other categories in place', () => {
+  const all = [makeItem('w1', 'work'), makeItem('g1', 'games'), makeItem('w2', 'work'), makeItem('m1', 'media')];
+  const merged = mergeCategoryOrder(all, [all[2], all[0]], 'work');
+  assert.deepEqual(merged.map((i) => i.id), ['w2', 'g1', 'w1', 'm1']);
 });

@@ -12,6 +12,7 @@ const secureCredentialStore_1 = require("../src/services/secureCredentialStore")
 const savedPcsStore_1 = require("../src/services/savedPcsStore");
 const pairingService_1 = require("../src/services/pairingService");
 const secureWebSocket_1 = require("../src/services/secureWebSocket");
+const launcherCategories_1 = require("../src/services/launcherCategories");
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const makeMemoryAsyncStorage = () => {
     const map = new Map();
@@ -458,4 +459,22 @@ class MockSecureSocket {
     finally {
         (0, secureWebSocket_1.setNativeTlsWsModuleForTest)(null);
     }
+});
+const makeItem = (id, category) => ({
+    id,
+    name: id,
+    kind: 'app',
+    target: id,
+    icon: { set: 'Ionicons', name: 'apps', color: '#fff' },
+    category
+});
+(0, node_test_1.default)('items without a category belong to Work', () => {
+    strict_1.default.equal((0, launcherCategories_1.itemCategory)(makeItem('a')), 'work');
+    strict_1.default.equal((0, launcherCategories_1.itemCategory)({ ...makeItem('a'), category: 'bogus' }), 'work');
+    strict_1.default.deepEqual((0, launcherCategories_1.filterByCategory)([makeItem('a'), makeItem('b', 'games')], 'work').map((i) => i.id), ['a']);
+});
+(0, node_test_1.default)('reordering one category keeps other categories in place', () => {
+    const all = [makeItem('w1', 'work'), makeItem('g1', 'games'), makeItem('w2', 'work'), makeItem('m1', 'media')];
+    const merged = (0, launcherCategories_1.mergeCategoryOrder)(all, [all[2], all[0]], 'work');
+    strict_1.default.deepEqual(merged.map((i) => i.id), ['w2', 'g1', 'w1', 'm1']);
 });
