@@ -1,0 +1,139 @@
+.wrap {
+  --card-width: min(clamp(240px, 16vw, 300px), 58vw);
+  --step: 62%;
+  display: grid;
+  gap: var(--space-5);
+  justify-items: center;
+  /* Fanned phones can extend past the viewport on narrow screens. */
+  overflow-x: clip;
+  width: 100%;
+}
+
+.stage {
+  --mx: 0;
+  --my: 0;
+  --spread: 1;
+  --lift: 0px;
+  position: relative;
+  width: 100%;
+  max-width: 1280px;
+  height: calc(var(--card-width) * 844 / 390 + var(--space-5));
+  perspective: 1400px;
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+}
+
+.stage img {
+  -webkit-user-drag: none;
+}
+
+.stage:active {
+  cursor: grabbing;
+}
+
+/* The deck leans toward the cursor and rises into place on scroll. */
+.deck {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: translateY(var(--lift)) rotateY(calc(var(--mx) * 9deg))
+    rotateX(calc(var(--my) * -5deg));
+}
+
+.cards {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  transform-style: preserve-3d;
+}
+
+.card {
+  position: absolute;
+  top: var(--space-3);
+  left: 50%;
+  width: var(--card-width);
+  opacity: var(--o);
+  filter: blur(var(--b));
+  transform: translateX(-50%) translateX(calc(var(--x) * var(--step) * var(--spread)))
+    translateZ(calc(var(--d) * -48px)) rotate(calc(var(--r) * var(--spread))) scale(var(--s));
+  transform-origin: 50% 110%;
+  /* Poses are animated in JavaScript every frame, so no CSS transition here. */
+  will-change: transform, opacity, filter;
+}
+
+.pick {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 14% / 6.5%;
+  background: none;
+  cursor: pointer;
+}
+
+.caption {
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.arrow {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: transparent;
+  font-size: 1.125rem;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out);
+}
+
+.arrow:hover {
+  border-color: var(--color-text);
+}
+
+.dots {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+  cursor: pointer;
+  transition:
+    width var(--duration-base) var(--ease-out),
+    background-color var(--duration-base) var(--ease-out);
+}
+
+.dot:hover {
+  background: var(--color-muted);
+}
+
+.dotActive {
+  width: 24px;
+  background: var(--color-accent-2);
+}
+
+@media (min-width: 700px) {
+  .wrap {
+    --step: 78%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deck {
+    transform: none;
+  }
+}

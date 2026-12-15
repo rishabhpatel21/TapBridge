@@ -1,0 +1,639 @@
+/*
+ * The scene is a container: every size below is in cqw, so the three devices scale as one
+ * picture. It is cropped at the bottom edge, like the devices sitting just off the page.
+ */
+.scene {
+  --sy: 0;
+  --deck-top: #cfd0d4;
+  --deck-bottom: #a4a5aa;
+  --deck-edge: #e8e8eb;
+  --key: #101012;
+  --keycap-glow: rgb(255 255 255 / 0.08);
+
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: 100 / 47;
+  /* Crop only the bottom, so shadows and glows are not cut into hard edges at the sides. */
+  clip-path: inset(-40cqw -40cqw 0 -40cqw);
+}
+
+:global(:root[data-theme='dark']) .scene {
+  --deck-top: #4a4b50;
+  --deck-bottom: #2c2d31;
+  --deck-edge: #66676c;
+  --key: #050506;
+}
+
+/* Fade the crop into the next section. */
+.scene::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 10;
+  height: 5cqw;
+  background: linear-gradient(transparent, var(--color-bg));
+  pointer-events: none;
+}
+
+.slot {
+  position: absolute;
+  will-change: transform;
+}
+
+/* The sequence only runs once the scene is on screen (see DeviceScene). */
+.scene[data-play='pending'] :is(.device, .appWindow, .notice) {
+  opacity: 0;
+}
+
+.scene[data-play='true'] .device {
+  animation: rise 1.2s var(--ease-out) both;
+}
+
+/* Layer 1: the laptop */
+
+.slotLaptop {
+  top: 0;
+  left: 17cqw;
+  z-index: 1;
+  width: 66cqw;
+  transform: translateY(calc(var(--sy) * 0.02px));
+}
+
+.scene[data-play='true'] .laptop {
+  animation-delay: 0.1s;
+}
+
+.lid {
+  padding: 0.7cqw;
+  border: 0.15cqw solid rgb(255 255 255 / 0.14);
+  border-radius: 1.7cqw 1.7cqw 0.4cqw 0.4cqw;
+  background: #0a0a0b;
+  box-shadow: 0 3cqw 9cqw rgb(0 0 0 / 0.45);
+}
+
+.display {
+  position: relative;
+  aspect-ratio: 1024 / 640;
+  border-radius: 1cqw;
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.shot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+:global(:root[data-theme='dark']) .shotLight,
+:global(:root[data-theme='light']) .shotDark {
+  display: none;
+}
+
+.camera {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 5.5cqw;
+  height: 1cqw;
+  border-radius: 0 0 0.7cqw 0.7cqw;
+  background: #0a0a0b;
+  transform: translateX(-50%);
+}
+
+.hinge {
+  width: 112%;
+  height: 1cqw;
+  margin: 0 -6%;
+  border-radius: 0 0 1.4cqw 1.4cqw;
+  background: linear-gradient(var(--deck-edge), var(--deck-top));
+  box-shadow: 0 0.4cqw 1cqw rgb(0 0 0 / 0.35);
+}
+
+.deck {
+  position: relative;
+  width: 112%;
+  height: 18cqw;
+  margin: 0 -6%;
+  padding: 2.2cqw 6cqw 0;
+  border-radius: 0 0 2cqw 2cqw;
+  background: linear-gradient(var(--deck-top), var(--deck-bottom));
+}
+
+.keys {
+  display: block;
+  width: 100%;
+  color: var(--key);
+}
+
+.trackpad {
+  display: block;
+  width: 36%;
+  height: 11cqw;
+  margin: 1.4cqw auto 0;
+  border: 0.1cqw solid rgb(255 255 255 / 0.1);
+  border-radius: 1cqw;
+  background: linear-gradient(rgb(255 255 255 / 0.06), transparent);
+}
+
+/* The app that opens on the laptop when the phone taps */
+
+.appWindow {
+  position: absolute;
+  inset: 30% 36% 32%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.8cqw;
+  border: 1px solid var(--color-border);
+  border-radius: 1cqw;
+  background: var(--color-surface);
+  box-shadow: 0 2cqw 5cqw rgb(0 0 0 / 0.4);
+  font-size: 1.15cqw;
+}
+
+.scene[data-play='true'] .appWindow {
+  animation: open 0.9s var(--ease-out) 2.4s both;
+}
+
+.appMark,
+.tile b,
+.tileHot b,
+.noticeMark {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, var(--color-accent), var(--color-accent-2));
+  color: var(--color-on-accent);
+  font-weight: 700;
+}
+
+.appMark {
+  width: 3.4cqw;
+  height: 3.4cqw;
+  border-radius: 0.9cqw;
+  font-size: 1.7cqw;
+}
+
+.equalizer {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 0.35cqw;
+  height: 1.8cqw;
+}
+
+.equalizer i {
+  width: 0.45cqw;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--color-accent-2);
+  transform-origin: bottom;
+  animation: equalize 900ms ease-in-out infinite alternate;
+}
+
+.equalizer i:nth-child(2) {
+  animation-delay: 150ms;
+}
+.equalizer i:nth-child(3) {
+  animation-delay: 300ms;
+}
+.equalizer i:nth-child(4) {
+  animation-delay: 450ms;
+}
+
+/* Layer 2: the phone */
+
+.slotPhone {
+  top: 12.5cqw;
+  left: 6cqw;
+  z-index: 3;
+  width: 15.5cqw;
+  transform: translateY(calc(var(--sy) * -0.07px));
+}
+
+.scene[data-play='true'] .phone {
+  animation-name: rise-left;
+  animation-delay: 0.45s;
+}
+
+.phoneBody {
+  padding: 0.35cqw;
+  border-radius: 3.2cqw;
+  background: linear-gradient(145deg, #a2a3a8, #45464a 38%, #a9aaaf 70%, #55565a);
+  box-shadow: 0 2.5cqw 7cqw rgb(0 0 0 / 0.5);
+}
+
+.phoneScreen {
+  position: relative;
+  aspect-ratio: 390 / 844;
+  padding: 0;
+  border: 0.4cqw solid #050506;
+  border-radius: 2.9cqw;
+  background: #050506;
+  overflow: hidden;
+}
+
+.phoneShot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.island {
+  position: absolute;
+  top: 0.8cqw;
+  left: 50%;
+  width: 4cqw;
+  height: 1.15cqw;
+  border-radius: 1cqw;
+  background: #000;
+  transform: translateX(-50%);
+}
+
+.tapSpot {
+  position: absolute;
+  top: 26.5%;
+  left: 61%;
+  width: 20%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.ripple {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--color-accent);
+  border-radius: 30%;
+  opacity: 0;
+}
+
+.scene[data-play='true'] .ripple {
+  animation: tap-ring 1s var(--ease-out) 1.9s both;
+}
+
+/* Layer 3: the iPad (HTML, so it follows the theme and reacts to the launch) */
+
+.slotIpad {
+  top: 19cqw;
+  left: 64cqw;
+  z-index: 2;
+  width: 34cqw;
+  transform: translateY(calc(var(--sy) * -0.1px));
+}
+
+.scene[data-play='true'] .ipad {
+  animation-name: rise-right;
+  animation-delay: 0.65s;
+}
+
+.ipadBody {
+  position: relative;
+  padding: 0.9cqw;
+  border: 0.15cqw solid rgb(255 255 255 / 0.14);
+  border-radius: 2.2cqw;
+  background: #0a0a0b;
+  box-shadow: 0 3cqw 8cqw rgb(0 0 0 / 0.5);
+}
+
+.ipadCamera {
+  position: absolute;
+  top: 0.35cqw;
+  left: 50%;
+  width: 0.3cqw;
+  height: 0.3cqw;
+  border-radius: 50%;
+  background: #26262a;
+}
+
+.ipadScreen {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24% 1fr;
+  gap: 1.4cqw;
+  aspect-ratio: 4 / 3;
+  padding: 3.6cqw 1.6cqw 1.4cqw;
+  border-radius: 1.4cqw;
+  background: var(--color-bg);
+  font-size: 0.85cqw;
+  overflow: hidden;
+}
+
+.side {
+  display: grid;
+  align-content: start;
+  gap: 0.7cqw;
+}
+
+.sideStatus {
+  display: flex;
+  align-items: center;
+  gap: 0.5cqw;
+  padding: 0.7cqw;
+  border: 1px solid var(--color-border);
+  border-radius: 0.9cqw;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.sideStatus i {
+  flex: none;
+  width: 0.7cqw;
+  height: 0.7cqw;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.tab,
+.tabOn {
+  padding: 0.7cqw;
+  border-radius: 0.9cqw;
+  color: var(--color-muted);
+  font-weight: 600;
+}
+
+.tabOn {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.tileGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 0.7cqw;
+}
+
+.tile,
+.tileHot {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.35cqw;
+  border: 1px solid var(--color-border);
+  border-radius: 0.9cqw;
+  background: var(--color-surface);
+  font-size: 0.65cqw;
+}
+
+.tile b,
+.tileHot b {
+  width: 2.4cqw;
+  height: 2.4cqw;
+  border-radius: 0.7cqw;
+  font-size: 1.2cqw;
+}
+
+.tileHot {
+  border-color: var(--color-accent-2);
+  box-shadow: 0 0 0 0.15cqw var(--color-accent-2);
+}
+
+.scene[data-play='true'] .tileHot {
+  animation: highlight 0.8s var(--ease-out) 2.9s both;
+}
+
+/* The same notice lands on all three screens, like a Continuity handoff */
+
+.notice {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5cqw;
+  padding: 0.4cqw 0.9cqw 0.4cqw 0.4cqw;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 1cqw 2.4cqw rgb(0 0 0 / 0.3);
+  font-size: 0.7cqw;
+  line-height: 1.25;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+
+.noticeMark {
+  width: 1.6cqw;
+  height: 1.6cqw;
+  border-radius: 50%;
+  font-size: 0.8cqw;
+}
+
+.noticeText {
+  display: grid;
+}
+
+.noticeText strong {
+  font-size: 0.7cqw;
+}
+
+.noticeLaptop {
+  top: 2.4cqw;
+  left: auto;
+  right: 3cqw;
+  translate: 0 0;
+  font-size: 0.8cqw;
+}
+
+.noticePhone {
+  top: auto;
+  bottom: 7.5cqw;
+  font-size: 0.5cqw;
+  gap: 0.35cqw;
+  padding: 0.3cqw 0.6cqw 0.3cqw 0.3cqw;
+}
+
+.noticePhone .noticeMark {
+  width: 1.1cqw;
+  height: 1.1cqw;
+  font-size: 0.6cqw;
+}
+
+.noticePhone .noticeText strong {
+  font-size: 0.5cqw;
+}
+
+.noticeIpad {
+  top: 0.8cqw;
+  font-size: 0.8cqw;
+}
+
+.scene[data-play='true'] .noticeLaptop {
+  animation: notice-in 0.8s var(--ease-out) 2.75s both;
+}
+
+.scene[data-play='true'] .noticePhone {
+  animation: notice-in 0.8s var(--ease-out) 2.6s both;
+}
+
+.scene[data-play='true'] .noticeIpad {
+  animation: notice-in 0.8s var(--ease-out) 2.9s both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(7cqw) scale(0.96);
+  }
+}
+
+@keyframes rise-left {
+  from {
+    opacity: 0;
+    transform: translate(-9cqw, 6cqw) rotate(-5deg);
+  }
+}
+
+@keyframes rise-right {
+  from {
+    opacity: 0;
+    transform: translate(9cqw, 6cqw) rotate(4deg);
+  }
+}
+
+@keyframes tap-ring {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(1.5cqw);
+  }
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-1.2cqw) scale(0.9);
+  }
+}
+
+@keyframes highlight {
+  from {
+    border-color: var(--color-border);
+    box-shadow: none;
+  }
+}
+
+@keyframes equalize {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@media (max-width: 700px) {
+  .scene {
+    aspect-ratio: 100 / 74;
+  }
+
+  .slotLaptop {
+    left: 5cqw;
+    width: 90cqw;
+  }
+
+  .deck {
+    height: 22cqw;
+    padding-inline: 8cqw;
+  }
+
+  .slotPhone {
+    top: 34cqw;
+    left: 1cqw;
+    width: 30cqw;
+  }
+
+  .slotIpad {
+    top: 44cqw;
+    left: 46cqw;
+    width: 52cqw;
+  }
+
+  .phoneBody {
+    border-radius: 6cqw;
+  }
+
+  .phoneScreen {
+    border-radius: 5.4cqw;
+  }
+
+  .island {
+    top: 1.6cqw;
+    width: 8cqw;
+    height: 2.3cqw;
+  }
+
+  .noticeLaptop {
+    font-size: 1.7cqw;
+    top: 5cqw;
+    right: 6cqw;
+  }
+
+  .noticePhone {
+    top: 5cqw;
+    font-size: 1.5cqw;
+  }
+
+  .noticePhone .noticeMark {
+    width: 3cqw;
+    height: 3cqw;
+    font-size: 1.6cqw;
+  }
+
+  .noticePhone .noticeText strong {
+    font-size: 1.5cqw;
+  }
+
+  .noticeIpad {
+    font-size: 1.6cqw;
+  }
+
+  .noticeMark {
+    width: 3.2cqw;
+    height: 3.2cqw;
+    font-size: 1.6cqw;
+  }
+
+  .ipadScreen {
+    font-size: 1.6cqw;
+  }
+
+  .appWindow {
+    font-size: 2cqw;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .device,
+  .appWindow,
+  .ripple,
+  .notice,
+  .tileHot,
+  .equalizer i {
+    animation: none;
+  }
+
+  .ripple {
+    opacity: 0;
+  }
+
+  .slot {
+    transform: none;
+  }
+}

@@ -1,0 +1,40 @@
+declare var require: {
+  (id: string): any;
+};
+
+declare var __DEV__: boolean;
+
+declare module 'expo' {
+  export function isRunningInExpoGo(): boolean;
+  export function requireOptionalNativeModule<T = unknown>(moduleName: string): T | null;
+}
+
+declare module 'node:test' {
+  const test: {
+    (name: string, fn: () => void | Promise<void>): void;
+  };
+  export default test;
+}
+
+declare module 'node:assert/strict' {
+  const assert: {
+    equal: (actual: unknown, expected: unknown, message?: string) => void;
+    notEqual: (actual: unknown, expected: unknown, message?: string) => void;
+    deepEqual: (actual: unknown, expected: unknown, message?: string) => void;
+    ok: (value: unknown, message?: string) => asserts value;
+    match: (value: string, regexp: RegExp, message?: string) => void;
+  };
+  export default assert;
+}
+
+declare module 'node:crypto' {
+  const crypto: {
+    createHmac: (
+      alg: string,
+      key: string | Buffer
+    ) => {
+      update: (data: string | Buffer) => { digest: (enc: 'hex') => string };
+    };
+  };
+  export default crypto;
+}

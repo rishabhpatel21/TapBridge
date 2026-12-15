@@ -1,0 +1,23 @@
+.reveal {
+  transition:
+    opacity var(--duration-slow) var(--ease-out),
+    transform var(--duration-slow) var(--ease-out);
+}
+
+/* Hidden only when JavaScript is running, so no-JS visitors still see content. */
+:global([data-js]) .reveal:not(.visible) {
+  opacity: 0;
+  transform: translateY(24px);
+}
+
+.visible {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :global([data-js]) .reveal:not(.visible) {
+    opacity: 1;
+    transform: none;
+  }
+}

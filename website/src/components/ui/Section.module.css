@@ -1,0 +1,14 @@
+.section {
+  padding: var(--space-9) var(--container-pad);
+}
+
+.inner {
+  max-width: var(--container-max);
+  margin-inline: auto;
+}
+
+@media (max-width: 600px) {
+  .section {
+    padding-block: var(--space-8);
+  }
+}

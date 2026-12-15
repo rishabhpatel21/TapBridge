@@ -1,0 +1,97 @@
+/** Share of each step's scroll range that the phone rests before it starts to turn. */
+export const HOLD_RATIO = 0.55;
+/** Scroll distance per step, as a fraction of the viewport height. */
+export const STEP_SCROLL_VH = 0.95;
+const FULL_TURN_DEG = 360;
+/** Where inside a step a dash click lands, so the phone is at rest. */
+const REST_OFFSET = 0.2;
+
+export interface Pose {
+  yaw: number;
+  pitch: number;
+  roll: number;
+}
+
+export interface StepFrame {
+  /** The step whose screen and text should be showing. */
+  index: number;
+  pose: Pose;
+  /** 0 while resting, up to 1 as the flip completes. */
+  flip: number;
+}
+
+export function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+export function lerp(from: number, to: number, amount: number): number {
+  return from + (to - from) * amount;
+}
+
+/** Smooth start and finish. */
+export function easeInOut(value: number): number {
+  const t = clamp01(value);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * How far through a tall, pinned section the viewer has scrolled: 0 when its top reaches the
+ * top of the viewport, 1 when its bottom reaches the bottom of the viewport.
+ */
+export function pinnedProgress(
+  rectTop: number,
+  sectionHeight: number,
+  viewportHeight: number
+): number {
+  const travel = sectionHeight - viewportHeight;
+  if (travel <= 0) return 1;
+  return clamp01(-rectTop / travel);
+}
+
+/**
+ * The phone rests at each step's pose, then turns a full circle into the next one. The screen
+ * and text change halfway through the turn, when the back of the phone faces the viewer.
+ */
+export function stepFrame(progress: number, poses: readonly Pose[]): StepFrame {
+  const count = poses.length;
+  const first = poses[0];
+  if (!first) return { index: 0, pose: { yaw: 0, pitch: 0, roll: 0 }, flip: 0 };
+  const scaled = clamp01(progress) * count;
+  const index = Math.min(Math.floor(scaled), count - 1);
+  const from = poses[index] ?? first;
+  const to = poses[index + 1];
+  if (!to) return { index, pose: from, flip: 0 };
+
+  const flip = clamp01((scaled - index - HOLD_RATIO) / (1 - HOLD_RATIO));
+  const eased = easeInOut(flip);
+  return {
+    index: flip >= 0.5 ? index + 1 : index,
+    flip,
+    pose: {
+      yaw: lerp(from.yaw, to.yaw + FULL_TURN_DEG, eased),
+      pitch: lerp(from.pitch, to.pitch, eased),
+      roll: lerp(from.roll, to.roll, eased)
+    }
+  };
+}
+
+/** Scroll progress at which step `index` is resting, for the progress dashes. */
+export function restProgress(index: number, count: number): number {
+  if (count <= 0) return 0;
+  return clamp01((index + REST_OFFSET) / count);
+}
+
+/** Time for the phone to cover about two thirds of the way to where the scroll bar is. */
+const SMOOTHING_TIME_CONSTANT_MS = 150;
+/** Below this gap the smoothed value snaps to the target and animation stops. */
+export const SETTLE_EPSILON = 0.0004;
+
+/**
+ * Moves `current` toward `target` by an amount that depends on elapsed time, not on the
+ * number of frames, so wheel notches glide the same on 60 Hz and 120 Hz screens.
+ */
+export function smoothProgress(current: number, target: number, elapsedMs: number): number {
+  const step = 1 - Math.exp(-Math.max(0, elapsedMs) / SMOOTHING_TIME_CONSTANT_MS);
+  const next = current + (target - current) * step;
+  return Math.abs(target - next) < SETTLE_EPSILON ? target : next;
+}

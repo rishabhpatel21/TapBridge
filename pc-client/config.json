@@ -1,7 +1,8 @@
 {
   "port": 5050,
   "authToken": "CHANGE_ME",
-  "allowUnregistered": true,
+  "allowUnregistered": false,
+  "allowUnregisteredWebsites": false,
   "launchers": [
     {
       "id": "brave",

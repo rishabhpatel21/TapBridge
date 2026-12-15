@@ -1,0 +1,45 @@
+.section {
+  padding: var(--space-9) var(--container-pad);
+}
+
+/* Fixed Mint colours: the card reads the same in both themes. */
+.card {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-5);
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding: var(--space-9) var(--space-5);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, #dbfac4 0%, #9cc188 100%);
+  color: #080808;
+  text-align: center;
+}
+
+.title {
+  font-size: clamp(2.25rem, 6vw, 4rem);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.body {
+  max-width: 44ch;
+  font-size: 1.0625rem;
+  opacity: 0.8;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.secondary {
+  border-color: rgb(8 8 8 / 0.35);
+  color: #080808;
+}
+
+.secondary:hover {
+  border-color: #080808;
+}
