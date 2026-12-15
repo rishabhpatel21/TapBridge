@@ -21,8 +21,8 @@ const REFERENCE_FRAME_MS = 1000 / 60;
 const MAX_FRAME_MS = 64;
 /** After a click or a finished transition the page may have shifted under a still pointer. */
 const WATCH_AFTER_LAYOUT_MS = 700;
-/** Easing while framing: the ring visibly morphs into the box, in about a tenth of a second. */
-const FRAME_EASING = 0.26;
+/** Easing while framing: the ring visibly morphs into the box, in about a third of a second. */
+const FRAME_EASING = 0.16;
 const GLOW_SIZE_PX = 560;
 const SETTLE_EPSILON_PX = 0.3;
 const CHIP_OFFSET_PX = 16;
