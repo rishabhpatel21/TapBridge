@@ -189,6 +189,10 @@
   display: none;
 }
 
+.carousel {
+  display: none;
+}
+
 .fallbackList {
   display: grid;
   gap: var(--space-8);
@@ -365,6 +369,23 @@
   }
 
   .fallback {
+    display: block;
+  }
+}
+
+/* Phone widths: swipeable slides instead of the pinned story. */
+@media (max-width: 859px) {
+  .root {
+    height: auto;
+  }
+
+  .pin,
+  .fallback,
+  :global(html:not([data-js])) .fallback {
+    display: none;
+  }
+
+  .carousel {
     display: block;
   }
 }

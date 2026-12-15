@@ -1,0 +1,122 @@
+/*
+ * Phone-sized layout of the steps. The pinned 3D story needs a tall scroll and two columns,
+ * so below 860px the steps are slides you swipe sideways instead. Pure CSS scroll-snap does
+ * the work; the script only keeps the dots in step.
+ */
+.root {
+  --slide-w: min(78vw, 340px);
+  --slide-gap: var(--space-4);
+  padding: var(--space-8) 0;
+}
+
+.heading {
+  padding-inline: var(--container-pad);
+}
+
+.scroller {
+  display: flex;
+  gap: var(--slide-gap);
+  /* Scrolling clips overflow, so give the phone's soft shadow room and pull the space back. */
+  margin: -40px 0;
+  padding: 56px calc((100% - var(--slide-w)) / 2) 64px;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.slide {
+  display: grid;
+  flex: none;
+  align-content: start;
+  gap: var(--space-2);
+  width: var(--slide-w);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  text-align: center;
+  opacity: 0.55;
+  transform: scale(0.96);
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
+}
+
+.slide[data-active='true'] {
+  opacity: 1;
+  transform: none;
+}
+
+.phone {
+  width: min(210px, 52vw);
+  margin: 0 auto var(--space-4);
+}
+
+.label {
+  color: var(--color-accent-2);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.title {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.body {
+  color: var(--color-muted);
+  font-size: 1rem;
+}
+
+.dashes {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash {
+  position: relative;
+  width: 36px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dash::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-border);
+  transform: translateY(-50%);
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    height var(--duration-base) var(--ease-out);
+}
+
+.dash[data-active='true']::after {
+  height: 6px;
+  background: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slide {
+    transition: none;
+    transform: none;
+  }
+}
