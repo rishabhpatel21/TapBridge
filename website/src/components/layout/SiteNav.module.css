@@ -1,30 +1,87 @@
+/*
+ * Notch bar: a dark "ink" tab hanging from the top edge of the viewport,
+ * with concave ears that blend it into the screen edge like a phone notch.
+ * It stays dark in both themes, so the tokens it uses are pinned here.
+ */
 .header {
   position: fixed;
-  inset: var(--space-4) 0 auto;
+  inset: 0 0 auto;
   z-index: 50;
-  padding-inline: var(--container-pad);
+  padding-inline: var(--space-5);
   pointer-events: none;
 }
 
 .nav {
+  --notch-ink: #080808;
+  --notch-radius: 28px;
+  --notch-ear: 20px;
+  --color-text: #faf9f5;
+  --color-muted: #9b9a95;
+  --color-border: rgb(250 249 245 / 0.12);
+  --color-accent: #dbfac4;
+  --color-on-accent: #080808;
+
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-5);
-  max-width: var(--container-max);
+  width: fit-content;
+  min-width: min(100%, 360px);
+  max-width: 100%;
   margin-inline: auto;
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  border-radius: 0 0 var(--notch-radius) var(--notch-radius);
+  background: var(--notch-ink);
+  color: var(--color-text);
+  box-shadow: 0 1px 0 var(--color-border) inset;
   pointer-events: auto;
-  transition: box-shadow var(--duration-base) var(--ease-out);
+  animation: notch-drop var(--duration-slow) var(--ease-out) both;
+  transition:
+    padding var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+
+.nav::before,
+.nav::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: var(--notch-ear);
+  height: var(--notch-ear);
+  pointer-events: none;
+}
+
+.nav::before {
+  right: 100%;
+  background: radial-gradient(
+    circle at 0 100%,
+    transparent calc(var(--notch-ear) - 0.5px),
+    var(--notch-ink) var(--notch-ear)
+  );
+}
+
+.nav::after {
+  left: 100%;
+  background: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--notch-ear) - 0.5px),
+    var(--notch-ink) var(--notch-ear)
+  );
 }
 
 .scrolled .nav {
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
+  padding-block: var(--space-2);
+  filter: drop-shadow(0 14px 24px rgb(0 0 0 / 0.28));
+}
+
+@keyframes notch-drop {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
 }
 
 .links {
@@ -74,12 +131,17 @@
 }
 
 .sheet {
-  max-width: var(--container-max);
+  --color-text: #faf9f5;
+  --color-border: rgb(250 249 245 / 0.12);
+  --color-accent: #dbfac4;
+  --color-on-accent: #080808;
+
+  max-width: 420px;
   margin: var(--space-2) auto 0;
   padding: var(--space-5);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  background: var(--color-surface);
+  background: #080808;
+  color: var(--color-text);
   pointer-events: auto;
 }
 
@@ -116,5 +178,16 @@
   .menuButton,
   .sheet {
     display: none;
+  }
+
+  .nav {
+    gap: var(--space-7);
+    padding-left: var(--space-6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav {
+    animation: none;
   }
 }
