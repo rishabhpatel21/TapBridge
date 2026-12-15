@@ -15,3 +15,8 @@
   border-radius: 12.5% / 5.8%;
   object-fit: cover;
 }
+
+:global(:root[data-theme='dark']) .light,
+:global(:root[data-theme='light']) .dark {
+  display: none;
+}
