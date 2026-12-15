@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, getSiteUrl } from '@/config/site';
-import { THEME_INIT_SCRIPT } from '@/lib/theme';
+import { PRE_PAINT_SCRIPT } from '@/lib/theme';
+import { PageLoader } from '@/components/layout/PageLoader';
 import { geist, geistMono } from './fonts';
 import '@/styles/globals.css';
 
@@ -35,9 +36,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        <PageLoader />
+        {children}
+      </body>
     </html>
   );
 }

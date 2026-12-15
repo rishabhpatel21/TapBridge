@@ -1,0 +1,94 @@
+.loader {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  background: var(--color-bg);
+  transition: opacity 500ms var(--ease-out);
+}
+
+.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 160px;
+  height: 160px;
+}
+
+.ring {
+  position: absolute;
+  border: 1px solid var(--color-accent-2);
+  border-radius: 50%;
+  opacity: 0;
+  animation: pulse 1.6s var(--ease-out) infinite;
+}
+
+.ringInner {
+  inset: 32px;
+}
+
+.ringOuter {
+  inset: 0;
+  animation-delay: 0.4s;
+}
+
+.name {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.track {
+  width: 160px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+  transform-origin: left;
+  animation: fill 1.4s var(--ease-out) forwards;
+}
+
+.label {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+@keyframes pulse {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+:global([data-loader='skip']) .loader {
+  display: none;
+}

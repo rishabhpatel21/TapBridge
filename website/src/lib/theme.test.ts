@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_THEME, THEME_INIT_SCRIPT, isTheme, nextTheme, resolveTheme } from './theme';
+import {
+  DEFAULT_THEME,
+  LOADER_SEEN_KEY,
+  THEME_STORAGE_KEY,
+  PRE_PAINT_SCRIPT,
+  isTheme,
+  nextTheme,
+  resolveTheme
+} from './theme';
 
 describe('theme helpers', () => {
   it('accepts only light and dark', () => {
@@ -26,6 +34,7 @@ describe('theme helpers', () => {
   });
 
   it('keeps the init script on the same storage key', () => {
-    expect(THEME_INIT_SCRIPT).toContain('tapbridge-theme');
+    expect(PRE_PAINT_SCRIPT).toContain(THEME_STORAGE_KEY);
+    expect(PRE_PAINT_SCRIPT).toContain(LOADER_SEEN_KEY);
   });
 });

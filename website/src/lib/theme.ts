@@ -17,8 +17,12 @@ export function nextTheme(current: Theme): Theme {
   return current === 'dark' ? 'light' : 'dark';
 }
 
+export const LOADER_SEEN_KEY = 'tapbridge-loader-seen';
+
 /**
- * Inline script run before first paint so the page never flashes the wrong
- * theme. Mirrors resolveTheme; kept as a string because it runs pre-hydration.
+ * Inline script run before first paint. It sets the theme (no flash), marks
+ * JavaScript as available (so scroll-reveal content is never hidden without
+ * it) and marks the intro loader as skippable (repeat visit or reduced motion).
+ * Mirrors resolveTheme; a string because it runs before hydration.
  */
-export const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('${THEME_STORAGE_KEY}');var t=(s==='light'||s==='dark')?s:(window.matchMedia('(prefers-color-scheme: light)').matches?'light':'${DEFAULT_THEME}');document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme='${DEFAULT_THEME}';}})();`;
+export const PRE_PAINT_SCRIPT = `(function(){var d=document.documentElement;d.dataset.js='1';try{var s=localStorage.getItem('${THEME_STORAGE_KEY}');d.dataset.theme=(s==='light'||s==='dark')?s:(matchMedia('(prefers-color-scheme: light)').matches?'light':'${DEFAULT_THEME}');}catch(e){d.dataset.theme='${DEFAULT_THEME}';}try{if(sessionStorage.getItem('${LOADER_SEEN_KEY}')==='1'||matchMedia('(prefers-reduced-motion: reduce)').matches){d.dataset.loader='skip';}}catch(e){}})();`;
