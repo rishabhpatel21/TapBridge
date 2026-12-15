@@ -8,11 +8,25 @@ export const HERO = {
   note: 'Windows 10+ · macOS · Linux · Free · No account'
 } as const;
 
-/** Decorative floating tiles around the hero mockup. */
-export const HERO_TILES = [
-  { letter: 'C', label: 'Chrome' },
-  { letter: 'V', label: 'VS Code' },
-  { letter: 'S', label: 'Spotify' },
-  { letter: 'D', label: 'Discord' },
-  { letter: 'O', label: 'OBS' }
-] as const;
+/** What the hero device scene shows. The same launch plays on all three screens. */
+export const HERO_SCENE = {
+  pcName: 'Living Room PC',
+  launched: { letter: 'S', label: 'Spotify' },
+  notice: { title: 'TapBridge', body: 'Opened Spotify on PC' },
+  tabs: ['Work', 'Games', 'Media'],
+  ipadLabel: 'The TapBridge app on an iPad',
+  ipadTiles: [
+    { letter: 'C', label: 'Chrome' },
+    { letter: 'V', label: 'VS Code' },
+    { letter: 'S', label: 'Spotify' },
+    { letter: 'D', label: 'Discord' },
+    { letter: 'S', label: 'Steam' },
+    { letter: 'O', label: 'OBS' },
+    { letter: 'F', label: 'Figma' },
+    { letter: 'N', label: 'Notepad' },
+    { letter: 'T', label: 'Terminal' },
+    { letter: 'S', label: 'Slack' },
+    { letter: 'W', label: 'Word' },
+    { letter: 'P', label: 'Photoshop' }
+  ]
+} as const;
