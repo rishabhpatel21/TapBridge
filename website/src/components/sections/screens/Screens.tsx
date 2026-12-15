@@ -317,6 +317,8 @@ export function Screens() {
           aria-roledescription="carousel"
           aria-label="App screens. Use the arrow keys, or drag, to change screen."
           tabIndex={0}
+          data-cursor="drag"
+          data-cursor-label="Drag"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}

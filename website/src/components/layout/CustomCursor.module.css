@@ -1,0 +1,124 @@
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
+:global(:root[data-cursor-visible='true']) .layer {
+  opacity: 1;
+}
+
+/* Soft spotlight that trails the pointer. */
+.glow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 560px;
+  height: 560px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--color-glow) 0%, transparent 65%);
+  will-change: transform;
+}
+
+.dot {
+  position: fixed;
+  top: -3px;
+  left: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+  mix-blend-mode: difference;
+  will-change: transform;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.dot[data-hidden='true'] {
+  opacity: 0;
+}
+
+.ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  mix-blend-mode: difference;
+  will-change: transform, width, height;
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out),
+    scale 160ms var(--ease-out);
+}
+
+/* Over clickable things and cards the ring becomes a mint frame hugging them. */
+.ring[data-visual='frame'] {
+  mix-blend-mode: normal;
+  border-color: var(--color-accent-2);
+  background: transparent;
+}
+
+/* Over the phones it is a filled bubble with a label. */
+.ring[data-visual='drag'] {
+  mix-blend-mode: normal;
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.ring[data-pressed='true'] {
+  scale: 0.9;
+}
+
+.label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* A tap ripple, like a fingertip on a phone screen. */
+.pulse::after {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  border: 1.5px solid var(--color-accent-2);
+  border-radius: inherit;
+  animation: ripple 520ms var(--ease-out) forwards;
+}
+
+.chip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  opacity: 0;
+  will-change: transform;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.chip[data-on='true'] {
+  opacity: 1;
+}
+
+@keyframes ripple {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}

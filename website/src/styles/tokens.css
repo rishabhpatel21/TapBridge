@@ -48,8 +48,8 @@
   --space-9: 96px;
   --space-10: 128px;
 
-  --container-max: 1200px;
-  --container-pad: clamp(20px, 5vw, 48px);
+  --container-max: 1680px;
+  --container-pad: clamp(20px, 4vw, 72px);
   --nav-height: 72px;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

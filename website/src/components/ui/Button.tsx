@@ -37,13 +37,13 @@ export function Button({
 
   if (EXTERNAL.test(href)) {
     return (
-      <a href={href} className={classes} rel="noopener noreferrer">
+      <a href={href} className={classes} rel="noopener noreferrer" data-cursor-label="Tap">
         {content}
       </a>
     );
   }
   return (
-    <Link href={href} className={classes}>
+    <Link href={href} className={classes} data-cursor-label="Tap">
       {content}
     </Link>
   );

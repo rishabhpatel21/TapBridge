@@ -2,9 +2,9 @@
   position: relative;
   display: grid;
   gap: var(--space-8);
-  max-width: var(--container-max);
-  margin-inline: auto;
-  padding: calc(var(--nav-height) + var(--space-9)) var(--container-pad) var(--space-9);
+  /* Full-bleed section; content is centred to the container width. */
+  padding: calc(var(--nav-height) + var(--space-9))
+    max(var(--container-pad), calc((100% - var(--container-max)) / 2)) var(--space-9);
   overflow: clip;
 }
 
@@ -81,7 +81,7 @@
 .laptop {
   position: relative;
   width: 100%;
-  max-width: 880px;
+  max-width: min(1120px, 100%);
   aspect-ratio: 1024 / 640;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);

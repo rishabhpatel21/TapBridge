@@ -55,6 +55,8 @@ export function Download() {
           role="tabpanel"
           aria-labelledby={`${uid}-tab-${active}`}
           className={styles.card}
+          data-cursor="frame"
+          data-spotlight=""
         >
           <LogoMark size={56} />
           <div className={styles.info}>

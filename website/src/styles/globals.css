@@ -121,3 +121,35 @@ ol {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Custom cursor: the native one is hidden only while the custom one is running. */
+:root[data-cursor='custom'],
+:root[data-cursor='custom'] * {
+  cursor: none !important;
+}
+
+/* Cards lit by the cursor spotlight: a border glow that follows the pointer (set by CustomCursor). */
+[data-spotlight] {
+  position: relative;
+}
+
+[data-spotlight]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: radial-gradient(
+    240px circle at var(--sx, -999px) var(--sy, -999px),
+    var(--color-accent-2),
+    transparent 70%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}

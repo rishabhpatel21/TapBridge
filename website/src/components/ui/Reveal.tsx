@@ -9,12 +9,14 @@ interface RevealProps {
   /** Stagger in milliseconds. */
   delay?: number;
   className?: string;
+  /** Extra data-* attributes, e.g. for the custom cursor. */
+  data?: Record<`data-${string}`, string>;
 }
 
 const VISIBLE_THRESHOLD = 0.15;
 
 /** Fades and lifts its children in once they scroll into view. */
-export function Reveal({ children, as: Tag = 'div', delay = 0, className }: RevealProps) {
+export function Reveal({ children, as: Tag = 'div', delay = 0, className, data }: RevealProps) {
   const ref = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(false);
 
@@ -38,7 +40,7 @@ export function Reveal({ children, as: Tag = 'div', delay = 0, className }: Reve
     .join(' ');
 
   return (
-    <Tag ref={ref} className={classes} style={{ transitionDelay: `${delay}ms` }}>
+    <Tag ref={ref} className={classes} style={{ transitionDelay: `${delay}ms` }} {...data}>
       {children}
     </Tag>
   );
