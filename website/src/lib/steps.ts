@@ -1,7 +1,7 @@
 /** Share of each step's scroll range that the phone rests before it starts to turn. */
 export const HOLD_RATIO = 0.55;
 /** Scroll distance per step, as a fraction of the viewport height. */
-export const STEP_SCROLL_VH = 0.95;
+export const STEP_SCROLL_VH = 0.55;
 const FULL_TURN_DEG = 360;
 /** Where inside a step a dash click lands, so the phone is at rest. */
 const REST_OFFSET = 0.2;
@@ -63,6 +63,11 @@ export function stepFrame(progress: number, poses: readonly Pose[]): StepFrame {
   if (!to) return { index, pose: from, flip: 0 };
 
   const flip = clamp01((scaled - index - HOLD_RATIO) / (1 - HOLD_RATIO));
+  return turnFrame(index, flip, from, to);
+}
+
+/** The pose part way through a full turn from one step's pose to the next. */
+function turnFrame(index: number, flip: number, from: Pose, to: Pose): StepFrame {
   const eased = easeInOut(flip);
   return {
     index: flip >= 0.5 ? index + 1 : index,
@@ -73,6 +78,23 @@ export function stepFrame(progress: number, poses: readonly Pose[]): StepFrame {
       roll: lerp(from.roll, to.roll, eased)
     }
   };
+}
+
+/**
+ * The same turn driven by a sideways swipe. `position` is the slide index as a fraction
+ * (1.5 is halfway from slide 1 to slide 2). The phone rests exactly on each slide and spends
+ * the whole gap between two slides turning, so it follows the finger.
+ */
+export function swipeFrame(position: number, poses: readonly Pose[]): StepFrame {
+  const first = poses[0];
+  if (!first) return { index: 0, pose: { yaw: 0, pitch: 0, roll: 0 }, flip: 0 };
+  const last = poses.length - 1;
+  const clamped = Math.min(last, Math.max(0, position));
+  const index = Math.min(Math.floor(clamped), last);
+  const from = poses[index] ?? first;
+  const to = poses[index + 1];
+  if (!to) return { index, pose: from, flip: 0 };
+  return turnFrame(index, clamped - index, from, to);
 }
 
 /** Scroll progress at which step `index` is resting, for the progress dashes. */

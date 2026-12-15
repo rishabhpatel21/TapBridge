@@ -7,6 +7,7 @@ import { SectionHeading } from '@/components/ui/SectionHeading';
 import { HOW_IT_WORKS, type Companion } from '@/content/howItWorks';
 import { pinnedProgress, restProgress, smoothProgress, stepFrame } from '@/lib/steps';
 import { Phone3D } from './Phone3D';
+import { StepsCarousel } from './StepsCarousel';
 import styles from './HowItWorks.module.css';
 
 const { steps } = HOW_IT_WORKS;
@@ -17,6 +18,13 @@ const MAX_FRAME_MS = 64;
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** Below this width the steps are a swipeable carousel, not the pinned 3D story. */
+const PHONE_LAYOUT_QUERY = '(max-width: 859px)';
+
+function isPhoneLayout(): boolean {
+  return window.matchMedia(PHONE_LAYOUT_QUERY).matches;
 }
 
 function CompanionCard({ companion, shown }: { companion: Companion; shown: boolean }) {
@@ -75,6 +83,7 @@ export function HowItWorks() {
     }
 
     const onScroll = () => {
+      if (isPhoneLayout()) return;
       target = readTarget();
       if (frame) return;
       lastTime = performance.now();
@@ -159,6 +168,10 @@ export function HowItWorks() {
             ) : null
           )}
         </div>
+      </div>
+
+      <div className={styles.carousel}>
+        <StepsCarousel />
       </div>
 
       <div className={styles.fallback}>
