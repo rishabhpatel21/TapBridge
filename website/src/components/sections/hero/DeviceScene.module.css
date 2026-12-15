@@ -39,7 +39,12 @@
   will-change: transform;
 }
 
-.device {
+/* The sequence only runs once the scene is on screen (see DeviceScene). */
+.scene[data-play='pending'] :is(.device, .appWindow, .notice) {
+  opacity: 0;
+}
+
+.scene[data-play='true'] .device {
   animation: rise 1.2s var(--ease-out) both;
 }
 
@@ -47,13 +52,13 @@
 
 .slotLaptop {
   top: 0;
-  left: 20cqw;
+  left: 17cqw;
   z-index: 1;
-  width: 60cqw;
+  width: 66cqw;
   transform: translateY(calc(var(--sy) * 0.02px));
 }
 
-.laptop {
+.scene[data-play='true'] .laptop {
   animation-delay: 0.1s;
 }
 
@@ -135,7 +140,7 @@
 
 .appWindow {
   position: absolute;
-  inset: 26% 34% 30%;
+  inset: 30% 36% 32%;
   display: grid;
   place-content: center;
   justify-items: center;
@@ -145,6 +150,9 @@
   background: var(--color-surface);
   box-shadow: 0 2cqw 5cqw rgb(0 0 0 / 0.4);
   font-size: 1.15cqw;
+}
+
+.scene[data-play='true'] .appWindow {
   animation: open 0.9s var(--ease-out) 2.4s both;
 }
 
@@ -196,13 +204,13 @@
 
 .slotPhone {
   top: 17cqw;
-  left: 8.5cqw;
+  left: 6cqw;
   z-index: 3;
-  width: 14cqw;
+  width: 15.5cqw;
   transform: translateY(calc(var(--sy) * -0.07px));
 }
 
-.phone {
+.scene[data-play='true'] .phone {
   animation-name: rise-left;
   animation-delay: 0.45s;
 }
@@ -258,6 +266,10 @@
   inset: 0;
   border: 2px solid var(--color-accent);
   border-radius: 30%;
+  opacity: 0;
+}
+
+.scene[data-play='true'] .ripple {
   animation: tap-ring 1s var(--ease-out) 1.9s both;
 }
 
@@ -265,13 +277,13 @@
 
 .slotIpad {
   top: 27cqw;
-  left: 65cqw;
+  left: 64cqw;
   z-index: 2;
-  width: 31cqw;
+  width: 34cqw;
   transform: translateY(calc(var(--sy) * -0.1px));
 }
 
-.ipad {
+.scene[data-play='true'] .ipad {
   animation-name: rise-right;
   animation-delay: 0.65s;
 }
@@ -376,6 +388,9 @@
 .tileHot {
   border-color: var(--color-accent-2);
   box-shadow: 0 0 0 0.15cqw var(--color-accent-2);
+}
+
+.scene[data-play='true'] .tileHot {
   animation: highlight 0.8s var(--ease-out) 2.9s both;
 }
 
@@ -423,15 +438,14 @@
   right: 3cqw;
   translate: 0 0;
   font-size: 0.8cqw;
-  animation: notice-in 0.8s var(--ease-out) 2.75s both;
 }
 
 .noticePhone {
-  top: 2.4cqw;
+  top: auto;
+  bottom: 7.5cqw;
   font-size: 0.5cqw;
   gap: 0.35cqw;
   padding: 0.3cqw 0.6cqw 0.3cqw 0.3cqw;
-  animation: notice-in 0.8s var(--ease-out) 2.6s both;
 }
 
 .noticePhone .noticeMark {
@@ -447,6 +461,17 @@
 .noticeIpad {
   top: 0.8cqw;
   font-size: 0.8cqw;
+}
+
+.scene[data-play='true'] .noticeLaptop {
+  animation: notice-in 0.8s var(--ease-out) 2.75s both;
+}
+
+.scene[data-play='true'] .noticePhone {
+  animation: notice-in 0.8s var(--ease-out) 2.6s both;
+}
+
+.scene[data-play='true'] .noticeIpad {
   animation: notice-in 0.8s var(--ease-out) 2.9s both;
 }
 

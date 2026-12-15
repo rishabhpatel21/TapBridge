@@ -1,11 +1,11 @@
 export const HERO = {
   chip: 'Pair in under 30 seconds',
-  title: 'Your PC, one tap away',
+  titleLines: ['Tap your phone.', 'Your PC does the rest.'],
   subtitle:
-    'Pair your phone once with a QR code, then open any app on your computer from a home screen of tiles you choose. Private, fast, no account.',
+    'Pair once with a QR code, then open any app or site on your computer from a home screen of tiles you choose. Private, on your Wi-Fi, no account.',
   primaryCta: { label: 'Download for Windows', href: '/#download' },
   secondaryCta: { label: 'Get the phone app', href: '/#download' },
-  note: 'Windows 10+ · macOS · Linux · Free · No account'
+  trust: ['Free', 'No account', 'Stays on your Wi-Fi', 'Encrypted']
 } as const;
 
 /** What the hero device scene shows. The same launch plays on all three screens. */

@@ -9,6 +9,8 @@ import styles from './DeviceScene.module.css';
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 /** Scroll distance over which the layers drift apart. */
+/** Share of the scene that must be visible before the sequence starts. */
+const PLAY_AT_RATIO = 0.3;
 const PARALLAX_SCROLL_MAX_PX = 900;
 const LAUNCHED_INDEX = HERO_SCENE.ipadTiles.findIndex(
   (tile) => tile.label === HERO_SCENE.launched.label
@@ -41,6 +43,18 @@ export function DeviceScene() {
     const scene = sceneRef.current;
     if (!scene || window.matchMedia(REDUCED_MOTION_QUERY).matches) return;
 
+    // Hold the scene until it is on screen, then play the sequence; replay on return.
+    scene.dataset.play = 'pending';
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        if (entry.intersectionRatio >= PLAY_AT_RATIO) scene.dataset.play = 'true';
+        else if (entry.intersectionRatio === 0) scene.dataset.play = 'pending';
+      },
+      { threshold: [0, PLAY_AT_RATIO] }
+    );
+    observer.observe(scene);
+
     let frame = 0;
     const update = () => {
       frame = 0;
@@ -55,8 +69,10 @@ export function DeviceScene() {
     update();
     window.addEventListener('scroll', schedule, { passive: true });
     return () => {
+      observer.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener('scroll', schedule);
+      delete scene.dataset.play;
     };
   }, []);
 

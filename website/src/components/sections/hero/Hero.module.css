@@ -1,9 +1,9 @@
 .hero {
   position: relative;
   display: grid;
-  gap: var(--space-9);
+  gap: var(--space-6);
   /* Full-bleed section; content is centred to the container width. */
-  padding: calc(var(--nav-height) + var(--space-9))
+  padding: calc(var(--nav-height) + var(--space-6))
     max(var(--container-pad), calc((100% - var(--container-max)) / 2)) 0;
   overflow: clip;
 }
@@ -20,7 +20,7 @@
   position: relative;
   display: grid;
   justify-items: center;
-  gap: var(--space-5);
+  gap: var(--space-4);
   text-align: center;
 }
 
@@ -46,16 +46,22 @@
 }
 
 .title {
-  max-width: 14ch;
-  font-size: clamp(2.75rem, 8vw, 5.5rem);
+  max-width: 24ch;
+  font-size: clamp(2.25rem, min(5.2vw, 8.4vh), 4.5rem);
   font-weight: 600;
   letter-spacing: -0.045em;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+
+.titleLine {
+  display: block;
 }
 
 .subtitle {
-  max-width: 56ch;
+  max-width: 52ch;
   color: var(--color-muted);
-  font-size: clamp(1.0625rem, 2vw, 1.25rem);
+  font-size: clamp(1.0625rem, 1.8vw, 1.1875rem);
 }
 
 .actions {
@@ -65,10 +71,31 @@
   gap: var(--space-3);
 }
 
-.note {
+.trust {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2) var(--space-5);
   color: var(--color-muted);
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
+}
+
+.trust li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tick {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--color-glow);
+  color: var(--color-accent-2);
+  font-size: 0.6875rem;
+  font-weight: 700;
 }
 
 .stage {

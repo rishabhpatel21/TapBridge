@@ -13,7 +13,11 @@ export function Hero() {
           {HERO.chip}
         </p>
         <h1 id="hero-title" className={styles.title}>
-          {HERO.title}
+          {HERO.titleLines.map((line) => (
+            <span key={line} className={styles.titleLine}>
+              {line}
+            </span>
+          ))}
         </h1>
         <p className={styles.subtitle}>{HERO.subtitle}</p>
         <div className={styles.actions}>
@@ -24,7 +28,16 @@ export function Hero() {
             {HERO.secondaryCta.label}
           </Button>
         </div>
-        <p className={styles.note}>{HERO.note}</p>
+        <ul className={styles.trust}>
+          {HERO.trust.map((item) => (
+            <li key={item}>
+              <span className={styles.tick} aria-hidden="true">
+                ✓
+              </span>
+              {item}
+            </li>
+          ))}
+        </ul>
       </div>
       <div className={styles.stage}>
         <DeviceScene />
