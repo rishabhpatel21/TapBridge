@@ -75,6 +75,26 @@
   filter: drop-shadow(0 14px 24px rgb(0 0 0 / 0.28));
 }
 
+/* The notch is the opposite of the page: dark on light, cream on dark, so it always shows. */
+:global(:root[data-theme='dark']) .nav {
+  --notch-ink: #faf9f5;
+  --color-text: #080808;
+  --color-muted: #6a6a64;
+  --color-border: rgb(8 8 8 / 0.12);
+  --color-accent: #080808;
+  --color-on-accent: #dbfac4;
+}
+
+:global(:root[data-theme='dark']) .sheet {
+  --color-text: #080808;
+  --color-muted: #6a6a64;
+  --color-border: rgb(8 8 8 / 0.12);
+  --color-accent: #080808;
+  --color-on-accent: #dbfac4;
+
+  background: #faf9f5;
+}
+
 @keyframes notch-drop {
   from {
     transform: translateY(-100%);
