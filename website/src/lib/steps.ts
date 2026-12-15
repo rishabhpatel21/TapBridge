@@ -80,3 +80,18 @@ export function restProgress(index: number, count: number): number {
   if (count <= 0) return 0;
   return clamp01((index + REST_OFFSET) / count);
 }
+
+/** Time for the phone to cover about two thirds of the way to where the scroll bar is. */
+const SMOOTHING_TIME_CONSTANT_MS = 150;
+/** Below this gap the smoothed value snaps to the target and animation stops. */
+export const SETTLE_EPSILON = 0.0004;
+
+/**
+ * Moves `current` toward `target` by an amount that depends on elapsed time, not on the
+ * number of frames, so wheel notches glide the same on 60 Hz and 120 Hz screens.
+ */
+export function smoothProgress(current: number, target: number, elapsedMs: number): number {
+  const step = 1 - Math.exp(-Math.max(0, elapsedMs) / SMOOTHING_TIME_CONSTANT_MS);
+  const next = current + (target - current) * step;
+  return Math.abs(target - next) < SETTLE_EPSILON ? target : next;
+}

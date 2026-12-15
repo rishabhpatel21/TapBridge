@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { HOLD_RATIO, easeInOut, pinnedProgress, restProgress, stepFrame, type Pose } from './steps';
+import {
+  HOLD_RATIO,
+  SETTLE_EPSILON,
+  easeInOut,
+  pinnedProgress,
+  restProgress,
+  smoothProgress,
+  stepFrame,
+  type Pose
+} from './steps';
 
 const POSES: Pose[] = [
   { yaw: -14, pitch: 6, roll: -2 },
@@ -83,5 +92,31 @@ describe('restProgress', () => {
 
   it('is 0 for no steps', () => {
     expect(restProgress(0, 0)).toBe(0);
+  });
+});
+
+describe('smoothProgress', () => {
+  it('moves toward the target without overshooting', () => {
+    const next = smoothProgress(0, 1, 16);
+    expect(next).toBeGreaterThan(0);
+    expect(next).toBeLessThan(1);
+  });
+
+  it('covers the same ground in the same time at different frame rates', () => {
+    let at60 = 0;
+    for (let i = 0; i < 12; i += 1) at60 = smoothProgress(at60, 1, 1000 / 60);
+    let at120 = 0;
+    for (let i = 0; i < 24; i += 1) at120 = smoothProgress(at120, 1, 1000 / 120);
+    expect(at60).toBeCloseTo(at120, 2);
+  });
+
+  it('works backwards and snaps to the target once close', () => {
+    expect(smoothProgress(1, 0, 16)).toBeLessThan(1);
+    expect(smoothProgress(1 - SETTLE_EPSILON / 2, 1, 16)).toBe(1);
+  });
+
+  it('does not move when no time has passed', () => {
+    expect(smoothProgress(0.2, 1, 0)).toBe(0.2);
+    expect(smoothProgress(0.2, 1, -5)).toBe(0.2);
   });
 });

@@ -13,7 +13,8 @@
   position: relative;
   container-type: inline-size;
   aspect-ratio: 100 / 47;
-  overflow: clip;
+  /* Crop only the bottom, so shadows and glows are not cut into hard edges at the sides. */
+  clip-path: inset(-40cqw -40cqw 0 -40cqw);
 }
 
 :global(:root[data-theme='dark']) .scene {
