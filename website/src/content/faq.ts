@@ -4,8 +4,10 @@ export interface FaqItem {
 }
 
 export const FAQ = {
-  eyebrow: 'FAQ',
-  title: 'Questions, answered',
+  label: 'FAQ',
+  title: 'Help center',
+  category: 'Common questions',
+  contactPrompt: 'Got more questions?',
   items: [
     {
       question: 'Do I need an account?',

@@ -1,63 +1,239 @@
-.list {
+.layout {
   display: grid;
-  gap: var(--space-3);
-  max-width: 760px;
+  gap: var(--space-6);
+  max-width: 980px;
   margin-inline: auto;
 }
 
-.item {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.item[open] {
-  border-color: var(--color-accent-2);
-}
-
-.summary {
+/* Left rail: rotated label and rotated contact line. On small screens it becomes a plain row. */
+.rail {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-5);
-  font-size: 1.0625rem;
+}
+
+.contact {
+  display: grid;
+  gap: 2px;
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+  text-align: right;
+}
+
+.contactLink {
+  color: var(--color-text);
   font-weight: 600;
+}
+
+.contactLink:hover {
+  color: var(--color-accent-2);
+}
+
+.title {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+}
+
+.category {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-6) 0 var(--space-5);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+
+.list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.item {
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
+/* Focus list: while one answer is open, the other questions step back. */
+.focused .item:not(.itemOpen) {
+  opacity: 0.5;
+}
+
+.focused .item:not(.itemOpen):hover,
+.focused .item:not(.itemOpen):focus-within {
+  opacity: 1;
+}
+
+.heading {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.question {
+  display: block;
+  width: 100%;
+  padding: var(--space-3) 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 1.0625rem;
   cursor: pointer;
-  list-style: none;
 }
 
-.summary::-webkit-details-marker {
-  display: none;
+/* Hover underline sweep, with a small nudge to the right. */
+.questionText {
+  display: inline;
+  background-image: linear-gradient(var(--color-accent-2), var(--color-accent-2));
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 2px;
+  padding-bottom: 3px;
+  transition:
+    background-size 400ms var(--ease-out),
+    margin-left 400ms var(--ease-out);
 }
 
-.plus {
-  position: relative;
-  flex: none;
-  width: 14px;
-  height: 14px;
+.question:hover .questionText,
+.question:focus-visible .questionText {
+  background-size: 100% 2px;
+  margin-left: 4px;
 }
 
-.plus::before,
-.plus::after {
-  content: '';
-  position: absolute;
-  inset: 6px 0 auto;
-  height: 2px;
-  border-radius: 2px;
-  background: currentColor;
-  transition: transform var(--duration-base) var(--ease-out);
+.itemOpen .questionText {
+  font-weight: 600;
 }
 
-.plus::after {
-  transform: rotate(90deg);
+/* Smooth height reveal. Collapsed content stays out of the tab order and the accessibility tree. */
+.panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 500ms var(--ease-out),
+    visibility 0s linear 500ms;
 }
 
-.item[open] .plus::after {
-  transform: rotate(0deg);
+.panelOpen {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.panelInner {
+  min-height: 0;
+  overflow: hidden;
 }
 
 .answer {
-  padding: 0 var(--space-5) var(--space-5);
+  position: relative;
+  margin: var(--space-2) 0 var(--space-4) var(--space-4);
+  padding-left: var(--space-5);
+}
+
+.rule {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--color-accent-2);
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform 400ms var(--ease-out);
+}
+
+.panelOpen .rule {
+  transform: scaleY(1);
+}
+
+.text {
   color: var(--color-muted);
+  max-width: 60ch;
+}
+
+.line {
+  display: inline;
+  opacity: 0;
+  transition: opacity 300ms var(--ease-out);
+}
+
+.panelOpen .line {
+  opacity: 1;
+  transition-delay: calc(180ms + var(--i) * 110ms);
+}
+
+.nav {
+  display: none;
+}
+
+.chevron {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  cursor: pointer;
+  transition:
+    transform var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+.chevron:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.chevron:last-child:hover:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.chevron:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+@media (min-width: 900px) {
+  .layout {
+    grid-template-columns: 110px minmax(0, 1fr) 56px;
+    gap: var(--space-7);
+  }
+
+  .rail {
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .contact {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    display: flex;
+    gap: var(--space-3);
+    text-align: left;
+  }
+
+  .nav {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .rule,
+  .line,
+  .questionText,
+  .item {
+    transition: none;
+  }
+
+  .line {
+    opacity: 1;
+  }
 }
