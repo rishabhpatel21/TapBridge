@@ -34,6 +34,7 @@ import { DeviceRegistry } from './deviceRegistry';
 import { PairingManager, PROTOCOL_VERSION, PublicPairingStatus } from './pairingManager';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
+import { findRunningAppIds } from './runningApps';
 
 export { parseClientMessage } from './protocol';
 
@@ -709,6 +710,21 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         } catch (error) {
           if (!quiet) log('Failed to list apps', error);
           sendError(socket, 'Failed to list apps');
+        }
+        return;
+      }
+
+      if (message.type === 'list_running') {
+        try {
+          const appsInternal = await getDiscoveredApps(false);
+          const ids = await findRunningAppIds(
+            appsInternal.map(({ id, name, target }) => ({ id, name, target }))
+          );
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+          sendMessage(socket, { type: 'running', payload: { ids } });
+        } catch (error) {
+          if (!quiet) log('Failed to list running apps', error);
+          sendMessage(socket, { type: 'running', payload: { ids: [] } });
         }
         return;
       }
