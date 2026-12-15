@@ -6,6 +6,7 @@ import DraggableFlatList, { ScaleDecorator } from 'react-native-draggable-flatli
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../App';
 import { AddEditModal } from '../components/AddEditModal';
+import { RunningCard } from '../components/RunningCard';
 import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
@@ -25,6 +26,7 @@ import { typography } from '../theme/typography';
 import { Ionicons } from '@expo/vector-icons';
 
 const NUM_COLUMNS = 4;
+const RUNNING_POLL_MS = 10_000;
 const KNOWN_APPS_KEY = 'tapbridge_known_apps_v1';
 const AUTO_ADD_APPS = true;
 const defaultAutoIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5ff' };
@@ -78,6 +80,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     send,
     ip,
     apps,
+    runningIds,
     activePc,
     isRevoked,
     lastLaunchStatus,
@@ -200,6 +203,18 @@ const LauncherScreen = ({ navigation }: Props) => {
       }
     });
   };
+
+  const runningItems = useMemo(
+    () => items.filter((item) => item.kind === 'app' && runningIds.includes(item.id)),
+    [items, runningIds]
+  );
+
+  useEffect(() => {
+    if (status !== 'connected') return;
+    send({ type: 'list_running' });
+    const timer = setInterval(() => send({ type: 'list_running' }), RUNNING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [status, send]);
 
   const openAdd = () => {
     if (isRevoked) {
@@ -349,6 +364,8 @@ const LauncherScreen = ({ navigation }: Props) => {
           )}
         />
       )}
+
+      <RunningCard running={runningItems} />
 
       <BottomBar
         actions={[
