@@ -1,0 +1,136 @@
+.layout {
+  display: grid;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.step {
+  display: flex;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out);
+}
+
+.stepActive {
+  border-color: var(--color-accent-2);
+  background: var(--color-surface);
+}
+
+.number {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  font-family: var(--font-mono);
+  font-weight: 500;
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out);
+}
+
+.stepActive .number {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.text {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.stepTitle {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.stepBody {
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.stage {
+  position: relative;
+  display: grid;
+  justify-items: center;
+}
+
+.phone {
+  width: min(260px, 64vw);
+}
+
+.screen {
+  animation: swap var(--duration-base) var(--ease-out);
+}
+
+.toast {
+  position: absolute;
+  bottom: 12%;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.35);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  animation: toast-in var(--duration-slow) var(--ease-out);
+}
+
+.check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: 0.75rem;
+}
+
+@keyframes swap {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-9);
+  }
+}
