@@ -9,6 +9,7 @@ import { GeistMono_500Medium } from '@expo-google-fonts/geist-mono';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import ConnectionScreen from './src/screens/ConnectionScreen';
 import LauncherScreen from './src/screens/LauncherScreen';
+import { Splash } from './src/components/Splash';
 import { AppProviders } from './src/state/AppProviders';
 import { useTheme } from './src/theme/ThemeContext';
 
@@ -57,7 +58,7 @@ export default function App() {
 
   // Render with system fonts if loading fails rather than blocking the app.
   if (!fontsLoaded && !fontError) {
-    return null;
+    return <Splash />;
   }
 
   return (

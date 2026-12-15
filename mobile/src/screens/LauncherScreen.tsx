@@ -7,6 +7,9 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../App';
 import { AddEditModal } from '../components/AddEditModal';
 import { AppPickerModal } from '../components/AppPickerModal';
+import { SkeletonGrid } from '../components/SkeletonGrid';
+import { StateView } from '../components/StateView';
+import { formatRelativeTime } from '../services/relativeTime';
 import { RunningCard } from '../components/RunningCard';
 import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
@@ -88,6 +91,8 @@ const LauncherScreen = ({ navigation }: Props) => {
     appsError,
     requestApps,
     activePc,
+    connect,
+    disconnect,
     isRevoked,
     lastLaunchStatus,
     forgetPc,
@@ -250,6 +255,40 @@ const LauncherScreen = ({ navigation }: Props) => {
   const connectionLabel =
     connectionPhase === 'authenticated' ? 'authenticated' : connectionPhase === 'revoked' ? 'revoked' : status;
 
+  const offline = status === 'disconnected' && !isRevoked;
+  const pcLabel = activePc?.pcName ?? 'your PC';
+  const stateView =
+    isRevoked || loading
+      ? null
+      : status === 'connecting'
+        ? (
+          <StateView
+            icon="radio-outline"
+            title="Looking for your PC"
+            body="Make sure TapBridge is open on your PC and both devices are on the same Wi-Fi."
+            secondary={{
+              label: 'Cancel',
+              onPress: () => {
+                disconnect();
+                navigation.replace('Connection');
+              }
+            }}
+          />
+        )
+        : status === 'error'
+          ? (
+            <StateView
+              icon="alert"
+              tone="danger"
+              title="Connection lost"
+              body={`We could not reach ${pcLabel}. Last seen ${formatRelativeTime(activePc?.lastConnectedAt)}.`}
+              hint="Check that the PC is awake and on Wi-Fi"
+              primary={{ label: 'Reconnect', onPress: connect }}
+              secondary={{ label: 'Use another PC', onPress: () => navigation.replace('Connection') }}
+            />
+          )
+          : null;
+
   return (
     <LinearGradient colors={[colors.bg, colors.bgElevated]} style={styles.container}>
       <View style={styles.orb} />
@@ -289,10 +328,10 @@ const LauncherScreen = ({ navigation }: Props) => {
       ) : status !== 'connected' ? (
         <View style={styles.disconnectedBanner}>
           <Text style={styles.disconnectedText}>
-            {status === 'connecting' ? 'Authenticating with PC...' : 'Not authenticated with PC.'}
+            {status === 'connecting' ? 'Authenticating with PC...' : 'You are offline. Showing last saved apps.'}
           </Text>
-          <Text style={styles.disconnectedLink} onPress={() => navigation.replace('Connection')}>
-            Manage PC
+          <Text style={styles.disconnectedLink} onPress={connect}>
+            Reconnect
           </Text>
         </View>
       ) : null}
@@ -305,6 +344,10 @@ const LauncherScreen = ({ navigation }: Props) => {
         </View>
       )}
 
+      {stateView ? (
+        stateView
+      ) : (
+        <View style={[styles.content, offline && styles.contentOffline]} pointerEvents={offline ? 'none' : 'auto'}>
       {searchOpen ? (
         <View style={styles.searchField}>
           <Ionicons name="search" size={16} color={colors.textSecondary} />
@@ -339,7 +382,7 @@ const LauncherScreen = ({ navigation }: Props) => {
       )}
 
       {loading ? (
-        <Text style={styles.subtitle}>Loading...</Text>
+        <SkeletonGrid title="Loading your apps" subtitle={`Reading saved apps for ${pcLabel}`} footnote="This usually takes a few seconds" />
       ) : (
         <DraggableFlatList
           data={gridData}
@@ -382,6 +425,11 @@ const LauncherScreen = ({ navigation }: Props) => {
 
       <RunningCard running={runningItems} />
 
+        </View>
+      )}
+      {offline && !stateView ? <Text style={styles.offlineFootnote}>Tiles unlock when you reconnect</Text> : null}
+
+      {stateView ? null : (
       <BottomBar
         actions={[
           { key: 'home', label: 'Home', icon: 'home-outline', active: true, onPress: () => undefined },
@@ -395,6 +443,7 @@ const LauncherScreen = ({ navigation }: Props) => {
           }
         ]}
       />
+      )}
 
       <AppPickerModal
         visible={showPicker}
@@ -533,6 +582,18 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     ...typography.body,
     color: colors.textPrimary,
     paddingVertical: spacing.xs
+  },
+  content: {
+    flex: 1
+  },
+  contentOffline: {
+    opacity: 0.45
+  },
+  offlineFootnote: {
+    ...typography.caption,
+    textAlign: 'center',
+    color: colors.textSecondary,
+    marginBottom: 96
   },
   tabs: {
     flexDirection: 'row',

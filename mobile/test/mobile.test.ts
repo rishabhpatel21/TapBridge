@@ -23,6 +23,7 @@ import { PairingProgressStep, PairingQrPayload, SecureSocketError } from '../src
 import { filterByCategory, itemCategory, mergeCategoryOrder, searchItems } from '../src/services/launcherCategories';
 import { buildAppRows, filterApps } from '../src/services/appPickerList';
 import { formatFingerprint } from '../src/services/fingerprint';
+import { formatRelativeTime } from '../src/services/relativeTime';
 import type { LauncherItem } from '../src/types/launcher';
 
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -601,4 +602,13 @@ test('formatFingerprint shortens a fingerprint for display', () => {
   assert.equal(formatFingerprint('a4:9f:12:7c:88:1d:00:ff'), 'A4 9F 12 7C · 88 1D');
   assert.equal(formatFingerprint('a49f'), 'A4 9F');
   assert.equal(formatFingerprint(undefined), 'Not available');
+});
+
+test('formatRelativeTime describes elapsed time', () => {
+  const now = 1_000_000_000;
+  assert.equal(formatRelativeTime(now - 10_000, now), 'just now');
+  assert.equal(formatRelativeTime(now - 2 * 60_000, now), '2 minutes ago');
+  assert.equal(formatRelativeTime(now - 60 * 60_000, now), '1 hour ago');
+  assert.equal(formatRelativeTime(now - 3 * 86_400_000, now), '3 days ago');
+  assert.equal(formatRelativeTime(null, now), 'a while ago');
 });

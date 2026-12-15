@@ -15,6 +15,7 @@ const secureWebSocket_1 = require("../src/services/secureWebSocket");
 const launcherCategories_1 = require("../src/services/launcherCategories");
 const appPickerList_1 = require("../src/services/appPickerList");
 const fingerprint_1 = require("../src/services/fingerprint");
+const relativeTime_1 = require("../src/services/relativeTime");
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const makeMemoryAsyncStorage = () => {
     const map = new Map();
@@ -512,4 +513,12 @@ const pickerApps = [
     strict_1.default.equal((0, fingerprint_1.formatFingerprint)('a4:9f:12:7c:88:1d:00:ff'), 'A4 9F 12 7C · 88 1D');
     strict_1.default.equal((0, fingerprint_1.formatFingerprint)('a49f'), 'A4 9F');
     strict_1.default.equal((0, fingerprint_1.formatFingerprint)(undefined), 'Not available');
+});
+(0, node_test_1.default)('formatRelativeTime describes elapsed time', () => {
+    const now = 1_000_000_000;
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 10_000, now), 'just now');
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 2 * 60_000, now), '2 minutes ago');
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 60 * 60_000, now), '1 hour ago');
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 3 * 86_400_000, now), '3 days ago');
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(null, now), 'a while ago');
 });
