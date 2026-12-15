@@ -35,6 +35,13 @@ src/
 - `NEXT_PUBLIC_SITE_URL` (optional): absolute site URL for metadata. Falls back to localhost.
 - `CONTACT_EMAIL` in `src/config/site.ts` is a placeholder until the real address is set.
 
+## Not live yet
+
+- Downloads and store listings are disabled and labelled "Coming soon" (`src/content/download.ts`).
+- Early-feedback quotes are built but hidden: set `FEATURE_FLAGS.showFeedback` in `src/config/site.ts` once real quotes exist.
+- Analytics and a contact form are intentionally not wired. `layout.tsx` has a marked spot for an analytics script.
+- Privacy, Terms and store links point to `/coming-soon`.
+
 ## Deploy
 
 Vercel: import the repo and set the root directory to `website`. No environment variables are required.
