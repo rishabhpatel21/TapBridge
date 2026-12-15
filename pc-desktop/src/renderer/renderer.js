@@ -290,8 +290,34 @@ const renderActivity = (state) => {
   }
 };
 
+const SPLASH_MIN_MS = 700;
+const SPLASH_MAX_MS = 10000;
+const splashShownAt = Date.now();
+let splashDone = false;
+
+const hideSplash = () => {
+  if (splashDone) return;
+  splashDone = true;
+  const splash = el('splash');
+  splash.classList.add('hidden');
+  setTimeout(() => splash.remove(), 500);
+};
+
+// Keep the splash until the server reports something other than "starting",
+// but never longer than SPLASH_MAX_MS so a stuck start cannot hide the app.
+const updateSplash = (state) => {
+  if (splashDone) return;
+  if (state.serverStatus === 'starting') {
+    el('splash-status').textContent = 'Starting TapBridge...';
+    return;
+  }
+  setTimeout(hideSplash, Math.max(0, SPLASH_MIN_MS - (Date.now() - splashShownAt)));
+};
+setTimeout(hideSplash, SPLASH_MAX_MS);
+
 const renderState = (state) => {
   currentState = state;
+  updateSplash(state);
   const settings = state.settings;
   const pairing = state.pairing;
   const connectedIds = state.connectedDeviceIds || [];
