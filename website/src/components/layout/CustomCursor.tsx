@@ -165,12 +165,20 @@ export function CustomCursor() {
     };
 
     const retarget = (element: Element | null) => {
+      const wasFraming = target.mode === 'frame';
       underPointer = element;
       target = resolveCursorTarget(element);
       frameElement = target.mode === 'frame' ? target.element : null;
       if (target.mode === 'drag') setVisual('drag', target.label, null);
       else if (target.mode === 'frame') setVisual('frame', null, target.label);
       else setVisual('default', null, null);
+
+      // Hopping from one framed element to the next: jump straight to the new one instead of
+      // sliding over from the old one, so the frame is never left on the previous link.
+      if (wasFraming && target.mode === 'frame') {
+        ring = wantedGeometry();
+        paintRing();
+      }
     };
 
     const show = (visible: boolean) => {
@@ -220,7 +228,13 @@ export function CustomCursor() {
         node.classList.add(styles.pulse!);
       }
     };
-    const onDown = () => press(true);
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' && event.target instanceof Element) {
+        retarget(event.target);
+        kick();
+      }
+      press(true);
+    };
     const onUp = () => {
       press(false);
       watchLayout();
