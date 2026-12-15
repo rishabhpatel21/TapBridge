@@ -4,6 +4,7 @@ import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, getSiteUrl } from '@/config/
 import { PRE_PAINT_SCRIPT } from '@/lib/theme';
 import { InputModality } from '@/components/layout/InputModality';
 import { CustomCursor } from '@/components/layout/CustomCursor';
+import { ScrollToTop } from '@/components/layout/ScrollToTop';
 import { PageLoader } from '@/components/layout/PageLoader';
 import { geist, geistMono } from './fonts';
 import '@/styles/globals.css';
@@ -49,6 +50,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to content
         </a>
         {children}
+        <ScrollToTop />
       </body>
     </html>
   );
