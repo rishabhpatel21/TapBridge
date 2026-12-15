@@ -9,7 +9,6 @@ import { AddEditModal } from '../components/AddEditModal';
 import { FloatingActionButton } from '../components/FloatingActionButton';
 import { LauncherTile } from '../components/LauncherTile';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
-import { StatusPill } from '../components/StatusPill';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { IconSpec, LauncherItem } from '../types/launcher';
@@ -18,7 +17,7 @@ import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { Ionicons } from '@expo/vector-icons';
 
-const NUM_COLUMNS = 3;
+const NUM_COLUMNS = 4;
 const KNOWN_APPS_KEY = 'tapbridge_known_apps_v1';
 const AUTO_ADD_APPS = true;
 const defaultAutoIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5ff' };
@@ -198,16 +197,28 @@ const LauncherScreen = ({ navigation }: Props) => {
     setShowModal(true);
   };
 
+  const statusDotColor =
+    status === 'connected' ? colors.success : status === 'connecting' ? colors.warning : colors.danger;
+  const connectionLabel =
+    connectionPhase === 'authenticated' ? 'authenticated' : connectionPhase === 'revoked' ? 'revoked' : status;
+
   return (
     <LinearGradient colors={[colors.bg, colors.bgElevated]} style={styles.container}>
       <View style={styles.orb} />
       <View style={styles.orbAccent} />
       <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Your Launchpad</Text>
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {activePc ? `${activePc.pcName} (${activePc.ip})` : ip ? `Connected to ${ip}` : 'No PC selected'}
-          </Text>
+        <View style={styles.pcPill}>
+          <View style={[styles.pcDot, { backgroundColor: statusDotColor }]} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.pcName} numberOfLines={1}>
+              {activePc ? activePc.pcName : ip ? `Connected to ${ip}` : 'No PC selected'}
+            </Text>
+            {activePc ? (
+              <Text style={styles.pcMeta} numberOfLines={1}>
+                {connectionLabel} · {activePc.ip}
+              </Text>
+            ) : null}
+          </View>
         </View>
         <View style={styles.headerActions}>
           <Pressable
@@ -217,31 +228,13 @@ const LauncherScreen = ({ navigation }: Props) => {
           >
             <Ionicons name="shield-checkmark-outline" size={18} color={colors.accent} />
           </Pressable>
-          <Pressable onPress={toggleTheme} style={styles.themeToggle}>
+          <Pressable onPress={toggleTheme} style={styles.themeToggle} accessibilityLabel="Toggle theme">
             <Ionicons
               name={scheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
               size={18}
               color={colors.textPrimary}
             />
           </Pressable>
-          <StatusPill
-            status={
-              status === 'error'
-                ? 'error'
-                : status === 'connected'
-                ? 'connected'
-                : status === 'connecting'
-                ? 'connecting'
-                : 'disconnected'
-            }
-            label={
-              connectionPhase === 'authenticated'
-                ? 'authenticated'
-                : connectionPhase === 'revoked'
-                  ? 'revoked'
-                  : status
-            }
-          />
         </View>
       </View>
 
@@ -359,7 +352,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     width: 240,
     height: 240,
     borderRadius: 120,
-    backgroundColor: 'rgba(93, 228, 199, 0.08)',
+    backgroundColor: colors.glassStrong,
     top: -80,
     left: -60
   },
@@ -368,7 +361,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     width: 200,
     height: 200,
     borderRadius: 100,
-    backgroundColor: 'rgba(255, 180, 84, 0.08)',
+    backgroundColor: colors.glass,
     bottom: -60,
     right: -40
   },
@@ -394,9 +387,32 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     borderColor: colors.outlineStrong,
     backgroundColor: colors.glass
   },
-  title: {
-    ...typography.title,
+  pcPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginRight: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    minHeight: 44,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.outlineStrong,
+    backgroundColor: colors.glass
+  },
+  pcDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4
+  },
+  pcName: {
+    ...typography.subtitle,
     color: colors.textPrimary
+  },
+  pcMeta: {
+    ...typography.caption,
+    color: colors.textSecondary
   },
   subtitle: {
     ...typography.body,
@@ -426,15 +442,15 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     color: colors.accentWarm
   },
   list: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingBottom: 120
   },
   row: {
-    gap: spacing.md
+    gap: spacing.sm
   },
   tileWrap: {
     flex: 1,
-    marginBottom: spacing.md
+    marginBottom: spacing.sm
   },
   emptyState: {
     padding: spacing.xl,
