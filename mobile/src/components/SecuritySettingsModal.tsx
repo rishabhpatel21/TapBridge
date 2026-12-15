@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { getPinningRuntimeSupport } from '../services/secureWebSocket';
+import { formatFingerprint } from '../services/fingerprint';
 import { SavedPcRecord } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -32,10 +33,12 @@ export const SecuritySettingsModal = ({
   onForget
 }: Props) => {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [confirmForget, setConfirmForget] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const pinningSupport = useMemo(() => getPinningRuntimeSupport(), []);
 
   const lastVerifiedLabel = pc?.lastVerifiedAt
@@ -64,46 +67,95 @@ export const SecuritySettingsModal = ({
                   ? 'Native TLS SPKI Pinning Configured (Disconnected)'
                   : 'Not yet verified (Disconnected)';
 
+  const isSecure =
+    !!pc?.useTls && !!pc.spkiPin && !tlsPinMismatch && !isRevoked && pinningSupport.supported;
+  const headline = isSecure ? 'Secure connection' : 'Connection not secure';
+  const subline = isSecure
+    ? 'Encrypted and pinned to this PC. No cloud involved.'
+    : tlsVerificationStatus;
+  const fingerprintLabel = formatFingerprint(pc?.certFingerprint);
+  const pairedLabel = pc ? new Date(pc.pairedAt).toLocaleDateString() : '';
+
   const handleClose = () => {
+    setShowAdvanced(false);
     setEditingName(false);
     setConfirmForget(false);
     onClose();
   };
 
+  const repair = () => {
+    handleClose();
+    onRepair();
+  };
+
+  const summaryRows = pc
+    ? [
+        ['Endpoint', `${pc.ip}:${pc.port}`],
+        ['Transport', pc.useTls ? 'Pinned TLS (wss)' : 'Unencrypted dev (ws)'],
+        ['Paired', pairedLabel],
+        ['Status', isRevoked ? 'Revoked by PC' : isConnected ? 'Authenticated' : 'Disconnected']
+      ]
+    : [];
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
-      <View style={styles.backdrop}>
-        <LinearGradient colors={[colors.panel, colors.bgElevated]} style={styles.card}>
-          <View style={styles.header}>
-            <View style={styles.titleRow}>
-              <Ionicons name="shield-checkmark-outline" size={20} color={colors.accent} />
-              <Text style={styles.title}>Security & Pairing</Text>
-            </View>
-            <Pressable onPress={handleClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color={colors.textPrimary} />
+    <Modal visible={visible} animationType="slide" onRequestClose={handleClose}>
+      <View style={[styles.screen, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom }]}>
+        <View style={styles.header}>
+          <Pressable onPress={handleClose} style={styles.backBtn} accessibilityLabel="Back">
+            <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
+          </Pressable>
+          <Text style={styles.title}>Security</Text>
+        </View>
+
+        {!pc ? (
+          <View style={styles.emptyBox}>
+            <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
+            <Text style={styles.emptyTitle}>No PC paired yet</Text>
+            <Text style={styles.emptyText}>
+              Scan the pairing QR code in TapBridge Desktop to set up an authenticated, encrypted link.
+            </Text>
+            <Pressable style={styles.primaryBtn} onPress={repair}>
+              <Text style={styles.primaryBtnText}>Scan pairing QR</Text>
             </Pressable>
           </View>
-
-          {!pc ? (
-            <View style={styles.emptyBox}>
-              <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
-              <Text style={styles.emptyTitle}>No PC Paired Yet</Text>
-              <Text style={styles.emptyText}>
-                Scan a pairing QR code on TapBridge Desktop to establish an authenticated trust
-                relationship.
-              </Text>
-              <Pressable
-                style={styles.primaryBtn}
-                onPress={() => {
-                  handleClose();
-                  onRepair();
-                }}
-              >
-                <Text style={styles.primaryBtnText}>Scan Pairing QR</Text>
-              </Pressable>
+        ) : (
+          <ScrollView contentContainerStyle={styles.body}>
+            <View style={[styles.badgeTile, !isSecure && styles.badgeTileWarn]}>
+              <Ionicons
+                name={isSecure ? 'checkmark' : 'alert'}
+                size={44}
+                color={isSecure ? colors.onAccent : colors.danger}
+              />
             </View>
-          ) : (
-            <ScrollView contentContainerStyle={styles.body}>
+            <Text style={styles.headline}>{headline}</Text>
+            <Text style={styles.subline}>{subline}</Text>
+            <View style={styles.fingerprintPill}>
+              <Text style={styles.fingerprintText}>{fingerprintLabel}</Text>
+            </View>
+
+            <View style={styles.infoCard}>
+              {summaryRows.map(([label, value], index) => (
+                <View key={label} style={[styles.summaryRow, index > 0 && styles.summaryRowBorder]}>
+                  <Text style={styles.label}>{label}</Text>
+                  <Text style={styles.valueStrong}>{value}</Text>
+                </View>
+              ))}
+            </View>
+
+            <Pressable style={styles.outlineBtn} onPress={repair}>
+              <Text style={styles.outlineBtnText}>Re-pair this PC</Text>
+            </Pressable>
+
+            <Pressable onPress={() => setShowAdvanced((v) => !v)} style={styles.advancedToggle}>
+              <Text style={styles.advancedText}>{showAdvanced ? 'Hide details' : 'Advanced details'}</Text>
+              <Ionicons
+                name={showAdvanced ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color={colors.textSecondary}
+              />
+            </Pressable>
+
+            {showAdvanced ? (
               <View style={styles.infoCard}>
                 <View style={styles.infoRowBetween}>
                   <View style={{ flex: 1 }}>
@@ -120,8 +172,7 @@ export const SecuritySettingsModal = ({
                     <Text style={styles.smallBtnText}>Rename</Text>
                   </Pressable>
                 </View>
-
-                {editingName && (
+                {editingName ? (
                   <View style={styles.renameRow}>
                     <TextInput
                       style={styles.input}
@@ -140,140 +191,56 @@ export const SecuritySettingsModal = ({
                       <Text style={styles.smallPrimaryBtnText}>Save</Text>
                     </Pressable>
                   </View>
-                )}
+                ) : null}
 
-                <View style={styles.divider} />
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.label}>Endpoint & Transport</Text>
-                  <Text style={styles.value}>
-                    {pc.useTls ? 'wss://' : 'ws://'}
-                    {pc.ip}:{pc.port}
-                  </Text>
-                  <View style={styles.badgeRow}>
-                    <View
-                      style={[
-                        styles.badge,
-                        { borderColor: pc.useTls ? colors.success : colors.warning }
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.badgeText,
-                          { color: pc.useTls ? colors.success : colors.warning }
-                        ]}
-                      >
-                        {pc.useTls ? 'Encrypted TLS' : 'Unencrypted Dev WS'}
-                      </Text>
-                    </View>
-                    <View
-                      style={[
-                        styles.badge,
-                        { borderColor: isConnected ? colors.success : isRevoked ? colors.danger : colors.outline }
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.badgeText,
-                          { color: isConnected ? colors.success : isRevoked ? colors.danger : colors.textSecondary }
-                        ]}
-                      >
-                        {isRevoked ? 'Revoked by PC' : isConnected ? 'Authenticated' : 'Disconnected'}
-                      </Text>
-                    </View>
+                {[
+                  ['PC identity and pin format', `${pc.pcId} · ${pc.pinFormat || 'spki-sha256'}`, true],
+                  ['Trusted SPKI pin (SHA-256, Base64)', pc.spkiPin || 'Missing (re-pair required)', true],
+                  ['Certificate DER fingerprint', pc.certFingerprint, true],
+                  ['TLS pinning status', tlsVerificationStatus, false],
+                  ['Last identity verification', lastVerifiedLabel, false],
+                  ['Device ID', pc.deviceId, true],
+                  [
+                    'Device credential',
+                    `Stored in OS SecureStore (v${pc.credentialVersion}). Never shown, exported or kept in AsyncStorage.`,
+                    false
+                  ]
+                ].map(([label, value, mono]) => (
+                  <View key={label as string} style={[styles.summaryRowStack, styles.summaryRowBorder]}>
+                    <Text style={styles.label}>{label as string}</Text>
+                    <Text style={mono ? styles.mono : styles.value}>{value as string}</Text>
                   </View>
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.label}>PC Identity &amp; Pin Format</Text>
-                  <Text style={styles.mono}>{pc.pcId} · {pc.pinFormat || 'spki-sha256'}</Text>
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.label}>Trusted SPKI Pin (SHA-256 Base64)</Text>
-                  <Text style={styles.mono}>{pc.spkiPin || 'Missing (re-pair required)'}</Text>
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.label}>Certificate DER Fingerprint</Text>
-                  <Text style={styles.mono}>{pc.certFingerprint}</Text>
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.label}>TLS Pinning Status &amp; Last Verified</Text>
-                  <Text style={styles.value}>{tlsVerificationStatus}</Text>
-                  <Text style={styles.hint}>Last identity verification: {lastVerifiedLabel}</Text>
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.label}>Device ID</Text>
-                  <Text style={styles.mono}>{pc.deviceId}</Text>
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.infoRow}>
-                  <Text style={styles.label}>Device Credential Status</Text>
-                  <Text style={styles.value}>
-                    Stored securely in OS SecureStore (v{pc.credentialVersion})
-                  </Text>
-                  <Text style={styles.hint}>
-                    Credentials are never displayed, exported, or stored in plain AsyncStorage.
-                  </Text>
-                </View>
+                ))}
               </View>
+            ) : null}
 
-              <View style={styles.actionStack}>
-                <Pressable
-                  style={styles.primaryBtn}
-                  onPress={() => {
-                    handleClose();
-                    onRepair();
-                  }}
-                >
-                  <Text style={styles.primaryBtnText}>Re-pair with New QR</Text>
-                </Pressable>
-
-                {!confirmForget ? (
-                  <Pressable style={styles.dangerOutlineBtn} onPress={() => setConfirmForget(true)}>
-                    <Text style={styles.dangerBtnText}>Forget PC (Remove Local Credential)</Text>
+            {!confirmForget ? (
+              <Pressable style={styles.forgetBtn} onPress={() => setConfirmForget(true)}>
+                <Text style={styles.forgetText}>Forget this PC</Text>
+              </Pressable>
+            ) : (
+              <View style={styles.confirmBox}>
+                <Text style={styles.confirmText}>
+                  This removes TapBridge's local credential on this phone only. To revoke access on your PC, also
+                  revoke this device in TapBridge Desktop under Devices.
+                </Text>
+                <View style={styles.confirmActions}>
+                  <Pressable style={styles.smallBtn} onPress={() => setConfirmForget(false)}>
+                    <Text style={styles.smallBtnText}>Cancel</Text>
                   </Pressable>
-                ) : (
-                  <View style={styles.confirmBox}>
-                    <Text style={styles.confirmText}>
-                      This removes TapBridge&apos;s local SecureStore credential on this phone only.
-                      To permanently revoke access on your PC, also revoke this device in TapBridge
-                      Desktop → Devices.
-                    </Text>
-                    <View style={styles.confirmActions}>
-                      <Pressable style={styles.smallBtn} onPress={() => setConfirmForget(false)}>
-                        <Text style={styles.smallBtnText}>Cancel</Text>
-                      </Pressable>
-                      <Pressable
-                        style={styles.dangerSolidBtn}
-                        onPress={() => {
-                          void onForget(pc.pcId).then(handleClose);
-                        }}
-                      >
-                        <Text style={styles.dangerSolidText}>Confirm Forget PC</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                )}
+                  <Pressable
+                    style={styles.dangerSolidBtn}
+                    onPress={() => {
+                      void onForget(pc.pcId).then(handleClose);
+                    }}
+                  >
+                    <Text style={styles.dangerSolidText}>Confirm forget</Text>
+                  </Pressable>
+                </View>
               </View>
-            </ScrollView>
-          )}
-        </LinearGradient>
+            )}
+          </ScrollView>
+        )}
       </View>
     </Modal>
   );
@@ -281,209 +248,147 @@ export const SecuritySettingsModal = ({
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: {
-      flex: 1,
-      backgroundColor: 'rgba(6, 10, 18, 0.78)',
-      justifyContent: 'center',
-      padding: spacing.md
-    },
-    card: {
-      maxHeight: '88%',
-      borderRadius: radius.xl,
-      padding: spacing.lg,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      gap: spacing.md
-    },
+    screen: { flex: 1, backgroundColor: colors.bg },
     header: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between'
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.md
     },
-    titleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs
-    },
-    title: {
-      ...typography.title,
-      color: colors.textPrimary
-    },
-    closeBtn: {
-      width: 34,
-      height: 34,
-      borderRadius: radius.pill,
+    backBtn: {
+      height: 40,
+      width: 40,
+      borderRadius: 20,
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 1,
-      borderColor: colors.outline,
+      borderColor: colors.outlineStrong,
       backgroundColor: colors.glass
     },
+    title: { ...typography.title, color: colors.textPrimary },
     body: {
-      gap: spacing.md
+      alignItems: 'center',
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.xl,
+      gap: spacing.sm
     },
+    badgeTile: {
+      height: 100,
+      width: 100,
+      borderRadius: 30,
+      marginTop: spacing.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.accent
+    },
+    badgeTileWarn: {
+      backgroundColor: colors.glassStrong,
+      borderWidth: 1,
+      borderColor: colors.danger
+    },
+    headline: { ...typography.display, color: colors.textPrimary, marginTop: spacing.sm },
+    subline: { ...typography.body, color: colors.textSecondary, textAlign: 'center', paddingHorizontal: spacing.md },
+    fingerprintPill: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+      borderRadius: radius.pill,
+      backgroundColor: colors.glassStrong,
+      marginBottom: spacing.sm
+    },
+    fingerprintText: { fontFamily: fontFamily.mono, fontSize: 12, color: colors.accentStrong },
     infoCard: {
+      alignSelf: 'stretch',
       borderRadius: radius.lg,
       borderWidth: 1,
       borderColor: colors.outline,
       backgroundColor: colors.glass,
-      padding: spacing.md,
-      gap: spacing.sm
+      paddingHorizontal: spacing.md
     },
-    infoRow: {
-      gap: 4
+    summaryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: spacing.sm
     },
+    summaryRowStack: { paddingVertical: spacing.sm, gap: 2 },
+    summaryRowBorder: { borderTopWidth: 1, borderTopColor: colors.outline },
     infoRowBetween: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: spacing.sm
+      paddingVertical: spacing.sm
     },
-    label: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      textTransform: 'uppercase'
-    },
-    valueStrong: {
-      ...typography.subtitle,
-      color: colors.textPrimary
-    },
-    value: {
-      ...typography.body,
-      color: colors.textPrimary
-    },
-    mono: {
-      ...typography.caption,
-      color: colors.textPrimary,
-      fontFamily: fontFamily.mono
-    },
-    hint: {
-      ...typography.caption,
-      color: colors.textSecondary
-    },
-    divider: {
-      height: 1,
-      backgroundColor: colors.outline
-    },
-    badgeRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: spacing.xs,
-      marginTop: 4
-    },
-    badge: {
-      borderWidth: 1,
-      borderRadius: radius.pill,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 3
-    },
-    badgeText: {
-      ...typography.caption
-    },
-    renameRow: {
-      flexDirection: 'row',
+    label: { ...typography.label, color: colors.textSecondary },
+    value: { ...typography.body, color: colors.textPrimary },
+    valueStrong: { ...typography.subtitle, color: colors.textPrimary },
+    mono: { fontFamily: fontFamily.mono, fontSize: 12, color: colors.textPrimary },
+    outlineBtn: {
+      alignSelf: 'stretch',
       alignItems: 'center',
-      gap: spacing.xs
-    },
-    input: {
-      flex: 1,
-      borderRadius: radius.sm,
+      paddingVertical: spacing.md,
+      borderRadius: radius.pill,
       borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.bgElevated,
-      color: colors.textPrimary,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
-      ...typography.body
+      borderColor: colors.outlineStrong,
+      marginTop: spacing.sm
     },
-    actionStack: {
-      gap: spacing.sm
-    },
+    outlineBtnText: { ...typography.subtitle, color: colors.textPrimary },
+    advancedToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: spacing.xs },
+    advancedText: { ...typography.label, color: colors.textSecondary },
+    forgetBtn: { paddingVertical: spacing.sm },
+    forgetText: { ...typography.subtitle, color: colors.danger },
     primaryBtn: {
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      borderRadius: radius.md,
-      backgroundColor: colors.accent,
-      alignItems: 'center'
+      alignSelf: 'stretch',
+      alignItems: 'center',
+      paddingVertical: spacing.md,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accent
     },
-    primaryBtnText: {
-      ...typography.label,
-      color: colors.onAccent
-    },
-    dangerOutlineBtn: {
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.lg,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.danger,
-      alignItems: 'center'
-    },
-    dangerBtnText: {
-      ...typography.label,
-      color: colors.danger
-    },
-    confirmBox: {
-      padding: spacing.md,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.danger,
-      backgroundColor: 'rgba(255, 107, 107, 0.1)',
-      gap: spacing.sm
-    },
-    confirmText: {
-      ...typography.caption,
+    primaryBtnText: { ...typography.subtitle, color: colors.onAccent },
+    emptyBox: { alignItems: 'center', gap: spacing.sm, padding: spacing.lg },
+    emptyTitle: { ...typography.subtitle, color: colors.textPrimary },
+    emptyText: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
+    renameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingBottom: spacing.sm },
+    input: {
+      ...typography.body,
+      flex: 1,
       color: colors.textPrimary,
-      lineHeight: 17
-    },
-    confirmActions: {
-      flexDirection: 'row',
-      justifyContent: 'flex-end',
-      gap: spacing.sm
-    },
-    dangerSolidBtn: {
-      paddingVertical: spacing.xs,
-      paddingHorizontal: spacing.md,
       borderRadius: radius.sm,
-      backgroundColor: colors.danger
-    },
-    dangerSolidText: {
-      ...typography.label,
-      color: '#ffffff'
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs
     },
     smallBtn: {
       paddingVertical: spacing.xs,
       paddingHorizontal: spacing.sm,
-      borderRadius: radius.sm,
+      borderRadius: radius.pill,
       borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.bgElevated
+      borderColor: colors.outline
     },
-    smallBtnText: {
-      ...typography.caption,
-      color: colors.textPrimary
-    },
+    smallBtnText: { ...typography.label, color: colors.textPrimary },
     smallPrimaryBtn: {
       paddingVertical: spacing.xs,
-      paddingHorizontal: spacing.sm,
-      borderRadius: radius.sm,
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.pill,
       backgroundColor: colors.accent
     },
-    smallPrimaryBtnText: {
-      ...typography.caption,
-      color: colors.onAccent
+    smallPrimaryBtnText: { ...typography.label, color: colors.onAccent },
+    confirmBox: {
+      alignSelf: 'stretch',
+      gap: spacing.sm,
+      padding: spacing.md,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.danger
     },
-    emptyBox: {
-      alignItems: 'center',
-      paddingVertical: spacing.lg,
-      gap: spacing.sm
+    confirmText: { ...typography.body, color: colors.textPrimary },
+    confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
+    dangerSolidBtn: {
+      paddingVertical: spacing.xs,
+      paddingHorizontal: spacing.md,
+      borderRadius: radius.pill,
+      backgroundColor: colors.danger
     },
-    emptyTitle: {
-      ...typography.subtitle,
-      color: colors.textPrimary
-    },
-    emptyText: {
-      ...typography.body,
-      color: colors.textSecondary,
-      textAlign: 'center'
-    }
+    dangerSolidText: { ...typography.label, color: '#ffffff' }
   });

@@ -22,6 +22,7 @@ import { PairingProgressStep, PairingQrPayload, SecureSocketError } from '../src
 
 import { filterByCategory, itemCategory, mergeCategoryOrder, searchItems } from '../src/services/launcherCategories';
 import { buildAppRows, filterApps } from '../src/services/appPickerList';
+import { formatFingerprint } from '../src/services/fingerprint';
 import type { LauncherItem } from '../src/types/launcher';
 
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -594,4 +595,10 @@ test('app picker filters by query, running and added state', () => {
   assert.deepEqual(filterApps(pickerApps, '', 'running', added, running).map((a) => a.id), ['z', 'c']);
   assert.deepEqual(filterApps(pickerApps, '', 'added', added, running).map((a) => a.id), ['c']);
   assert.deepEqual(filterApps(pickerApps, '', 'new', added, running).map((a) => a.id), ['z', 'a', '1']);
+});
+
+test('formatFingerprint shortens a fingerprint for display', () => {
+  assert.equal(formatFingerprint('a4:9f:12:7c:88:1d:00:ff'), 'A4 9F 12 7C · 88 1D');
+  assert.equal(formatFingerprint('a49f'), 'A4 9F');
+  assert.equal(formatFingerprint(undefined), 'Not available');
 });
