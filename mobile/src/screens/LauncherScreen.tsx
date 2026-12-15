@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DraggableFlatList, { ScaleDecorator } from 'react-native-draggable-flatlist';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -16,7 +16,8 @@ import {
   DEFAULT_CATEGORY,
   filterByCategory,
   LAUNCHER_CATEGORIES,
-  mergeCategoryOrder
+  mergeCategoryOrder,
+  searchItems
 } from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -93,7 +94,17 @@ const LauncherScreen = ({ navigation }: Props) => {
   const [knownLoaded, setKnownLoaded] = useState(false);
 
   const [activeCategory, setActiveCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
-  const gridData = useMemo(() => filterByCategory(items, activeCategory), [items, activeCategory]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const searching = searchOpen && query.trim().length > 0;
+  const gridData = useMemo(
+    () => (searching ? searchItems(items, query) : filterByCategory(items, activeCategory)),
+    [items, activeCategory, searching, query]
+  );
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery('');
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -227,6 +238,13 @@ const LauncherScreen = ({ navigation }: Props) => {
             ) : null}
           </View>
         </View>
+        <Pressable
+          onPress={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+          style={styles.searchButton}
+          accessibilityLabel={searchOpen ? 'Close search' : 'Search shortcuts'}
+        >
+          <Ionicons name={searchOpen ? 'close' : 'search'} size={18} color={colors.textPrimary} />
+        </Pressable>
       </View>
 
       {isRevoked ? (
@@ -257,6 +275,21 @@ const LauncherScreen = ({ navigation }: Props) => {
         </View>
       )}
 
+      {searchOpen ? (
+        <View style={styles.searchField}>
+          <Ionicons name="search" size={16} color={colors.textSecondary} />
+          <TextInput
+            autoFocus
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search apps and websites"
+            placeholderTextColor={colors.textSecondary}
+            style={styles.searchInput}
+            returnKeyType="search"
+            autoCorrect={false}
+          />
+        </View>
+      ) : (
       <View style={styles.tabs}>
         {LAUNCHER_CATEGORIES.map(({ id, label }) => {
           const active = id === activeCategory;
@@ -273,6 +306,7 @@ const LauncherScreen = ({ navigation }: Props) => {
           );
         })}
       </View>
+      )}
 
       {loading ? (
         <Text style={styles.subtitle}>Loading...</Text>
@@ -281,7 +315,10 @@ const LauncherScreen = ({ navigation }: Props) => {
           data={gridData}
           keyExtractor={(item) => item.id}
           numColumns={NUM_COLUMNS}
-          onDragEnd={({ data }) => reorderItems(mergeCategoryOrder(items, data, activeCategory))}
+          onDragEnd={({ data }) => {
+            if (searching) return;
+            reorderItems(mergeCategoryOrder(items, data, activeCategory));
+          }}
           contentContainerStyle={styles.list}
           columnWrapperStyle={styles.row}
           renderItem={({ item, getIndex, drag }) => {
@@ -302,8 +339,12 @@ const LauncherScreen = ({ navigation }: Props) => {
           }}
           ListEmptyComponent={() => (
             <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>Nothing in this tab yet</Text>
-              <Text style={styles.subtitle}>Tap + to add an app or website, or move one here from Edit.</Text>
+              <Text style={styles.emptyTitle}>{searching ? 'No matches' : 'Nothing in this tab yet'}</Text>
+              <Text style={styles.subtitle}>
+                {searching
+                  ? 'Try a different name.'
+                  : 'Use Add apps to create a shortcut, or move one here from Edit.'}
+              </Text>
             </View>
           )}
         />
@@ -406,6 +447,35 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     borderWidth: 1,
     borderColor: colors.outlineStrong,
     backgroundColor: colors.glass
+  },
+  searchButton: {
+    height: 44,
+    width: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.outlineStrong,
+    backgroundColor: colors.glass
+  },
+  searchField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    minHeight: 44,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.outlineStrong,
+    backgroundColor: colors.glass
+  },
+  searchInput: {
+    flex: 1,
+    ...typography.body,
+    color: colors.textPrimary,
+    paddingVertical: spacing.xs
   },
   tabs: {
     flexDirection: 'row',

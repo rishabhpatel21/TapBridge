@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.mergeCategoryOrder = exports.filterByCategory = exports.itemCategory = exports.DEFAULT_CATEGORY = exports.LAUNCHER_CATEGORIES = void 0;
+exports.searchItems = exports.mergeCategoryOrder = exports.filterByCategory = exports.itemCategory = exports.DEFAULT_CATEGORY = exports.LAUNCHER_CATEGORIES = void 0;
 exports.LAUNCHER_CATEGORIES = [
     { id: 'work', label: 'Work' },
     { id: 'games', label: 'Games' },
@@ -20,3 +20,11 @@ const mergeCategoryOrder = (all, reordered, category) => {
     return all.map((item) => ((0, exports.itemCategory)(item) === category ? queue.shift() ?? item : item));
 };
 exports.mergeCategoryOrder = mergeCategoryOrder;
+// Case-insensitive match on name or target, across every category.
+const searchItems = (items, query) => {
+    const needle = query.trim().toLowerCase();
+    if (needle.length === 0)
+        return items;
+    return items.filter((item) => item.name.toLowerCase().includes(needle) || item.target.toLowerCase().includes(needle));
+};
+exports.searchItems = searchItems;

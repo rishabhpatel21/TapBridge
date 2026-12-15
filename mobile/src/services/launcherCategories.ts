@@ -28,3 +28,12 @@ export const mergeCategoryOrder = (
   const queue = [...reordered];
   return all.map((item) => (itemCategory(item) === category ? queue.shift() ?? item : item));
 };
+
+// Case-insensitive match on name or target, across every category.
+export const searchItems = (items: LauncherItem[], query: string): LauncherItem[] => {
+  const needle = query.trim().toLowerCase();
+  if (needle.length === 0) return items;
+  return items.filter(
+    (item) => item.name.toLowerCase().includes(needle) || item.target.toLowerCase().includes(needle)
+  );
+};

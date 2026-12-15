@@ -20,7 +20,7 @@ import {
 import type { NativeTlsWsEvents } from '../modules/tapbridge-tls-ws/src';
 import { PairingProgressStep, PairingQrPayload, SecureSocketError } from '../src/types/pairing';
 
-import { filterByCategory, itemCategory, mergeCategoryOrder } from '../src/services/launcherCategories';
+import { filterByCategory, itemCategory, mergeCategoryOrder, searchItems } from '../src/services/launcherCategories';
 import type { LauncherItem } from '../src/types/launcher';
 
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
@@ -558,4 +558,15 @@ test('reordering one category keeps other categories in place', () => {
   const all = [makeItem('w1', 'work'), makeItem('g1', 'games'), makeItem('w2', 'work'), makeItem('m1', 'media')];
   const merged = mergeCategoryOrder(all, [all[2], all[0]], 'work');
   assert.deepEqual(merged.map((i) => i.id), ['w2', 'g1', 'w1', 'm1']);
+});
+
+test('search matches name or target across categories and ignores case', () => {
+  const all = [
+    { ...makeItem('Chrome', 'work'), target: '/usr/bin/chrome' },
+    { ...makeItem('Spotify', 'media'), target: 'spotify' }
+  ];
+  assert.deepEqual(searchItems(all, ' SPOT ').map((i) => i.id), ['Spotify']);
+  assert.deepEqual(searchItems(all, 'bin/chr').map((i) => i.id), ['Chrome']);
+  assert.equal(searchItems(all, '   ').length, 2);
+  assert.equal(searchItems(all, 'zzz').length, 0);
 });
