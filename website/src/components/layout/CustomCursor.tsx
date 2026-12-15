@@ -19,6 +19,10 @@ const RING_EASING = 0.2;
 const GLOW_EASING = 0.08;
 const REFERENCE_FRAME_MS = 1000 / 60;
 const MAX_FRAME_MS = 64;
+/** After a click or a finished transition the page may have shifted under a still pointer. */
+const WATCH_AFTER_LAYOUT_MS = 700;
+/** Easing while framing: the ring visibly morphs into the box, in about a third of a second. */
+const FRAME_EASING = 0.16;
 const GLOW_SIZE_PX = 560;
 const SETTLE_EPSILON_PX = 0.3;
 const CHIP_OFFSET_PX = 16;
@@ -65,6 +69,8 @@ export function CustomCursor() {
     let ring: RingGeometry = circleAt(pointer.x, pointer.y, RING_SIZE_PX);
     let target: CursorTarget = { mode: 'default' };
     let frameElement: Element | null = null;
+    let underPointer: Element | null = null;
+    let watchUntil = 0;
     let frame = 0;
     let lastTime = 0;
 
@@ -97,7 +103,7 @@ export function CustomCursor() {
     const paintRing = () => {
       const node = ringRef.current;
       if (!node) return;
-      node.style.transform = `translate3d(${ring.x}px, ${ring.y}px, 0)`;
+      node.style.transform = `translate3d(${ring.x}px, ${ring.y}px, 0) scale(var(--press))`;
       node.style.width = `${ring.width}px`;
       node.style.height = `${ring.height}px`;
       node.style.borderRadius = `${ring.radius}px`;
@@ -118,11 +124,18 @@ export function CustomCursor() {
       const elapsed = Math.min(now - (lastTime || now - REFERENCE_FRAME_MS), MAX_FRAME_MS);
       lastTime = now;
 
+      // The page can move under a still pointer (an accordion closing, a scroll finishing), and
+      // the browser sends no pointer event for that. Look again every frame while it matters.
+      if (pointer.seen && (target.mode !== 'default' || now < watchUntil)) {
+        const under = document.elementFromPoint(pointer.x, pointer.y);
+        if (under !== underPointer) retarget(under);
+      }
+
       // Read layout first, then write, so each frame does one layout pass at most.
       const wanted = wantedGeometry();
       const lit = readCards();
 
-      const base = target.mode === 'default' ? RING_EASING : RING_EASING * 1.2;
+      const base = target.mode === 'frame' ? FRAME_EASING : RING_EASING;
       ring = lerpGeometry(ring, wanted, easeFactor(base, elapsed));
       paintRing();
 
@@ -141,7 +154,7 @@ export function CustomCursor() {
         geometryDistance(ring, wanted) < SETTLE_EPSILON_PX &&
         Math.abs(glow.x - pointer.x) < 1 &&
         Math.abs(glow.y - pointer.y) < 1;
-      if (settled && target.mode === 'default') {
+      if (settled && target.mode === 'default' && now >= watchUntil) {
         frame = 0;
         lastTime = 0;
         return;
@@ -154,6 +167,7 @@ export function CustomCursor() {
     };
 
     const retarget = (element: Element | null) => {
+      underPointer = element;
       target = resolveCursorTarget(element);
       frameElement = target.mode === 'frame' ? target.element : null;
       if (target.mode === 'drag') setVisual('drag', target.label, null);
@@ -186,6 +200,12 @@ export function CustomCursor() {
       kick();
     };
 
+    const watchLayout = () => {
+      if (!pointer.seen) return;
+      watchUntil = performance.now() + WATCH_AFTER_LAYOUT_MS;
+      kick();
+    };
+
     const onScrollOrResize = () => {
       if (!pointer.seen) return;
       retarget(document.elementFromPoint(pointer.x, pointer.y));
@@ -202,8 +222,17 @@ export function CustomCursor() {
         node.classList.add(styles.pulse!);
       }
     };
-    const onDown = () => press(true);
-    const onUp = () => press(false);
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' && event.target instanceof Element) {
+        retarget(event.target);
+        kick();
+      }
+      press(true);
+    };
+    const onUp = () => {
+      press(false);
+      watchLayout();
+    };
     const onLeave = (event: MouseEvent) => {
       if (event.relatedTarget === null) show(false);
     };
@@ -218,6 +247,8 @@ export function CustomCursor() {
     window.addEventListener('resize', onScrollOrResize);
     document.addEventListener('mouseout', onLeave);
     document.addEventListener('mouseover', onEnter);
+    document.addEventListener('transitionend', watchLayout);
+    document.addEventListener('keyup', watchLayout);
 
     return () => {
       cancelAnimationFrame(frame);
@@ -228,6 +259,8 @@ export function CustomCursor() {
       window.removeEventListener('resize', onScrollOrResize);
       document.removeEventListener('mouseout', onLeave);
       document.removeEventListener('mouseover', onEnter);
+      document.removeEventListener('transitionend', watchLayout);
+      document.removeEventListener('keyup', watchLayout);
       delete root.dataset.cursor;
       delete root.dataset.cursorVisible;
     };
