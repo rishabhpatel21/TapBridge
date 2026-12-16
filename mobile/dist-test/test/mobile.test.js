@@ -339,7 +339,11 @@ class MockSecureSocket {
         strict_1.default.ok(typeof saved[0]?.lastVerifiedAt === 'number');
     }
     // 2. Native TLS handshake errors block before any credentials/pairing messages are sent
-    for (const code of ['CERTIFICATE_PIN_MISMATCH', 'CERTIFICATE_EXPIRED', 'HOSTNAME_MISMATCH']) {
+    for (const code of [
+        'CERTIFICATE_PIN_MISMATCH',
+        'CERTIFICATE_EXPIRED',
+        'HOSTNAME_MISMATCH'
+    ]) {
         const credStore = (0, secureCredentialStore_1.createSecureCredentialStore)(makeMemorySecureStore());
         const pcStore = (0, savedPcsStore_1.createSavedPcsStore)(makeMemoryAsyncStorage(), credStore);
         const socket = new MockSecureSocket();

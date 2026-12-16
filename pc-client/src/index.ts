@@ -79,7 +79,8 @@ export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
       (item.kind !== 'app' && item.kind !== 'website') ||
       typeof item.target !== 'string' ||
       !item.target.trim() ||
-      (item.args !== undefined && (!Array.isArray(item.args) || item.args.some((a) => typeof a !== 'string')))
+      (item.args !== undefined &&
+        (!Array.isArray(item.args) || item.args.some((a) => typeof a !== 'string')))
     ) {
       throw new Error(`Invalid launcher entry in config: ${JSON.stringify(item)}`);
     }
@@ -699,11 +700,13 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         const started = Date.now();
         try {
           const appsInternal = await getDiscoveredApps(refresh);
-          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket))
+            return;
           const apps = toPublicApps(appsInternal);
           const iconsTotal = countAppsWithIcons(appsInternal);
           sendMessage(socket, { type: 'apps', payload: { apps, iconsTotal } });
-          if (!quiet) log(`Sent ${apps.length} apps (icons: ${iconsTotal}) in ${Date.now() - started}ms`);
+          if (!quiet)
+            log(`Sent ${apps.length} apps (icons: ${iconsTotal}) in ${Date.now() - started}ms`);
           if (includeIcons) {
             streamIcons(socket, appsInternal);
           }
@@ -717,7 +720,11 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       if (message.type === 'launch') {
         const discoveredApps = await getDiscoveredApps(false);
         if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
-          sendError(socket, 'Unauthorized: device authentication revoked or expired', 'unauthorized');
+          sendError(
+            socket,
+            'Unauthorized: device authentication revoked or expired',
+            'unauthorized'
+          );
           socket.close(1008, 'Unauthorized');
           return;
         }
@@ -728,7 +735,11 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           return;
         }
         if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
-          sendError(socket, 'Unauthorized: device authentication revoked or expired', 'unauthorized');
+          sendError(
+            socket,
+            'Unauthorized: device authentication revoked or expired',
+            'unauthorized'
+          );
           socket.close(1008, 'Unauthorized');
           return;
         }
@@ -769,7 +780,9 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     });
   });
 
-  const handleControlRequest = (req: ControlRequest): { ok: boolean; data?: unknown; error?: string } => {
+  const handleControlRequest = (
+    req: ControlRequest
+  ): { ok: boolean; data?: unknown; error?: string } => {
     switch (req.action) {
       case 'state.get':
         return { ok: true, data: getDesktopStateSnapshot() };
@@ -893,10 +906,14 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             }
           });
         });
-        pushActivity('device', `Revoked access for ${revoked.name} (${closedCount} session closed)`, {
-          deviceId: revoked.deviceId,
-          deviceName: revoked.name
-        });
+        pushActivity(
+          'device',
+          `Revoked access for ${revoked.name} (${closedCount} session closed)`,
+          {
+            deviceId: revoked.deviceId,
+            deviceName: revoked.name
+          }
+        );
         emitDesktopState();
         return { ok: true, data: revoked };
       }

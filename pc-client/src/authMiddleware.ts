@@ -193,10 +193,15 @@ export class AuthMiddleware {
       return { ok: false, code: 'auth_failed', message: 'Authentication failed' };
     }
 
-    const existingSockets = this.deviceSockets.get(verified.device.deviceId) ?? new Set<WebSocket>();
+    const existingSockets =
+      this.deviceSockets.get(verified.device.deviceId) ?? new Set<WebSocket>();
     if (existingSockets.size >= this.limits.maxConnectionsPerDevice) {
       // Close the oldest connection for this device or reject.
-      return { ok: false, code: 'rate_limited', message: 'Too many active sessions for this device' };
+      return {
+        ok: false,
+        code: 'rate_limited',
+        message: 'Too many active sessions for this device'
+      };
     }
 
     if (ctx.authTimer) {
@@ -208,7 +213,8 @@ export class AuthMiddleware {
     ctx.deviceId = verified.device.deviceId;
     existingSockets.add(socket);
     this.deviceSockets.set(verified.device.deviceId, existingSockets);
-    const updated = this.registry.recordConnection(verified.device.deviceId, ctx.ip) ?? verified.device;
+    const updated =
+      this.registry.recordConnection(verified.device.deviceId, ctx.ip) ?? verified.device;
 
     return { ok: true, device: updated };
   }

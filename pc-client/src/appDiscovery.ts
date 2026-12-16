@@ -190,7 +190,10 @@ const listFilesRecursive = (
   } catch {
     return;
   }
-  if (options.approvedRoots && !resolvePathWithinRoots(canonicalDir, options.approvedRoots, realpathFn)) {
+  if (
+    options.approvedRoots &&
+    !resolvePathWithinRoots(canonicalDir, options.approvedRoots, realpathFn)
+  ) {
     return;
   }
   if (visitedDirs.has(canonicalDir)) {
@@ -218,7 +221,10 @@ const listFilesRecursive = (
       continue;
     }
 
-    if (options.approvedRoots && !resolvePathWithinRoots(canonicalEntry, options.approvedRoots, realpathFn)) {
+    if (
+      options.approvedRoots &&
+      !resolvePathWithinRoots(canonicalEntry, options.approvedRoots, realpathFn)
+    ) {
       continue;
     }
 
@@ -281,7 +287,19 @@ export const resolveLinuxIconPath = (iconName?: string, options?: LinuxDiscovery
     return verifyApproved(iconName);
   }
 
-  const sizes = ['512x512', '256x256', '192x192', '128x128', '96x96', '64x64', '48x48', '32x32', '24x24', '22x22', '16x16'];
+  const sizes = [
+    '512x512',
+    '256x256',
+    '192x192',
+    '128x128',
+    '96x96',
+    '64x64',
+    '48x48',
+    '32x32',
+    '24x24',
+    '22x22',
+    '16x16'
+  ];
   const exts = ['png', 'jpg', 'jpeg', 'webp', 'svg'];
   const hasExt = path.extname(iconName).length > 0;
   const names = hasExt ? [iconName] : exts.map((ext) => `${iconName}.${ext}`);

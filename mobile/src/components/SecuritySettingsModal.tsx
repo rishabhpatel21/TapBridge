@@ -169,16 +169,32 @@ export const SecuritySettingsModal = ({
                     <View
                       style={[
                         styles.badge,
-                        { borderColor: isConnected ? colors.success : isRevoked ? colors.danger : colors.outline }
+                        {
+                          borderColor: isConnected
+                            ? colors.success
+                            : isRevoked
+                              ? colors.danger
+                              : colors.outline
+                        }
                       ]}
                     >
                       <Text
                         style={[
                           styles.badgeText,
-                          { color: isConnected ? colors.success : isRevoked ? colors.danger : colors.textSecondary }
+                          {
+                            color: isConnected
+                              ? colors.success
+                              : isRevoked
+                                ? colors.danger
+                                : colors.textSecondary
+                          }
                         ]}
                       >
-                        {isRevoked ? 'Revoked by PC' : isConnected ? 'Authenticated' : 'Disconnected'}
+                        {isRevoked
+                          ? 'Revoked by PC'
+                          : isConnected
+                            ? 'Authenticated'
+                            : 'Disconnected'}
                       </Text>
                     </View>
                   </View>
@@ -188,7 +204,9 @@ export const SecuritySettingsModal = ({
 
                 <View style={styles.infoRow}>
                   <Text style={styles.label}>PC Identity &amp; Pin Format</Text>
-                  <Text style={styles.mono}>{pc.pcId} · {pc.pinFormat || 'spki-sha256'}</Text>
+                  <Text style={styles.mono}>
+                    {pc.pcId} · {pc.pinFormat || 'spki-sha256'}
+                  </Text>
                 </View>
 
                 <View style={styles.divider} />

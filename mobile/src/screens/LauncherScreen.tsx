@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Animated,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle
+} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DraggableFlatList, { ScaleDecorator } from 'react-native-draggable-flatlist';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -64,7 +72,8 @@ const AnimatedTile = ({ delay, style, children }: AnimatedTileProps) => {
 };
 
 const LauncherScreen = ({ navigation }: Props) => {
-  const { items, loading, upsertItem, updateItem, removeItem, reorderItems } = useLauncherItemsContext();
+  const { items, loading, upsertItem, updateItem, removeItem, reorderItems } =
+    useLauncherItemsContext();
   const {
     status,
     connectionPhase,
@@ -206,7 +215,11 @@ const LauncherScreen = ({ navigation }: Props) => {
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Your Launchpad</Text>
           <Text style={styles.subtitle} numberOfLines={1}>
-            {activePc ? `${activePc.pcName} (${activePc.ip})` : ip ? `Connected to ${ip}` : 'No PC selected'}
+            {activePc
+              ? `${activePc.pcName} (${activePc.ip})`
+              : ip
+                ? `Connected to ${ip}`
+                : 'No PC selected'}
           </Text>
         </View>
         <View style={styles.headerActions}>
@@ -229,10 +242,10 @@ const LauncherScreen = ({ navigation }: Props) => {
               status === 'error'
                 ? 'error'
                 : status === 'connected'
-                ? 'connected'
-                : status === 'connecting'
-                ? 'connecting'
-                : 'disconnected'
+                  ? 'connected'
+                  : status === 'connecting'
+                    ? 'connecting'
+                    : 'disconnected'
             }
             label={
               connectionPhase === 'authenticated'
@@ -246,7 +259,12 @@ const LauncherScreen = ({ navigation }: Props) => {
       </View>
 
       {isRevoked ? (
-        <View style={[styles.disconnectedBanner, { borderColor: colors.danger, backgroundColor: 'rgba(255, 107, 107, 0.14)' }]}>
+        <View
+          style={[
+            styles.disconnectedBanner,
+            { borderColor: colors.danger, backgroundColor: 'rgba(255, 107, 107, 0.14)' }
+          ]}
+        >
           <Text style={styles.disconnectedText}>
             Access revoked by PC owner. Pair this device again to reconnect.
           </Text>
@@ -350,107 +368,107 @@ const LauncherScreen = ({ navigation }: Props) => {
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingTop: spacing.xl
-  },
-  orb: {
-    position: 'absolute',
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    backgroundColor: 'rgba(93, 228, 199, 0.08)',
-    top: -80,
-    left: -60
-  },
-  orbAccent: {
-    position: 'absolute',
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    backgroundColor: 'rgba(255, 180, 84, 0.08)',
-    bottom: -60,
-    right: -40
-  },
-  header: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between'
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm
-  },
-  themeToggle: {
-    height: 36,
-    width: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    backgroundColor: colors.glass
-  },
-  title: {
-    ...typography.title,
-    color: colors.textPrimary
-  },
-  subtitle: {
-    ...typography.body,
-    color: colors.textSecondary
-  },
-  disconnectedBanner: {
-    marginHorizontal: spacing.xl,
-    marginBottom: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.warning,
-    backgroundColor: 'rgba(246, 196, 83, 0.12)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm
-  },
-  disconnectedText: {
-    ...typography.body,
-    color: colors.textPrimary,
-    flex: 1
-  },
-  disconnectedLink: {
-    ...typography.label,
-    color: colors.accentWarm
-  },
-  list: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: 120
-  },
-  row: {
-    gap: spacing.md
-  },
-  tileWrap: {
-    flex: 1,
-    marginBottom: spacing.md
-  },
-  emptyState: {
-    padding: spacing.xl,
-    alignItems: 'center'
-  },
-  emptyTitle: {
-    ...typography.subtitle,
-    color: colors.textPrimary,
-    marginBottom: spacing.sm
-  },
-  disconnectedHint: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.sm,
-    color: colors.warning,
-    ...typography.body
-  }
+    container: {
+      flex: 1,
+      paddingTop: spacing.xl
+    },
+    orb: {
+      position: 'absolute',
+      width: 240,
+      height: 240,
+      borderRadius: 120,
+      backgroundColor: 'rgba(93, 228, 199, 0.08)',
+      top: -80,
+      left: -60
+    },
+    orbAccent: {
+      position: 'absolute',
+      width: 200,
+      height: 200,
+      borderRadius: 100,
+      backgroundColor: 'rgba(255, 180, 84, 0.08)',
+      bottom: -60,
+      right: -40
+    },
+    header: {
+      paddingHorizontal: spacing.xl,
+      paddingBottom: spacing.lg,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between'
+    },
+    headerActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm
+    },
+    themeToggle: {
+      height: 36,
+      width: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      backgroundColor: colors.glass
+    },
+    title: {
+      ...typography.title,
+      color: colors.textPrimary
+    },
+    subtitle: {
+      ...typography.body,
+      color: colors.textSecondary
+    },
+    disconnectedBanner: {
+      marginHorizontal: spacing.xl,
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.warning,
+      backgroundColor: 'rgba(246, 196, 83, 0.12)',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm
+    },
+    disconnectedText: {
+      ...typography.body,
+      color: colors.textPrimary,
+      flex: 1
+    },
+    disconnectedLink: {
+      ...typography.label,
+      color: colors.accentWarm
+    },
+    list: {
+      paddingHorizontal: spacing.lg,
+      paddingBottom: 120
+    },
+    row: {
+      gap: spacing.md
+    },
+    tileWrap: {
+      flex: 1,
+      marginBottom: spacing.md
+    },
+    emptyState: {
+      padding: spacing.xl,
+      alignItems: 'center'
+    },
+    emptyTitle: {
+      ...typography.subtitle,
+      color: colors.textPrimary,
+      marginBottom: spacing.sm
+    },
+    disconnectedHint: {
+      paddingHorizontal: spacing.xl,
+      paddingBottom: spacing.sm,
+      color: colors.warning,
+      ...typography.body
+    }
   });
 
 export default LauncherScreen;

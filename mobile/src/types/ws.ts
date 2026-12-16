@@ -54,11 +54,7 @@ export type AuthResponseMessage = {
 };
 
 export type ClientMessage =
-  | LaunchMessage
-  | PingMessage
-  | ListAppsMessage
-  | PairingRequestMessage
-  | AuthResponseMessage;
+  LaunchMessage | PingMessage | ListAppsMessage | PairingRequestMessage | AuthResponseMessage;
 
 export type ServerMessage =
   | {

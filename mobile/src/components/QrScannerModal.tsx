@@ -91,7 +91,10 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
                   <Text style={styles.primaryBtnText}>Allow Camera</Text>
                 </Pressable>
                 {permission?.canAskAgain === false && (
-                  <Pressable style={styles.secondaryBtn} onPress={() => void Linking.openSettings()}>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    onPress={() => void Linking.openSettings()}
+                  >
                     <Text style={styles.secondaryBtnText}>Open Settings</Text>
                   </Pressable>
                 )}

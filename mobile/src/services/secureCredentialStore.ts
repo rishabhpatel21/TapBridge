@@ -93,7 +93,9 @@ export const createSecureCredentialStore = (backend: SecureStoreBackend = defaul
     let hex = '';
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const expoCrypto = require('expo-crypto') as { getRandomBytes?: (size: number) => Uint8Array };
+      const expoCrypto = require('expo-crypto') as {
+        getRandomBytes?: (size: number) => Uint8Array;
+      };
       if (typeof expoCrypto.getRandomBytes === 'function') {
         const buf = expoCrypto.getRandomBytes(16);
         hex = Array.from(buf)
@@ -106,7 +108,11 @@ export const createSecureCredentialStore = (backend: SecureStoreBackend = defaul
     if (!hex) {
       hex = new Array(16)
         .fill(0)
-        .map(() => Math.floor(Math.random() * 256).toString(16).padStart(2, '0'))
+        .map(() =>
+          Math.floor(Math.random() * 256)
+            .toString(16)
+            .padStart(2, '0')
+        )
         .join('');
     }
     const fp = `mob_${hex}`;

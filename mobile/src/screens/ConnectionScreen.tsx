@@ -1,12 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View
-} from 'react-native';
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -108,10 +101,7 @@ export default function ConnectionScreen() {
     <LinearGradient colors={[colors.bg, colors.bgElevated]} style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <Animated.View
-          style={[
-            styles.container,
-            { opacity: fade, transform: [{ translateY: lift }] }
-          ]}
+          style={[styles.container, { opacity: fade, transform: [{ translateY: lift }] }]}
         >
           <View style={styles.topBar}>
             <View style={styles.brandRow}>
@@ -192,7 +182,9 @@ export default function ConnectionScreen() {
               <View style={styles.errorActions}>
                 <Pressable style={styles.smallAccentBtn} onPress={() => setScannerOpen(true)}>
                   <Text style={styles.smallAccentBtnText}>
-                    {tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH' ? 'Re-pair with New QR' : 'Scan New QR'}
+                    {tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH'
+                      ? 'Re-pair with New QR'
+                      : 'Scan New QR'}
                   </Text>
                 </Pressable>
                 {activePc && !isRevoked && tlsErrorCode !== 'CERTIFICATE_PIN_MISMATCH' && (
@@ -264,8 +256,8 @@ export default function ConnectionScreen() {
               <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
               <Text style={styles.emptyTitle}>No paired PCs yet</Text>
               <Text style={styles.emptyBody}>
-                Open TapBridge Desktop on your computer, click Pair New Device, and scan the QR
-                code with your phone.
+                Open TapBridge Desktop on your computer, click Pair New Device, and scan the QR code
+                with your phone.
               </Text>
             </View>
           ) : (
@@ -276,10 +268,7 @@ export default function ConnectionScreen() {
                 const isPcConnecting = isActive && status === 'connecting';
 
                 return (
-                  <View
-                    key={pc.pcId}
-                    style={[styles.pcCard, isActive && styles.pcCardActive]}
-                  >
+                  <View key={pc.pcId} style={[styles.pcCard, isActive && styles.pcCardActive]}>
                     <View style={styles.pcCardTop}>
                       <View style={styles.pcIconWrap}>
                         <Ionicons
@@ -300,15 +289,8 @@ export default function ConnectionScreen() {
                           Last connected: {formatTimestamp(pc.lastConnectedAt)}
                         </Text>
                       </View>
-                      <Pressable
-                        style={styles.infoIconBtn}
-                        onPress={() => setSecurityTarget(pc)}
-                      >
-                        <Ionicons
-                          name="shield-checkmark-outline"
-                          size={18}
-                          color={colors.accent}
-                        />
+                      <Pressable style={styles.infoIconBtn} onPress={() => setSecurityTarget(pc)}>
+                        <Ionicons name="shield-checkmark-outline" size={18} color={colors.accent} />
                       </Pressable>
                     </View>
 
@@ -337,10 +319,7 @@ export default function ConnectionScreen() {
                       <View style={styles.pcActions}>
                         {isPcConnected ? (
                           <>
-                            <Pressable
-                              style={styles.smallGhostBtn}
-                              onPress={disconnect}
-                            >
+                            <Pressable style={styles.smallGhostBtn} onPress={disconnect}>
                               <Text style={styles.smallGhostBtnText}>Disconnect</Text>
                             </Pressable>
                             <Pressable
@@ -402,7 +381,7 @@ export default function ConnectionScreen() {
         visible={Boolean(securityTarget)}
         pc={
           securityTarget
-            ? savedPcs.find((item) => item.pcId === securityTarget.pcId) ?? securityTarget
+            ? (savedPcs.find((item) => item.pcId === securityTarget.pcId) ?? securityTarget)
             : null
         }
         isConnected={
@@ -410,11 +389,7 @@ export default function ConnectionScreen() {
           activePc?.pcId === securityTarget?.pcId &&
           status === 'connected'
         }
-        isRevoked={
-          Boolean(securityTarget) &&
-          activePc?.pcId === securityTarget?.pcId &&
-          isRevoked
-        }
+        isRevoked={Boolean(securityTarget) && activePc?.pcId === securityTarget?.pcId && isRevoked}
         tlsPinMismatch={
           Boolean(securityTarget) &&
           activePc?.pcId === securityTarget?.pcId &&

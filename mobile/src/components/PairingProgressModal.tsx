@@ -46,7 +46,12 @@ export const PairingProgressModal = ({
   const completed = step === 'completed';
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={completed || failed ? onDone : onCancel}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={completed || failed ? onDone : onCancel}
+    >
       <View style={styles.backdrop}>
         <LinearGradient colors={[colors.panel, colors.bgElevated]} style={styles.card}>
           <View style={styles.heroIconWrap}>
@@ -84,18 +89,13 @@ export const PairingProgressModal = ({
               return (
                 <View key={item.key} style={styles.stepRow}>
                   <Ionicons
-                    name={done ? 'checkmark-circle' : current ? 'radio-button-on' : 'ellipse-outline'}
-                    size={16}
-                    color={
-                      done ? colors.success : current ? colors.accent : colors.textSecondary
+                    name={
+                      done ? 'checkmark-circle' : current ? 'radio-button-on' : 'ellipse-outline'
                     }
+                    size={16}
+                    color={done ? colors.success : current ? colors.accent : colors.textSecondary}
                   />
-                  <Text
-                    style={[
-                      styles.stepLabel,
-                      (done || current) && styles.stepLabelActive
-                    ]}
-                  >
+                  <Text style={[styles.stepLabel, (done || current) && styles.stepLabelActive]}>
                     {item.label}
                   </Text>
                 </View>

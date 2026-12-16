@@ -62,7 +62,10 @@ const loadOrCreateElectronMasterKey = (dataDir: string): string | undefined => {
         return rawHex.trim();
       }
     } catch (err) {
-      log('Failed to decrypt safeStorage master key:', err instanceof Error ? err.message : String(err));
+      log(
+        'Failed to decrypt safeStorage master key:',
+        err instanceof Error ? err.message : String(err)
+      );
       return undefined;
     }
   }
@@ -93,7 +96,9 @@ const buildFallbackState = (
     pairingTtlMs: 120_000,
     maxConnectionsPerDevice: 3,
     maxGlobalConnections: 24,
-    secretStorageBackend: safeStorage.isEncryptionAvailable() ? 'electron-safeStorage' : 'os-native',
+    secretStorageBackend: safeStorage.isEncryptionAvailable()
+      ? 'electron-safeStorage'
+      : 'os-native',
     port: 5050,
     ips: getLocalIps()
   }
@@ -132,7 +137,10 @@ const waitForServerIpc = (timeoutMs = 3500): Promise<boolean> => {
 const sendControlRequest = async (
   payload: Record<string, unknown>
 ): Promise<{ ok: boolean; data?: unknown; error?: string }> => {
-  if ((!serverProcess || !serverProcess.connected || !serverReady) && payload.action !== 'state.get') {
+  if (
+    (!serverProcess || !serverProcess.connected || !serverReady) &&
+    payload.action !== 'state.get'
+  ) {
     await restartQueue;
     if (!serverProcess || !serverProcess.connected || !serverReady) {
       await waitForServerIpc(3500);
@@ -495,7 +503,10 @@ const registerIpcHandlers = () => {
     const s = settings as Record<string, unknown>;
     if (typeof s.insecureDevTransport === 'boolean') {
       if (s.insecureDevTransport && app.isPackaged) {
-        return { ok: false, error: 'Insecure ws:// dev transport is disabled in packaged production builds' };
+        return {
+          ok: false,
+          error: 'Insecure ws:// dev transport is disabled in packaged production builds'
+        };
       }
       if (s.insecureDevTransport !== devInsecureOverride) {
         devInsecureOverride = s.insecureDevTransport;

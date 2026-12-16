@@ -27,7 +27,10 @@ export const LauncherTile = ({ item, onPress, onLongPress, onDrag }: Props) => {
   const displayIcon = useMemo(() => {
     if (item.kind !== 'website') return item.icon;
     if ('uri' in item.icon) return item.icon;
-    if (item.icon.set === 'Ionicons' && (item.icon.name === 'apps' || item.icon.name === 'globe-outline')) {
+    if (
+      item.icon.set === 'Ionicons' &&
+      (item.icon.name === 'apps' || item.icon.name === 'globe-outline')
+    ) {
       return buildWebsiteIcon(item.target) ?? item.icon;
     }
     return item.icon;
@@ -67,36 +70,36 @@ export const LauncherTile = ({ item, onPress, onLongPress, onDrag }: Props) => {
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-  tile: {
-    flex: 1,
-    aspectRatio: 1,
-    borderRadius: radius.xl,
-    backgroundColor: colors.panel,
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    padding: spacing.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...softShadow
-  },
-  iconWrap: {
-    height: 52,
-    width: 52,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.sm
-  },
-  label: {
-    ...typography.body,
-    color: colors.textPrimary,
-    textAlign: 'center'
-  },
-  dragHandle: {
-    position: 'absolute',
-    right: spacing.sm,
-    top: spacing.sm,
-    padding: 4
-  }
+    tile: {
+      flex: 1,
+      aspectRatio: 1,
+      borderRadius: radius.xl,
+      backgroundColor: colors.panel,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      padding: spacing.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...softShadow
+    },
+    iconWrap: {
+      height: 52,
+      width: 52,
+      borderRadius: 18,
+      backgroundColor: 'rgba(255,255,255,0.07)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing.sm
+    },
+    label: {
+      ...typography.body,
+      color: colors.textPrimary,
+      textAlign: 'center'
+    },
+    dragHandle: {
+      position: 'absolute',
+      right: spacing.sm,
+      top: spacing.sm,
+      padding: 4
+    }
   });

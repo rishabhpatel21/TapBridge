@@ -35,7 +35,9 @@ const sampleState = (state: string, qrPayload?: string): DesktopStatePayload => 
 });
 
 test('enrichStateWithQr renders QR only for active qr_generated sessions and clears expired/completed QR', async () => {
-  const active = await enrichStateWithQr(sampleState('qr_generated', 'tapbridge://pair?v=2&sid=123'));
+  const active = await enrichStateWithQr(
+    sampleState('qr_generated', 'tapbridge://pair?v=2&sid=123')
+  );
   assert.ok(active.pairing.qrDataUrl?.startsWith('data:image/png;base64,'));
 
   const expired = await enrichStateWithQr(sampleState('expired', 'tapbridge://pair?v=2&sid=123'));
@@ -78,7 +80,10 @@ test('validateDeviceRenameInput rejects invalid device IDs and empty/control-cha
 test('AUD-04: desktopBridge strictly validates IDs, TTLs, and QR data URIs', () => {
   assert.equal(validateDeviceId(' dev_0123456789abcdef '), 'dev_0123456789abcdef');
   assert.throws(() => validateDeviceId('dev_short'));
-  assert.equal(validateSessionId('0123456789abcdef0123456789abcdef'), '0123456789abcdef0123456789abcdef');
+  assert.equal(
+    validateSessionId('0123456789abcdef0123456789abcdef'),
+    '0123456789abcdef0123456789abcdef'
+  );
   assert.throws(() => validateSessionId('../etc/passwd'));
   assert.equal(clampPairingTtlMs(1000), 30_000);
   assert.equal(clampPairingTtlMs(9999999), 600_000);

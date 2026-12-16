@@ -41,7 +41,11 @@ const waitForNextMessage = (ws: WebSocket, predicate?: (msg: ServerMessage) => b
     ws.on('message', onMsg);
   });
 
-const sendAndWait = (ws: WebSocket, payload: unknown, predicate?: (msg: ServerMessage) => boolean) => {
+const sendAndWait = (
+  ws: WebSocket,
+  payload: unknown,
+  predicate?: (msg: ServerMessage) => boolean
+) => {
   const p = waitForNextMessage(ws, predicate);
   ws.send(JSON.stringify(payload));
   return p;
@@ -104,10 +108,19 @@ test('loadConfig rejects malformed configs, duplicate IDs, and invalid configure
 
 test('parseClientMessage rejects invalid launch schemas before execution layer', () => {
   assert.equal(parseClientMessage({ type: 'unknown' }).ok, false);
-  assert.equal(parseClientMessage({ type: 'launch', payload: { kind: 'shell', target: 'x' } }).ok, false);
+  assert.equal(
+    parseClientMessage({ type: 'launch', payload: { kind: 'shell', target: 'x' } }).ok,
+    false
+  );
   assert.equal(parseClientMessage({ type: 'launch', payload: { kind: 'website' } }).ok, false);
-  assert.equal(parseClientMessage({ type: 'launch', payload: { kind: 'app', id: 'vscode' } }).ok, true);
-  assert.equal(parseClientMessage({ type: 'pairing.request', payload: { protocolVersion: 2 } }).ok, false);
+  assert.equal(
+    parseClientMessage({ type: 'launch', payload: { kind: 'app', id: 'vscode' } }).ok,
+    true
+  );
+  assert.equal(
+    parseClientMessage({ type: 'pairing.request', payload: { protocolVersion: 2 } }).ok,
+    false
+  );
 });
 
 test('WebSocket integration: device auth, launcher authorization, target override protection, and status reporting', async () => {

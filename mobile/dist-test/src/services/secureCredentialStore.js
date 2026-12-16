@@ -85,7 +85,9 @@ const createSecureCredentialStore = (backend = defaultBackend) => ({
         if (!hex) {
             hex = new Array(16)
                 .fill(0)
-                .map(() => Math.floor(Math.random() * 256).toString(16).padStart(2, '0'))
+                .map(() => Math.floor(Math.random() * 256)
+                .toString(16)
+                .padStart(2, '0'))
                 .join('');
         }
         const fp = `mob_${hex}`;

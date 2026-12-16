@@ -62,7 +62,9 @@ const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredent
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed))
                 return [];
-            const cleaned = parsed.map(sanitizeRecord).filter((item) => Boolean(item));
+            const cleaned = parsed
+                .map(sanitizeRecord)
+                .filter((item) => Boolean(item));
             return sortPcs(cleaned);
         }
         catch {

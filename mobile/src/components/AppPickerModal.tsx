@@ -56,8 +56,7 @@ export const AppPickerModal = ({
     const needle = query.trim().toLowerCase();
     if (!needle) return apps;
     return apps.filter(
-      (app) =>
-        app.name.toLowerCase().includes(needle) || app.target.toLowerCase().includes(needle)
+      (app) => app.name.toLowerCase().includes(needle) || app.target.toLowerCase().includes(needle)
     );
   }, [apps, query]);
 
@@ -113,7 +112,13 @@ export const AppPickerModal = ({
               >
                 <Ionicons name="refresh-outline" size={16} color={colors.textPrimary} />
                 <Text style={styles.actionText}>
-                  {iconsLoading ? 'Loading...' : allIconsLoaded ? 'Refresh' : totalWithIcons === 0 ? 'Refresh' : 'Load Icons'}
+                  {iconsLoading
+                    ? 'Loading...'
+                    : allIconsLoaded
+                      ? 'Refresh'
+                      : totalWithIcons === 0
+                        ? 'Refresh'
+                        : 'Load Icons'}
                 </Text>
               </Pressable>
               <Pressable onPress={onClose} style={styles.closeButton}>
@@ -150,35 +155,33 @@ export const AppPickerModal = ({
                 </View>
               ) : null}
               <FlatList
-              data={filtered}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.list}
-              ListEmptyComponent={
-                <View style={styles.center}>
-                  <Text style={styles.muted}>No apps found.</Text>
-                </View>
-              }
-              renderItem={({ item }) => (
-                <Pressable
-                  style={styles.row}
-                  android_ripple={{ color: 'rgba(255,255,255,0.08)' }}
-                  onPress={() => onSelect(item)}
-                >
-                  <View style={styles.iconWrap}>
-                    {renderIcon(item)}
+                data={filtered}
+                keyExtractor={(item) => item.id}
+                contentContainerStyle={styles.list}
+                ListEmptyComponent={
+                  <View style={styles.center}>
+                    <Text style={styles.muted}>No apps found.</Text>
                   </View>
-                  <View style={styles.rowText}>
-                    <Text style={styles.rowTitle} numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    <Text style={styles.rowSubtitle} numberOfLines={1}>
-                      {item.target}
-                    </Text>
-                  </View>
-                  <Ionicons name="add-circle-outline" size={18} color={colors.textSecondary} />
-                </Pressable>
-              )}
-            />
+                }
+                renderItem={({ item }) => (
+                  <Pressable
+                    style={styles.row}
+                    android_ripple={{ color: 'rgba(255,255,255,0.08)' }}
+                    onPress={() => onSelect(item)}
+                  >
+                    <View style={styles.iconWrap}>{renderIcon(item)}</View>
+                    <View style={styles.rowText}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.rowSubtitle} numberOfLines={1}>
+                        {item.target}
+                      </Text>
+                    </View>
+                    <Ionicons name="add-circle-outline" size={18} color={colors.textSecondary} />
+                  </Pressable>
+                )}
+              />
             </>
           )}
         </View>
@@ -189,151 +192,151 @@ export const AppPickerModal = ({
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end'
-  },
-  sheet: {
-    backgroundColor: colors.panel,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    paddingBottom: spacing.xl,
-    maxHeight: '85%'
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 48,
-    height: 5,
-    borderRadius: 999,
-    backgroundColor: colors.outline,
-    marginTop: spacing.sm
-  },
-  header: {
-    padding: spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between'
-  },
-  headerActions: {
-    flexDirection: 'row',
-    gap: 16
-  },
-  title: {
-    ...typography.subtitle,
-    color: colors.textPrimary
-  },
-  subtitle: {
-    ...typography.label,
-    color: colors.textSecondary,
-    marginTop: 2
-  },
-  progressText: {
-    ...typography.label,
-    color: colors.textSecondary
-  },
-  actionButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.outline,
-    backgroundColor: colors.glass
-  },
-  actionButtonDisabled: {
-    opacity: 0.6
-  },
-  actionText: {
-    ...typography.label,
-    color: colors.textPrimary
-  },
-  closeButton: {
-    height: 32,
-    width: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.outline,
-    backgroundColor: colors.glass
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    backgroundColor: colors.glass,
-    paddingHorizontal: spacing.md,
-    height: 44
-  },
-  search: {
-    flex: 1,
-    color: colors.textPrimary
-  },
-  list: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.lg
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    backgroundColor: colors.glass,
-    marginBottom: spacing.sm
-  },
-  iconWrap: {
-    height: 40,
-    width: 40,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
-    borderColor: colors.outline,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: spacing.md
-  },
-  iconImage: {
-    width: 24,
-    height: 24,
-    resizeMode: 'contain'
-  },
-  iconFallback: {
-    ...typography.label,
-    color: colors.textPrimary
-  },
-  rowText: {
-    flex: 1
-  },
-  rowTitle: {
-    ...typography.body,
-    color: colors.textPrimary
-  },
-  rowSubtitle: {
-    ...typography.label,
-    color: colors.textSecondary
-  },
-  center: {
-    alignItems: 'center',
-    padding: spacing.lg
-  },
-  muted: {
-    ...typography.label,
-    color: colors.textSecondary,
-    marginTop: spacing.sm
-  },
-  error: {
-    ...typography.body,
-    color: colors.danger
-  }
+    backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.5)',
+      justifyContent: 'flex-end'
+    },
+    sheet: {
+      backgroundColor: colors.panel,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+      paddingBottom: spacing.xl,
+      maxHeight: '85%'
+    },
+    handle: {
+      alignSelf: 'center',
+      width: 48,
+      height: 5,
+      borderRadius: 999,
+      backgroundColor: colors.outline,
+      marginTop: spacing.sm
+    },
+    header: {
+      padding: spacing.lg,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between'
+    },
+    headerActions: {
+      flexDirection: 'row',
+      gap: 16
+    },
+    title: {
+      ...typography.subtitle,
+      color: colors.textPrimary
+    },
+    subtitle: {
+      ...typography.label,
+      color: colors.textSecondary,
+      marginTop: 2
+    },
+    progressText: {
+      ...typography.label,
+      color: colors.textSecondary
+    },
+    actionButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: colors.outline,
+      backgroundColor: colors.glass
+    },
+    actionButtonDisabled: {
+      opacity: 0.6
+    },
+    actionText: {
+      ...typography.label,
+      color: colors.textPrimary
+    },
+    closeButton: {
+      height: 32,
+      width: 32,
+      borderRadius: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: colors.outline,
+      backgroundColor: colors.glass
+    },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginHorizontal: spacing.lg,
+      marginBottom: spacing.md,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      backgroundColor: colors.glass,
+      paddingHorizontal: spacing.md,
+      height: 44
+    },
+    search: {
+      flex: 1,
+      color: colors.textPrimary
+    },
+    list: {
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.lg
+    },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      backgroundColor: colors.glass,
+      marginBottom: spacing.sm
+    },
+    iconWrap: {
+      height: 40,
+      width: 40,
+      borderRadius: 12,
+      backgroundColor: 'rgba(255,255,255,0.08)',
+      borderWidth: 1,
+      borderColor: colors.outline,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginRight: spacing.md
+    },
+    iconImage: {
+      width: 24,
+      height: 24,
+      resizeMode: 'contain'
+    },
+    iconFallback: {
+      ...typography.label,
+      color: colors.textPrimary
+    },
+    rowText: {
+      flex: 1
+    },
+    rowTitle: {
+      ...typography.body,
+      color: colors.textPrimary
+    },
+    rowSubtitle: {
+      ...typography.label,
+      color: colors.textSecondary
+    },
+    center: {
+      alignItems: 'center',
+      padding: spacing.lg
+    },
+    muted: {
+      ...typography.label,
+      color: colors.textSecondary,
+      marginTop: spacing.sm
+    },
+    error: {
+      ...typography.body,
+      color: colors.danger
+    }
   });

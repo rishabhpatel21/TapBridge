@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parsePairingQr } from '../src/services/qrParser';
 import { hmacSha256Hex } from '../src/services/cryptoHmac';
-import { createSecureCredentialStore, SecureStoreBackend } from '../src/services/secureCredentialStore';
+import {
+  createSecureCredentialStore,
+  SecureStoreBackend
+} from '../src/services/secureCredentialStore';
 import {
   AsyncStorageBackend,
   createSavedPcsStore,
@@ -165,7 +168,10 @@ test('parsePairingQr validates v3 SPKI URIs and rejects legacy, tampered, or ins
   if (!expired.ok) assert.equal(expired.code, 'expired');
 
   // Authority injection rejected
-  const authInject = parsePairingQr(validUri.replace('ip=192.168.1.25', 'ip=evil@192.168.1.25'), now);
+  const authInject = parsePairingQr(
+    validUri.replace('ip=192.168.1.25', 'ip=evil@192.168.1.25'),
+    now
+  );
   assert.equal(authInject.ok, false);
 
   // Plaintext ws:// rejected when disallowed
@@ -394,7 +400,11 @@ test('startPairingWithPc enforces native TLS verification before sending credent
   }
 
   // 2. Native TLS handshake errors block before any credentials/pairing messages are sent
-  for (const code of ['CERTIFICATE_PIN_MISMATCH', 'CERTIFICATE_EXPIRED', 'HOSTNAME_MISMATCH'] as const) {
+  for (const code of [
+    'CERTIFICATE_PIN_MISMATCH',
+    'CERTIFICATE_EXPIRED',
+    'HOSTNAME_MISMATCH'
+  ] as const) {
     const credStore = createSecureCredentialStore(makeMemorySecureStore());
     const pcStore = createSavedPcsStore(makeMemoryAsyncStorage(), credStore);
     const socket = new MockSecureSocket();
@@ -482,7 +492,13 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
   assert.equal(formatWebSocketUrl('wss', 'fd00::12', 8443), 'wss://[fd00::12]:8443');
   assert.equal(formatWebSocketUrl('wss', '[::1]', 8443), 'wss://[::1]:8443');
 
-  type AnyListener = (ev: { connectionId: string; code?: string | number; message?: string; reason?: string; data?: string }) => void;
+  type AnyListener = (ev: {
+    connectionId: string;
+    code?: string | number;
+    message?: string;
+    reason?: string;
+    data?: string;
+  }) => void;
   const listeners = new Map<keyof NativeTlsWsEvents, Set<AnyListener>>();
   let removedCount = 0;
 
@@ -496,10 +512,7 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
     },
     send: () => false,
     close: () => {},
-    addListener: <K extends keyof NativeTlsWsEvents>(
-      event: K,
-      listener: NativeTlsWsEvents[K]
-    ) => {
+    addListener: <K extends keyof NativeTlsWsEvents>(event: K, listener: NativeTlsWsEvents[K]) => {
       const set = listeners.get(event) ?? new Set<AnyListener>();
       const wrapped = listener as AnyListener;
       set.add(wrapped);

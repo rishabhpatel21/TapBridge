@@ -36,11 +36,7 @@ export class DeviceRegistry {
   private readonly ephemeral: boolean;
   private devices: PairedDeviceRecord[] = [];
 
-  constructor(options: {
-    dataDir: string;
-    secretStore: SecureSecretStore;
-    ephemeral?: boolean;
-  }) {
+  constructor(options: { dataDir: string; secretStore: SecureSecretStore; ephemeral?: boolean }) {
     this.filePath = path.join(options.dataDir, 'devices.json');
     this.secretStore = options.secretStore;
     this.ephemeral = Boolean(options.ephemeral);
@@ -188,7 +184,9 @@ export class DeviceRegistry {
     nonce: string;
     certFingerprint: string;
     proofHex: string;
-  }): { ok: true; device: PairedDeviceRecord } | { ok: false; reason: 'unknown' | 'revoked' | 'invalid' } {
+  }):
+    | { ok: true; device: PairedDeviceRecord }
+    | { ok: false; reason: 'unknown' | 'revoked' | 'invalid' } {
     const record = this.devices.find((d) => d.deviceId === input.deviceId);
     if (!record) {
       return { ok: false, reason: 'unknown' };
