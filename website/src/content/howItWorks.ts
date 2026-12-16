@@ -146,7 +146,32 @@ export const HOW_IT_WORKS = {
   ] satisfies readonly Step[]
 };
 
-/** How many screens each step has, in step order. */
-export const SCREEN_COUNTS: readonly number[] = HOW_IT_WORKS.steps.map(
-  (step) => step.screens.length
+export interface SequenceEntry {
+  stepIndex: number;
+  screenIndex: number;
+  pose: Pose;
+}
+
+/** A later screen of a step rests with the phone turned the other way, so each turn looks fresh. */
+export function screenPose(stepPose: Pose, screenIndex: number): Pose {
+  const sign = screenIndex % 2 === 0 ? 1 : -1;
+  return { yaw: stepPose.yaw * sign, pitch: stepPose.pitch, roll: stepPose.roll * sign };
+}
+
+/** Every screen of every step in scroll order. The phone rests on each, then turns to the next. */
+export const SCREEN_SEQUENCE: readonly SequenceEntry[] = HOW_IT_WORKS.steps.flatMap(
+  (step, stepIndex) =>
+    step.screens.map((_, screenIndex) => ({
+      stepIndex,
+      screenIndex,
+      pose: screenPose(step.pose, screenIndex)
+    }))
 );
+
+/** Where a screen sits in the whole sequence. */
+export function sequenceIndex(stepIndex: number, screenIndex: number): number {
+  const found = SCREEN_SEQUENCE.findIndex(
+    (entry) => entry.stepIndex === stepIndex && entry.screenIndex === screenIndex
+  );
+  return Math.max(0, found);
+}

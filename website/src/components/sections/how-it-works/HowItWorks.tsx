@@ -4,16 +4,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PhoneFrame } from '@/components/ui/PhoneFrame';
 import { Section } from '@/components/ui/Section';
 import { SectionHeading } from '@/components/ui/SectionHeading';
-import { HOW_IT_WORKS, SCREEN_COUNTS, type Companion } from '@/content/howItWorks';
-import { pinnedProgress, restProgress, smoothProgress, stepFrame, stepLengths } from '@/lib/steps';
+import { HOW_IT_WORKS, SCREEN_SEQUENCE, sequenceIndex, type Companion } from '@/content/howItWorks';
+import { pinnedProgress, restProgress, smoothProgress, stepFrame } from '@/lib/steps';
 import { Phone3D } from './Phone3D';
 import { StepsCarousel } from './StepsCarousel';
 import styles from './HowItWorks.module.css';
 
 const { steps } = HOW_IT_WORKS;
-const POSES = steps.map((step) => step.pose);
-/** Total scroll length of the pinned story, in step units, for the section's height. */
-const STEP_UNITS = stepLengths(SCREEN_COUNTS).reduce((sum, length) => sum + length, 0);
+/** The phone rests on every screen, not only every step, and turns between them. */
+const POSES = SCREEN_SEQUENCE.map((entry) => entry.pose);
 const SHEEN_DEG_PER_UNIT = Math.PI / 180;
 /** Longest frame the smoothing will count, so a stalled tab does not jump on return. */
 const MAX_FRAME_MS = 64;
@@ -64,7 +63,9 @@ export function HowItWorks() {
     };
 
     const paint = (progress: number) => {
-      const next = stepFrame(progress, POSES, SCREEN_COUNTS);
+      const next = stepFrame(progress, POSES);
+      const entry = SCREEN_SEQUENCE[next.index];
+      if (!entry) return;
       const { pose } = next;
       stage.style.setProperty('--yaw', `${pose.yaw.toFixed(2)}deg`);
       stage.style.setProperty('--pitch', `${pose.pitch.toFixed(2)}deg`);
@@ -73,8 +74,8 @@ export function HowItWorks() {
         '--sheen',
         Math.abs(Math.sin(pose.yaw * SHEEN_DEG_PER_UNIT)).toFixed(3)
       );
-      setActive((current) => (current === next.index ? current : next.index));
-      setSub((current) => (current === next.sub ? current : next.sub));
+      setActive((current) => (current === entry.stepIndex ? current : entry.stepIndex));
+      setSub((current) => (current === entry.screenIndex ? current : entry.screenIndex));
     };
 
     /** Glides the shown progress toward the scroll position, so wheel notches do not jump. */
@@ -111,7 +112,7 @@ export function HowItWorks() {
     if (!root) return;
     const travel = root.offsetHeight - window.innerHeight;
     const top = root.getBoundingClientRect().top + window.scrollY;
-    window.scrollTo({ top: top + restProgress(index, steps.length, SCREEN_COUNTS) * travel });
+    window.scrollTo({ top: top + restProgress(sequenceIndex(index, 0), POSES.length) * travel });
   }, []);
 
   return (
@@ -120,7 +121,7 @@ export function HowItWorks() {
       ref={rootRef}
       aria-labelledby="how-title"
       className={styles.root}
-      style={{ '--step-units': STEP_UNITS.toFixed(3) } as React.CSSProperties}
+      style={{ '--step-units': POSES.length } as React.CSSProperties}
     >
       <div className={styles.pin}>
         <div className={styles.text}>

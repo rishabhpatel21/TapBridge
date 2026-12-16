@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FAQ } from './faq';
 import { FEATURES } from './features';
-import { HOW_IT_WORKS, SCREEN_COUNTS } from './howItWorks';
+import { HOW_IT_WORKS, SCREEN_SEQUENCE, screenPose, sequenceIndex } from './howItWorks';
 import { FOOTER_COLUMNS, NAV_LINKS } from './navigation';
 import { lightVariant } from '../lib/screens';
 import { SCREENS } from './screens';
@@ -67,8 +67,23 @@ describe('how it works steps', () => {
     }
   });
 
-  it('reports the screen count of each step', () => {
-    expect(SCREEN_COUNTS).toEqual(steps.map((step) => step.screens.length));
+  it('lists every screen once, in step order', () => {
+    expect(SCREEN_SEQUENCE).toHaveLength(steps.reduce((sum, step) => sum + step.screens.length, 0));
+    expect(SCREEN_SEQUENCE[0]).toMatchObject({ stepIndex: 0, screenIndex: 0 });
+    expect(SCREEN_SEQUENCE[SCREEN_SEQUENCE.length - 1]?.stepIndex).toBe(steps.length - 1);
+  });
+
+  it('maps a step and screen to its position in the sequence', () => {
+    expect(sequenceIndex(0, 0)).toBe(0);
+    expect(sequenceIndex(1, 0)).toBe(steps[0]!.screens.length);
+    expect(sequenceIndex(9, 9)).toBe(0);
+  });
+
+  it('turns the opposite way on every other screen', () => {
+    const pose = steps[0]!.pose;
+    expect(screenPose(pose, 0).yaw).toBe(pose.yaw);
+    expect(screenPose(pose, 1).yaw).toBe(-pose.yaw);
+    expect(screenPose(pose, 1).pitch).toBe(pose.pitch);
   });
 
   it('shows a companion card only on a screen the step has', () => {

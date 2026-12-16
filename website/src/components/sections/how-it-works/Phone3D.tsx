@@ -1,8 +1,7 @@
 import Image from 'next/image';
 import { LogoMark } from '@/components/ui/Logo';
 import { lightVariant } from '@/lib/screens';
-import type { Step, StepScreen } from '@/content/howItWorks';
-import { screensBefore } from '@/lib/steps';
+import { sequenceIndex, type Step, type StepScreen } from '@/content/howItWorks';
 import styles from './Phone3D.module.css';
 
 const SCREEN_WIDTH_PX = 780;
@@ -38,8 +37,7 @@ function screenLayers(steps: readonly Step[]): ScreenLayer[] {
 /** A phone built from CSS 3D layers, so it can turn all the way round. */
 export function Phone3D({ steps, active, sub }: Phone3DProps) {
   const layers = screenLayers(steps);
-  const counts = steps.map((step) => step.screens.length);
-  const top = screensBefore(active, counts) + sub;
+  const top = sequenceIndex(active, sub);
   return (
     <div className={styles.body} data-phone-body>
       {Array.from({ length: SLICE_COUNT }, (_, slice) => (

@@ -5,9 +5,7 @@ import {
   easeInOut,
   pinnedProgress,
   restProgress,
-  screensBefore,
   smoothProgress,
-  stepLengths,
   stepFrame,
   swipeFrame,
   type Pose
@@ -147,67 +145,5 @@ describe('swipeFrame', () => {
     expect(swipeFrame(-3, POSES).index).toBe(0);
     expect(swipeFrame(99, POSES).index).toBe(POSES.length - 1);
     expect(swipeFrame(1, []).index).toBe(0);
-  });
-});
-
-describe('steps with several screens', () => {
-  const COUNTS = [3, 1, 2];
-  const total = stepLengths(COUNTS).reduce((sum, length) => sum + length, 0);
-  const at = (units: number) => units / total;
-
-  it('gives a step more scroll for each extra screen', () => {
-    const [long, short, medium] = stepLengths(COUNTS);
-    expect(long).toBeGreaterThan(medium ?? 0);
-    expect(medium).toBeGreaterThan(short ?? 0);
-    expect(stepLengths([1])[0]).toBeCloseTo(1, 10);
-  });
-
-  it('shows each screen in turn while the phone rests', () => {
-    expect(stepFrame(at(0.1), POSES, COUNTS).sub).toBe(0);
-    expect(stepFrame(at(HOLD_RATIO + 0.1), POSES, COUNTS).sub).toBe(1);
-    expect(stepFrame(at(2 * HOLD_RATIO + 0.1), POSES, COUNTS).sub).toBe(2);
-    const resting = stepFrame(at(2 * HOLD_RATIO + 0.1), POSES, COUNTS);
-    expect(resting.index).toBe(0);
-    expect(resting.flip).toBe(0);
-    expect(resting.pose).toEqual(POSES[0]);
-  });
-
-  it('finishes the last screen before the phone turns, then starts the next step on its first', () => {
-    const turning = stepFrame(at(3 * HOLD_RATIO + 0.1), POSES, COUNTS);
-    expect(turning.flip).toBeGreaterThan(0);
-    expect(turning.index).toBe(0);
-    expect(turning.sub).toBe(2);
-    const landed = stepFrame(at(stepLengths(COUNTS)[0] ?? 0) + 0.0001, POSES, COUNTS);
-    expect(landed.index).toBe(1);
-    expect(landed.sub).toBe(0);
-    expect(landed.flip).toBe(0);
-  });
-
-  it('switches to the next steps first screen halfway through the turn', () => {
-    const base = 3 * HOLD_RATIO;
-    const after = stepFrame(at(base + (1 - HOLD_RATIO) * 0.6), POSES, COUNTS);
-    expect(after.index).toBe(1);
-    expect(after.sub).toBe(0);
-  });
-
-  it('rests on the last screen of the last step at the end', () => {
-    const end = stepFrame(1, POSES, COUNTS);
-    expect(end.index).toBe(2);
-    expect(end.sub).toBe(1);
-  });
-
-  it('lands each dash inside the first screen of its step', () => {
-    for (let index = 0; index < POSES.length; index += 1) {
-      const frame = stepFrame(restProgress(index, POSES.length, COUNTS), POSES, COUNTS);
-      expect(frame.index).toBe(index);
-      expect(frame.sub).toBe(0);
-      expect(frame.flip).toBe(0);
-    }
-  });
-
-  it('counts the screens before a step, treating an empty step as one', () => {
-    expect(screensBefore(0, COUNTS)).toBe(0);
-    expect(screensBefore(2, COUNTS)).toBe(4);
-    expect(screensBefore(2, [0, 0, 1])).toBe(2);
   });
 });
