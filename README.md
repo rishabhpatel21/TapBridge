@@ -53,7 +53,7 @@ npx expo start --dev-client
 ## Pairing & Authentication Workflow
 
 1. Open **TapBridge Desktop** and go to **Pair New Device** -> click **Generate Pairing QR**.
-2. Open **TapBridge Mobile** -> tap **Scan Pairing QR** (or **Manual Pair** -> paste `tapbridge://pair?v=2&...` URI).
+2. Open **TapBridge Mobile** -> tap **Scan Pairing QR** (or **Manual Pair** -> paste `tapbridge://pair?v=3&...` URI).
 3. Mobile verifies the PC identity & TLS certificate fingerprint (`fp`) embedded in the 2-minute single-use QR payload and submits an approval request.
 4. On **TapBridge Desktop**, verify the device name/platform/fingerprint in the incoming approval modal and click **Approve** (or **Reject**).
 5. The PC issues a unique per-device credential, which Mobile stores in OS **SecureStore** (Android Keystore / iOS Keychain). Subsequent connections use HMAC-SHA256 challenge-response authentication.
@@ -68,7 +68,6 @@ npx expo start --dev-client
 ```json
 {
   "port": 5050,
-  "allowUnregistered": false,
   "allowUnregisteredWebsites": false,
   "pairingEnabled": true,
   "pairingTtlMs": 120000,
@@ -79,6 +78,7 @@ npx expo start --dev-client
 
 Key options (`ServerConfig`):
 - `port`: WebSocket server listening port (default `5050`).
+- `allowUnregisteredWebsites`: Allow websites that are not listed in `launchers` (arbitrary application targets are always disabled).
 - `pairingEnabled`: Enables or disables new pairing sessions cleanly.
 - `pairingTtlMs`: QR pairing session lifetime in milliseconds (`30000`–`600000`, default `120000` / 2 minutes).
 - `insecureDevTransport`: Must remain `false` for encrypted `wss://`. Set `true` (or env `TAPBRIDGE_DEV_INSECURE_WS=1`) **only** for explicit local `ws://` development when self-signed cert installation on mobile is impractical.

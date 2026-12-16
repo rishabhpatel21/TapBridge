@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { StatusVariant } from '../components/StatusPill';
 import { hmacSha256Hex } from '../services/cryptoHmac';
 import { isInsecureDevWsAllowed, isValidSpkiPin } from '../services/qrParser';
+import { reconnectDelayMs, shouldResumeOnForeground } from '../services/reconnectPolicy';
 import { secureCredentialStore } from '../services/secureCredentialStore';
 import {
   createSecureWebSocketClient,
@@ -237,7 +239,7 @@ export const useWebSocketClient = ({
       const scheduleReconnect = () => {
         if (!shouldReconnectRef.current || gen !== connectionGenRef.current) return;
         const attempt = reconnectAttemptRef.current;
-        const delay = Math.min(1000 * Math.pow(2, attempt), 8000);
+        const delay = reconnectDelayMs(attempt);
         reconnectAttemptRef.current = attempt + 1;
         setStatus('connecting');
         setConnectionPhase('reconnecting');
@@ -430,6 +432,25 @@ export const useWebSocketClient = ({
     }
     return client.send(JSON.stringify(message));
   }, []);
+
+  useEffect(() => {
+    let previousAppState: string = AppState.currentState ?? 'active';
+    const subscription = AppState.addEventListener('change', (nextAppState) => {
+      const resume = shouldResumeOnForeground({
+        appState: nextAppState,
+        previousAppState,
+        wantsConnection: shouldReconnectRef.current,
+        authenticated: authenticatedRef.current
+      });
+      previousAppState = nextAppState;
+      const pc = targetPcRef.current;
+      if (!resume || !pc) return;
+      // The OS may have suspended the socket; skip any pending backoff and retry now.
+      reconnectAttemptRef.current = 0;
+      void openConnection(pc);
+    });
+    return () => subscription.remove();
+  }, [openConnection]);
 
   useEffect(() => {
     if (autoConnect && targetPc) {
