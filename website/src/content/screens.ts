@@ -33,10 +33,34 @@ export const SCREENS = {
       shape: 'landscape'
     },
     {
-      src: '/screens/desktop-settings.webp',
-      alt: 'The TapBridge desktop Settings screen with options for what phones can do',
-      caption: 'You decide what phones can do',
-      shape: 'desktop'
+      src: '/screens/landscape-home.webp',
+      alt: 'Home screen with app tiles on a phone turned sideways',
+      caption: 'Home, sideways',
+      shape: 'landscape'
+    },
+    {
+      src: '/screens/landscape-add-apps.webp',
+      alt: 'Add apps screen on a phone turned sideways',
+      caption: 'Add apps, sideways',
+      shape: 'landscape'
+    },
+    {
+      src: '/screens/landscape-edit-tile.webp',
+      alt: 'Edit tile sheet on a phone turned sideways',
+      caption: 'Edit a tile, sideways',
+      shape: 'landscape'
+    },
+    {
+      src: '/screens/landscape-feedback.webp',
+      alt: 'Home screen on a phone turned sideways with a message that Spotify opened on the PC',
+      caption: 'Launch feedback, sideways',
+      shape: 'landscape'
+    },
+    {
+      src: '/screens/landscape-nearby.webp',
+      alt: 'Nearby PCs screen on a phone turned sideways',
+      caption: 'Nearby PCs, sideways',
+      shape: 'landscape'
     },
     { src: '/screens/welcome.webp', alt: 'Welcome screen', caption: 'Pair with your PC' }
   ] satisfies readonly ScreenSlide[]
