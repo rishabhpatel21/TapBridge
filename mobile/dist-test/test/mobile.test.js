@@ -11,6 +11,7 @@ const cryptoHmac_1 = require("../src/services/cryptoHmac");
 const secureCredentialStore_1 = require("../src/services/secureCredentialStore");
 const savedPcsStore_1 = require("../src/services/savedPcsStore");
 const pairingService_1 = require("../src/services/pairingService");
+const reconnectPolicy_1 = require("../src/services/reconnectPolicy");
 const secureWebSocket_1 = require("../src/services/secureWebSocket");
 const launcherCategories_1 = require("../src/services/launcherCategories");
 const appPickerList_1 = require("../src/services/appPickerList");
@@ -466,6 +467,24 @@ class MockSecureSocket {
     finally {
         (0, secureWebSocket_1.setNativeTlsWsModuleForTest)(null);
     }
+});
+(0, node_test_1.default)('reconnectDelayMs doubles per attempt and caps at the maximum', () => {
+    strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(0), 1_000);
+    strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(1), 2_000);
+    strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(3), 8_000);
+    strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(20), reconnectPolicy_1.RECONNECT_MAX_DELAY_MS);
+});
+(0, node_test_1.default)('reconnectDelayMs treats invalid attempts as the first attempt', () => {
+    strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(-4), 1_000);
+    strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(Number.NaN), 1_000);
+});
+(0, node_test_1.default)('shouldResumeOnForeground only fires on a background-to-active change while unauthenticated', () => {
+    const base = { appState: 'active', previousAppState: 'background', wantsConnection: true, authenticated: false };
+    strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)(base), true);
+    strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)({ ...base, previousAppState: 'active' }), false);
+    strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)({ ...base, appState: 'background' }), false);
+    strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)({ ...base, wantsConnection: false }), false);
+    strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)({ ...base, authenticated: true }), false);
 });
 const makeItem = (id, category) => ({
     id,

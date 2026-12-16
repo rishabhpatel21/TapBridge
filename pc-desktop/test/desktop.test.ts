@@ -91,3 +91,38 @@ test('AUD-04: desktopBridge strictly validates IDs, TTLs, and QR data URIs', () 
   assert.equal(isSafeQrDataUrl('data:image/png;base64,iVBORw0KGgo='), true);
   assert.equal(isSafeQrDataUrl('javascript:alert(1)'), false);
 });
+
+test('validators reject non-string input before it reaches the server', () => {
+  assert.throws(() => validateDeviceId(undefined));
+  assert.throws(() => validateDeviceId({ toString: () => 'dev_0123456789abcdef' }));
+  assert.throws(() => validateSessionId(null));
+  assert.throws(() => validateSessionId(42));
+  assert.throws(() => validateDeviceRenameInput('dev_0123456789abcdef', 'x'.repeat(81)), /1 and 80/);
+});
+
+test('clampPairingTtlMs leaves an omitted TTL unset and rejects non-numeric values', () => {
+  assert.equal(clampPairingTtlMs(undefined), undefined);
+  assert.throws(() => clampPairingTtlMs(Number.NaN));
+  assert.throws(() => clampPairingTtlMs({}));
+});
+
+test('enrichStateWithQr drops the QR image when generation fails', async () => {
+  const state = sampleState('qr_generated', 'tapbridge://pair?v=3&sid=123');
+  const result = await enrichStateWithQr(state, async () => {
+    throw new Error('qr failed');
+  });
+  assert.equal(result.pairing.qrDataUrl, undefined);
+  assert.equal(result.pairing.state, 'qr_generated');
+});
+
+test('PairingActionGuard allows a retry after the previous action failed', async () => {
+  const guard = new PairingActionGuard();
+  await assert.rejects(
+    guard.runOnce('0123456789abcdef0123456789abcdef', async () => {
+      throw new Error('boom');
+    }),
+    /boom/
+  );
+  const retry = await guard.runOnce('0123456789abcdef0123456789abcdef', async () => 'ok');
+  assert.equal(retry, 'ok');
+});

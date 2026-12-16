@@ -15,12 +15,12 @@
     "format:check": "prettier --check \"src/**/*.{ts,js,cjs}\" \"test/**/*.ts\""
   },
   "dependencies": {
-    "electron": "^31.2.0",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^20.12.12",
+    "electron": "^31.2.0",
     "electron-builder": "^24.13.3",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",

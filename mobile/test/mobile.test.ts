@@ -15,6 +15,11 @@ import {
 } from '../src/services/savedPcsStore';
 import { startPairingWithPc } from '../src/services/pairingService';
 import {
+  reconnectDelayMs,
+  RECONNECT_MAX_DELAY_MS,
+  shouldResumeOnForeground
+} from '../src/services/reconnectPolicy';
+import {
   createSecureWebSocketClient,
   formatWebSocketUrl,
   SecureWebSocketClient,
@@ -558,6 +563,27 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
   } finally {
     setNativeTlsWsModuleForTest(null);
   }
+});
+
+test('reconnectDelayMs doubles per attempt and caps at the maximum', () => {
+  assert.equal(reconnectDelayMs(0), 1_000);
+  assert.equal(reconnectDelayMs(1), 2_000);
+  assert.equal(reconnectDelayMs(3), 8_000);
+  assert.equal(reconnectDelayMs(20), RECONNECT_MAX_DELAY_MS);
+});
+
+test('reconnectDelayMs treats invalid attempts as the first attempt', () => {
+  assert.equal(reconnectDelayMs(-4), 1_000);
+  assert.equal(reconnectDelayMs(Number.NaN), 1_000);
+});
+
+test('shouldResumeOnForeground only fires on a background-to-active change while unauthenticated', () => {
+  const base = { appState: 'active', previousAppState: 'background', wantsConnection: true, authenticated: false };
+  assert.equal(shouldResumeOnForeground(base), true);
+  assert.equal(shouldResumeOnForeground({ ...base, previousAppState: 'active' }), false);
+  assert.equal(shouldResumeOnForeground({ ...base, appState: 'background' }), false);
+  assert.equal(shouldResumeOnForeground({ ...base, wantsConnection: false }), false);
+  assert.equal(shouldResumeOnForeground({ ...base, authenticated: true }), false);
 });
 
 const makeItem = (id: string, category?: LauncherItem['category']): LauncherItem => ({
