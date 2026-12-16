@@ -10,6 +10,7 @@ import {
   validateDeviceRenameInput,
   validateSessionId
 } from '../src/desktopBridge';
+import { HIDDEN_LAUNCH_FLAG, canConfigureLoginItem, isHiddenLaunch } from '../src/backgroundMode';
 
 const sampleState = (state: string, qrPayload?: string): DesktopStatePayload => ({
   serverStatus: 'running',
@@ -90,6 +91,18 @@ test('AUD-04: desktopBridge strictly validates IDs, TTLs, and QR data URIs', () 
   assert.throws(() => clampPairingTtlMs('abc'));
   assert.equal(isSafeQrDataUrl('data:image/png;base64,iVBORw0KGgo='), true);
   assert.equal(isSafeQrDataUrl('javascript:alert(1)'), false);
+});
+
+test('canConfigureLoginItem is limited to packaged Windows and macOS builds', () => {
+  assert.equal(canConfigureLoginItem({ platform: 'win32', isPackaged: true }), true);
+  assert.equal(canConfigureLoginItem({ platform: 'darwin', isPackaged: true }), true);
+  assert.equal(canConfigureLoginItem({ platform: 'linux', isPackaged: true }), false);
+  assert.equal(canConfigureLoginItem({ platform: 'win32', isPackaged: false }), false);
+});
+
+test('isHiddenLaunch detects the sign-in startup flag', () => {
+  assert.equal(isHiddenLaunch(['TapBridge.exe', HIDDEN_LAUNCH_FLAG]), true);
+  assert.equal(isHiddenLaunch(['TapBridge.exe']), false);
 });
 
 test('validators reject non-string input before it reaches the server', () => {

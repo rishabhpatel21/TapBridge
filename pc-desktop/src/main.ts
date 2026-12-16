@@ -14,6 +14,7 @@ import {
   validateSessionId
 } from './desktopBridge';
 import { TrayController, createTray, defaultAssetPath } from './tray';
+import { HIDDEN_LAUNCH_FLAG, canConfigureLoginItem, isHiddenLaunch } from './backgroundMode';
 
 let mainWindow: BrowserWindow | null = null;
 let trayController: TrayController | null = null;
@@ -595,21 +596,32 @@ app.whenReady().then(() => {
     callback(false);
   });
   registerIpcHandlers();
-  createWindow();
+  let startHidden = false;
   try {
     trayController = createTray({
       preloadPath: path.join(__dirname, '../src/preload.js'),
       pagePath: path.join(__dirname, '../src/renderer/tray.html'),
       iconPath: defaultAssetPath('tray.png'),
       showMain: showMainWindow,
-      quit: () => app.quit()
+      quit: () => app.quit(),
+      loginItem: canConfigureLoginItem({ platform: process.platform, isPackaged: app.isPackaged })
+        ? {
+            isEnabled: () => app.getLoginItemSettings().openAtLogin,
+            setEnabled: (enabled) =>
+              app.setLoginItemSettings({ openAtLogin: enabled, args: enabled ? [HIDDEN_LAUNCH_FLAG] : [] })
+          }
+        : undefined
     });
+    startHidden = isHiddenLaunch(process.argv);
   } catch (error) {
     log(
       'Tray unavailable, closing the window will quit:',
       error instanceof Error ? error.message : error
     );
     trayController = null;
+  }
+  if (!startHidden) {
+    createWindow();
   }
   startServer();
   app.on('activate', () => {
@@ -630,6 +642,13 @@ app.on('before-quit', () => {
   trayController?.destroy();
   stopServer();
 });
+
+// Keep a single running copy; a second launch brings the existing window forward.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showMainWindow);
+}
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {

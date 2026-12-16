@@ -1,4 +1,5 @@
 import { BrowserWindow, Menu, Tray, nativeImage, screen } from 'electron';
+import type { MenuItemConstructorOptions } from 'electron';
 import path from 'path';
 import { computePopoverPosition } from './trayPosition';
 
@@ -11,6 +12,8 @@ export type TrayOptions = {
   iconPath: string;
   showMain: () => void;
   quit: () => void;
+  /** Optional "start when I sign in" toggle; omitted where unsupported. */
+  loginItem?: { isEnabled: () => boolean; setEnabled: (enabled: boolean) => void };
 };
 
 export type TrayController = {
@@ -78,9 +81,21 @@ export const createTray = (options: TrayOptions): TrayController => {
   };
 
   tray.on('click', togglePopover);
+  const loginItem = options.loginItem;
+  const loginItemEntries: MenuItemConstructorOptions[] = loginItem
+    ? [
+        {
+          label: 'Start when I sign in',
+          type: 'checkbox',
+          checked: loginItem.isEnabled(),
+          click: (item) => loginItem.setEnabled(item.checked)
+        }
+      ]
+    : [];
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open TapBridge', click: options.showMain },
+      ...loginItemEntries,
       { type: 'separator' },
       { label: 'Quit', click: options.quit }
     ])
