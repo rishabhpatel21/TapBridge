@@ -23,7 +23,7 @@ interface ScreenLayer {
   position: number;
 }
 
-/** Every screen of every step as one stack. A later screen sits above, and covers, an earlier one. */
+/** Every screen of every step, so each image is loaded once and swapped by opacity. */
 function screenLayers(steps: readonly Step[]): ScreenLayer[] {
   const layers: ScreenLayer[] = [];
   steps.forEach((step, stepIndex) => {
@@ -54,7 +54,7 @@ export function Phone3D({ steps, active, sub }: Phone3DProps) {
           {layers.map(({ key, screen, position }) => {
             const shown = position === top;
             return (
-              <span key={key} className={styles.shot} data-covering={position <= top}>
+              <span key={key} className={styles.shot} data-shown={shown}>
                 <Image
                   src={screen.src}
                   alt={shown ? screen.alt : ''}
