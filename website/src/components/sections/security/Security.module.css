@@ -91,9 +91,16 @@
   }
 }
 
+@media (min-width: 700px) and (max-width: 999px) {
+  /* An odd last point fills the row instead of leaving a gap. */
+  .point:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (min-width: 1000px) {
   .points {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: var(--space-6);
   }
 }

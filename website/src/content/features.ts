@@ -1,5 +1,15 @@
 export type FeatureIcon =
-  'apps' | 'shield' | 'pcs' | 'pages' | 'theme' | 'approve' | 'feedback' | 'network';
+  | 'apps'
+  | 'shield'
+  | 'pcs'
+  | 'pages'
+  | 'theme'
+  | 'approve'
+  | 'feedback'
+  | 'network'
+  | 'controls'
+  | 'discovery'
+  | 'logs';
 
 export interface Feature {
   icon: FeatureIcon;
@@ -11,6 +21,21 @@ export const FEATURES = {
   eyebrow: 'Features',
   title: 'Everything you need, nothing you do not',
   items: [
+    {
+      icon: 'controls',
+      title: 'Control your PC',
+      body: 'Play, pause, skip and change the volume. Lock and sleep ask you to confirm, and stay off until you turn them on.'
+    },
+    {
+      icon: 'discovery',
+      title: 'Find your PC on Wi-Fi',
+      body: 'Optional and off by default. Phones see only a short code and the port. A new PC still needs its QR code.'
+    },
+    {
+      icon: 'logs',
+      title: 'Activity log',
+      body: 'See what your phones did on this PC. Logs stay on the PC and never contain secrets.'
+    },
     {
       icon: 'apps',
       title: 'Your apps appear automatically',

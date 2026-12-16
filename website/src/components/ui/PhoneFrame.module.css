@@ -20,3 +20,13 @@
 :global(:root[data-theme='light']) .dark {
   display: none;
 }
+
+/* The sideways phone is the same screenshot turned, so it has the same bezel. */
+.landscape {
+  aspect-ratio: 844 / 390;
+  border-radius: 6.5% / 14%;
+}
+
+.landscape .screen {
+  border-radius: 5.8% / 12.5%;
+}

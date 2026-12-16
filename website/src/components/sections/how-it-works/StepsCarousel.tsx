@@ -25,6 +25,7 @@ export function StepsCarousel() {
   const stageRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLUListElement>(null);
   const [active, setActive] = useState(0);
+  const [shownScreen, setShownScreen] = useState({ step: 0, screen: 0 });
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -68,6 +69,9 @@ export function StepsCarousel() {
     };
   }, []);
 
+  // A swipe to another step always starts that step on its first screen.
+  const sub = shownScreen.step === active ? shownScreen.screen : 0;
+
   const goTo = useCallback((index: number) => {
     const scroller = scrollerRef.current;
     const slide = scroller?.children[index] as HTMLElement | undefined;
@@ -93,7 +97,7 @@ export function StepsCarousel() {
           <div className={styles.glow} aria-hidden="true" />
           <div className={styles.float}>
             <div className={styles.perspective}>
-              <Phone3D steps={steps} active={active} />
+              <Phone3D steps={steps} active={active} sub={sub} />
             </div>
             <div className={styles.shadow} aria-hidden="true" />
           </div>
@@ -105,6 +109,23 @@ export function StepsCarousel() {
               <p className={styles.label}>{step.label}</p>
               <h3 className={styles.title}>{step.title}</h3>
               <p className={styles.body}>{step.body}</p>
+              {step.note ? <p className={styles.note}>{step.note}</p> : null}
+              {step.screens.length > 1 ? (
+                <div className={styles.screens} role="group" aria-label="Screens in this step">
+                  {step.screens.map((screen, screenIndex) => (
+                    <button
+                      key={screen.caption}
+                      type="button"
+                      className={styles.screenButton}
+                      data-active={index === active && screenIndex === sub}
+                      aria-pressed={index === active && screenIndex === sub}
+                      onClick={() => setShownScreen({ step: index, screen: screenIndex })}
+                    >
+                      {screen.caption}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>

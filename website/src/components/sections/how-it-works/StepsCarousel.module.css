@@ -198,3 +198,37 @@
     transition: none;
   }
 }
+
+.note {
+  max-width: 34ch;
+  margin: var(--space-2) auto 0;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+/* Tap a screen name to show it. The chosen screen slides up over the one before. */
+.screens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: center;
+  margin-top: var(--space-3);
+}
+
+.screenButton {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.screenButton[data-active='true'] {
+  border-color: var(--color-accent-2);
+  color: var(--color-text);
+}
