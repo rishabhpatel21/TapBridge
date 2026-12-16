@@ -1,5 +1,6 @@
 import { ClientMessage } from './types';
 import { isSystemAction } from './systemActions';
+import { isValidVolumeLevel } from './volumeControl';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -111,6 +112,17 @@ export const parseClientMessage = (
       ok: true,
       message: { type: 'system_action', payload: { action: value.payload.action } }
     };
+  }
+
+  if (type === 'volume.get') {
+    return { ok: true, message: { type: 'volume.get' } };
+  }
+
+  if (type === 'volume.set') {
+    if (!isObject(value.payload) || !isValidVolumeLevel(value.payload.level)) {
+      return { ok: false, error: 'Invalid volume level' };
+    }
+    return { ok: true, message: { type: 'volume.set', payload: { level: value.payload.level } } };
   }
 
   if (type === 'launch') {
