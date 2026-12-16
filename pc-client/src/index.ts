@@ -32,6 +32,7 @@ import { MasterKeyProvider, SecureSecretStore } from './secureStore';
 import { loadOrCreateTlsIdentity } from './tlsIdentity';
 import { DeviceRegistry } from './deviceRegistry';
 import { PairingManager, PROTOCOL_VERSION } from './pairingManager';
+import { createLoggerFromEnv } from './logger';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
@@ -40,8 +41,11 @@ export { parseClientMessage } from './protocol';
 
 const CONFIG_PATH = process.env.TAPBRIDGE_CONFIG || path.resolve(process.cwd(), 'config.json');
 
-const log = (...args: unknown[]) => {
-  console.log('[TapBridge]', ...args);
+const logger = createLoggerFromEnv();
+
+const log = (message: string, error?: unknown) => {
+  if (error === undefined) logger.info('server', message);
+  else logger.warn('server', message, { error });
 };
 
 export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
@@ -54,7 +58,10 @@ export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
     throw new Error('Invalid config. Expected port and launchers.');
   }
   if (parsed.allowUnregistered) {
-    log('Ignoring allowUnregistered=true; arbitrary application targets are disabled.');
+    logger.warn(
+      'server',
+      'Ignoring allowUnregistered=true; arbitrary application targets are disabled.'
+    );
   }
   if (
     parsed.allowUnregisteredWebsites !== undefined &&
@@ -159,6 +166,13 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     process.env.TAPBRIDGE_DATA_DIR ||
     path.join(os.homedir(), '.tapbridge');
   const quiet = options.quiet ?? false;
+  if (!quiet && process.env.TAPBRIDGE_LOG_FILE !== '0') {
+    try {
+      logger.enableFileLogging(path.join(dataDir, 'logs'));
+    } catch (error) {
+      log('Could not open the log file; logging to the terminal only', error);
+    }
+  }
 
   const secretStore = new SecureSecretStore({
     dataDir,
@@ -182,7 +196,10 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const transportMode: 'wss' | 'ws-dev' = requestedInsecure ? 'ws-dev' : 'wss';
 
   if (transportMode === 'ws-dev' && !quiet) {
-    log('WARNING: Running in DEV INSECURE TRANSPORT mode (ws://). Never use this in production.');
+    logger.warn(
+      'tls',
+      'Running in DEV INSECURE TRANSPORT mode (ws://). Never use this in production.'
+    );
   }
 
   const registry = new DeviceRegistry({
@@ -333,7 +350,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const handleListenError = (err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
     if (!quiet) {
-      log(`Server listen error: ${message}`);
+      logger.error('server', 'Server listen error', { error: message });
     }
     if (typeof process.send === 'function') {
       try {
@@ -530,7 +547,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       return;
     }
 
-    if (!quiet) log(`Client connected from ${remoteIp}`);
+    if (!quiet) logger.info('auth', 'Client connected', { ip: remoteIp });
 
     const ctx = authMiddleware.registerConnection(socket, remoteIp, (timedOutSocket) => {
       sendMessage(timedOutSocket, {
@@ -766,7 +783,11 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         if (socket.readyState !== WebSocket.OPEN) return;
 
         if (result.status === 'failed') {
-          if (!quiet) log(`Failed to launch ${resolution.launcher.name}: ${result.message}`);
+          if (!quiet)
+            logger.warn('launch', 'Launch failed', {
+              app: resolution.launcher.name,
+              reason: result.message
+            });
           pushActivity('launch', `Failed to launch ${resolution.launcher.name}`, {
             deviceId: authCtx?.deviceId,
             outcome: 'failed'
@@ -1074,6 +1095,14 @@ if (require.main === module) {
         }
       });
     }
+    process.on('uncaughtException', (error) => {
+      logger.error('server', 'Uncaught exception, exiting', { error });
+      process.exit(1);
+    });
+    process.on('unhandledRejection', (reason) => {
+      logger.error('server', 'Unhandled promise rejection, exiting', { error: reason });
+      process.exit(1);
+    });
     process.on('SIGINT', () => {
       log('Shutting down...');
       void server.close().then(() => process.exit(0));
