@@ -9,7 +9,11 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
-const STEPS = ['Open TapBridge on your PC', 'Choose Pair New Device', 'Scan the code, then approve on the PC'];
+const STEPS = [
+  'Open TapBridge on your PC',
+  'Choose Pair New Device',
+  'Scan the code, then approve on the PC'
+];
 const FRAME_SIZE = 240;
 const CORNER = 36;
 const CORNER_WIDTH = 4;
@@ -190,10 +194,34 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: CORNER,
       borderColor: colors.accent
     },
-    cornerTL: { top: 0, left: 0, borderTopWidth: CORNER_WIDTH, borderLeftWidth: CORNER_WIDTH, borderTopLeftRadius: 12 },
-    cornerTR: { top: 0, right: 0, borderTopWidth: CORNER_WIDTH, borderRightWidth: CORNER_WIDTH, borderTopRightRadius: 12 },
-    cornerBL: { bottom: 0, left: 0, borderBottomWidth: CORNER_WIDTH, borderLeftWidth: CORNER_WIDTH, borderBottomLeftRadius: 12 },
-    cornerBR: { bottom: 0, right: 0, borderBottomWidth: CORNER_WIDTH, borderRightWidth: CORNER_WIDTH, borderBottomRightRadius: 12 },
+    cornerTL: {
+      top: 0,
+      left: 0,
+      borderTopWidth: CORNER_WIDTH,
+      borderLeftWidth: CORNER_WIDTH,
+      borderTopLeftRadius: 12
+    },
+    cornerTR: {
+      top: 0,
+      right: 0,
+      borderTopWidth: CORNER_WIDTH,
+      borderRightWidth: CORNER_WIDTH,
+      borderTopRightRadius: 12
+    },
+    cornerBL: {
+      bottom: 0,
+      left: 0,
+      borderBottomWidth: CORNER_WIDTH,
+      borderLeftWidth: CORNER_WIDTH,
+      borderBottomLeftRadius: 12
+    },
+    cornerBR: {
+      bottom: 0,
+      right: 0,
+      borderBottomWidth: CORNER_WIDTH,
+      borderRightWidth: CORNER_WIDTH,
+      borderBottomRightRadius: 12
+    },
     sheet: {
       position: 'absolute',
       left: 0,

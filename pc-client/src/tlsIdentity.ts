@@ -156,15 +156,17 @@ export type GeneratedTlsIdentity = {
   expiresAt: number;
 };
 
-export const generateSelfSignedTlsIdentity = (options: {
-  pcName?: string;
-  ips?: string[];
-  validityDays?: number;
-  existingKeyPem?: string;
-  notBefore?: Date;
-  notAfter?: Date;
-  includeLoopbackSans?: boolean;
-} = {}): GeneratedTlsIdentity => {
+export const generateSelfSignedTlsIdentity = (
+  options: {
+    pcName?: string;
+    ips?: string[];
+    validityDays?: number;
+    existingKeyPem?: string;
+    notBefore?: Date;
+    notAfter?: Date;
+    includeLoopbackSans?: boolean;
+  } = {}
+): GeneratedTlsIdentity => {
   const pcName = options.pcName || os.hostname() || 'TapBridge-PC';
   const validityDays = options.validityDays ?? 365;
   const keyPair = options.existingKeyPem
@@ -209,7 +211,9 @@ export const generateSelfSignedTlsIdentity = (options: {
 
   const includeLoopbackSans = options.includeLoopbackSans ?? true;
   const uniqueIps = Array.from(
-    new Set(includeLoopbackSans ? ['127.0.0.1', '::1', ...(options.ips ?? [])] : options.ips ?? [])
+    new Set(
+      includeLoopbackSans ? ['127.0.0.1', '::1', ...(options.ips ?? [])] : (options.ips ?? [])
+    )
   );
   const dnsCandidates = Array.from(
     new Set(includeLoopbackSans ? ['localhost', pcName].filter(Boolean) : [pcName].filter(Boolean))
@@ -254,7 +258,11 @@ const TLS_KEY_SECRET = 'tls:privateKeyPem';
 const TLS_META_FILE = 'tls.identity.json';
 const TLS_CERT_FILE = 'server.crt';
 
-const certCoversRequiredSans = (certPem: string, requiredIps: string[], dnsName: string): boolean => {
+const certCoversRequiredSans = (
+  certPem: string,
+  requiredIps: string[],
+  dnsName: string
+): boolean => {
   try {
     const x509 = new crypto.X509Certificate(certPem);
     const sanStr = x509.subjectAltName ?? '';

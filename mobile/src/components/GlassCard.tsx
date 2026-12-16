@@ -18,7 +18,11 @@ export const GlassCard = ({ children, style }: Props) => {
   }
 
   return (
-    <BlurView intensity={30} tint={scheme === 'dark' ? 'dark' : 'light'} style={[styles.blur, style]}>
+    <BlurView
+      intensity={30}
+      tint={scheme === 'dark' ? 'dark' : 'light'}
+      style={[styles.blur, style]}
+    >
       <View style={styles.inner}>{children}</View>
     </BlurView>
   );

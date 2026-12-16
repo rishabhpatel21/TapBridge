@@ -344,7 +344,11 @@ class MockSecureSocket {
         strict_1.default.ok(typeof saved[0]?.lastVerifiedAt === 'number');
     }
     // 2. Native TLS handshake errors block before any credentials/pairing messages are sent
-    for (const code of ['CERTIFICATE_PIN_MISMATCH', 'CERTIFICATE_EXPIRED', 'HOSTNAME_MISMATCH']) {
+    for (const code of [
+        'CERTIFICATE_PIN_MISMATCH',
+        'CERTIFICATE_EXPIRED',
+        'HOSTNAME_MISMATCH'
+    ]) {
         const credStore = (0, secureCredentialStore_1.createSecureCredentialStore)(makeMemorySecureStore());
         const pcStore = (0, savedPcsStore_1.createSavedPcsStore)(makeMemoryAsyncStorage(), credStore);
         const socket = new MockSecureSocket();
@@ -475,7 +479,12 @@ class MockSecureSocket {
     strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(Number.NaN), 1_000);
 });
 (0, node_test_1.default)('shouldResumeOnForeground only fires on a background-to-active change while unauthenticated', () => {
-    const base = { appState: 'active', previousAppState: 'background', wantsConnection: true, authenticated: false };
+    const base = {
+        appState: 'active',
+        previousAppState: 'background',
+        wantsConnection: true,
+        authenticated: false
+    };
     strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)(base), true);
     strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)({ ...base, previousAppState: 'active' }), false);
     strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)({ ...base, appState: 'background' }), false);
@@ -496,7 +505,12 @@ const makeItem = (id, category) => ({
     strict_1.default.deepEqual((0, launcherCategories_1.filterByCategory)([makeItem('a'), makeItem('b', 'games')], 'work').map((i) => i.id), ['a']);
 });
 (0, node_test_1.default)('reordering one category keeps other categories in place', () => {
-    const all = [makeItem('w1', 'work'), makeItem('g1', 'games'), makeItem('w2', 'work'), makeItem('m1', 'media')];
+    const all = [
+        makeItem('w1', 'work'),
+        makeItem('g1', 'games'),
+        makeItem('w2', 'work'),
+        makeItem('m1', 'media')
+    ];
     const merged = (0, launcherCategories_1.mergeCategoryOrder)(all, [all[2], all[0]], 'work');
     strict_1.default.deepEqual(merged.map((i) => i.id), ['w2', 'g1', 'w1', 'm1']);
 });

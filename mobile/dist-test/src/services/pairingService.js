@@ -133,8 +133,7 @@ const startPairingWithPc = (options, deps = {}) => {
                     finish({ ok: false, step: 'failed', errorCode: 'TLS_UNSUPPORTED', message });
                     return;
                 }
-                if (msg.payload.pcId !== options.qr.pcId ||
-                    msg.payload.spkiPin !== options.qr.spkiPin) {
+                if (msg.payload.pcId !== options.qr.pcId || msg.payload.spkiPin !== options.qr.spkiPin) {
                     const message = 'PC security identity has changed. Connection blocked.';
                     notify('failed', message);
                     finish({

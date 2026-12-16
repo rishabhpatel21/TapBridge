@@ -17,7 +17,7 @@ exports.filterByCategory = filterByCategory;
 // into the slots that category occupied so other categories keep their place.
 const mergeCategoryOrder = (all, reordered, category) => {
     const queue = [...reordered];
-    return all.map((item) => ((0, exports.itemCategory)(item) === category ? queue.shift() ?? item : item));
+    return all.map((item) => ((0, exports.itemCategory)(item) === category ? (queue.shift() ?? item) : item));
 };
 exports.mergeCategoryOrder = mergeCategoryOrder;
 // Case-insensitive match on name or target, across every category.

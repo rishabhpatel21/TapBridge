@@ -1,3 +1,4 @@
+/* eslint-disable no-var, @typescript-eslint/no-explicit-any -- ambient declarations for the node test runner */
 declare var require: {
   (id: string): any;
 };

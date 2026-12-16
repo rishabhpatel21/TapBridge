@@ -55,8 +55,8 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
             ? 'light'
             : 'dark'
           : prev === 'light'
-          ? 'dark'
-          : 'light';
+            ? 'dark'
+            : 'light';
       AsyncStorage.setItem(STORAGE_KEY, next).catch(() => {
         // ignore
       });

@@ -10,11 +10,7 @@ export type QrParseResult =
   | {
       ok: false;
       code:
-        | 'invalid'
-        | 'unsupported_version'
-        | 'unsupported_pin_format'
-        | 'expired'
-        | 'legacy_token';
+        'invalid' | 'unsupported_version' | 'unsupported_pin_format' | 'expired' | 'legacy_token';
       message: string;
     };
 

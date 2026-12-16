@@ -22,7 +22,7 @@ let isQuitting = false;
 let serverProcess: ReturnType<typeof spawn> | null = null;
 let serverGeneration = 0;
 let serverReady = false;
-let serverReadyResolvers: Array<(ready: boolean) => void> = [];
+const serverReadyResolvers: Array<(ready: boolean) => void> = [];
 let restartQueue: Promise<void> = Promise.resolve();
 let lastState: DesktopStatePayload | null = null;
 let devInsecureOverride = false;
@@ -39,7 +39,6 @@ const pendingControls = new Map<
 const pairingGuard = new PairingActionGuard();
 
 const log = (...args: unknown[]) => {
-  // eslint-disable-next-line no-console
   console.log('[TapBridge Desktop]', ...args);
 };
 
@@ -67,7 +66,10 @@ const loadOrCreateElectronMasterKey = (dataDir: string): string | undefined => {
         return rawHex.trim();
       }
     } catch (err) {
-      log('Failed to decrypt safeStorage master key:', err instanceof Error ? err.message : String(err));
+      log(
+        'Failed to decrypt safeStorage master key:',
+        err instanceof Error ? err.message : String(err)
+      );
       return undefined;
     }
   }
@@ -98,7 +100,9 @@ const buildFallbackState = (
     pairingTtlMs: 120_000,
     maxConnectionsPerDevice: 3,
     maxGlobalConnections: 24,
-    secretStorageBackend: safeStorage.isEncryptionAvailable() ? 'electron-safeStorage' : 'os-native',
+    secretStorageBackend: safeStorage.isEncryptionAvailable()
+      ? 'electron-safeStorage'
+      : 'os-native',
     port: 5050,
     ips: getLocalIps()
   }
@@ -138,7 +142,10 @@ const waitForServerIpc = (timeoutMs = 3500): Promise<boolean> => {
 const sendControlRequest = async (
   payload: Record<string, unknown>
 ): Promise<{ ok: boolean; data?: unknown; error?: string }> => {
-  if ((!serverProcess || !serverProcess.connected || !serverReady) && payload.action !== 'state.get') {
+  if (
+    (!serverProcess || !serverProcess.connected || !serverReady) &&
+    payload.action !== 'state.get'
+  ) {
     await restartQueue;
     if (!serverProcess || !serverProcess.connected || !serverReady) {
       await waitForServerIpc(3500);
@@ -517,7 +524,10 @@ const registerIpcHandlers = () => {
     const s = settings as Record<string, unknown>;
     if (typeof s.insecureDevTransport === 'boolean') {
       if (s.insecureDevTransport && app.isPackaged) {
-        return { ok: false, error: 'Insecure ws:// dev transport is disabled in packaged production builds' };
+        return {
+          ok: false,
+          error: 'Insecure ws:// dev transport is disabled in packaged production builds'
+        };
       }
       if (s.insecureDevTransport !== devInsecureOverride) {
         devInsecureOverride = s.insecureDevTransport;
@@ -598,13 +608,19 @@ app.whenReady().then(() => {
         ? {
             isEnabled: () => app.getLoginItemSettings().openAtLogin,
             setEnabled: (enabled) =>
-              app.setLoginItemSettings({ openAtLogin: enabled, args: enabled ? [HIDDEN_LAUNCH_FLAG] : [] })
+              app.setLoginItemSettings({
+                openAtLogin: enabled,
+                args: enabled ? [HIDDEN_LAUNCH_FLAG] : []
+              })
           }
         : undefined
     });
     startHidden = isHiddenLaunch(process.argv);
   } catch (error) {
-    log('Tray unavailable, closing the window will quit:', error instanceof Error ? error.message : error);
+    log(
+      'Tray unavailable, closing the window will quit:',
+      error instanceof Error ? error.message : error
+    );
     trayController = null;
   }
   if (!startHidden) {

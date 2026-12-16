@@ -68,10 +68,14 @@ const resolveDeviceInfo = (): {
 } => {
   const platform: 'android' | 'ios' | 'unknown' =
     Platform.OS === 'android' || Platform.OS === 'ios' ? Platform.OS : 'unknown';
-  let deviceName = platform === 'ios' ? 'iPhone' : platform === 'android' ? 'Android Device' : 'Mobile Device';
+  let deviceName =
+    platform === 'ios' ? 'iPhone' : platform === 'android' ? 'Android Device' : 'Mobile Device';
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const Device = require('expo-device') as { deviceName?: string | null; modelName?: string | null };
+    const Device = require('expo-device') as {
+      deviceName?: string | null;
+      modelName?: string | null;
+    };
     const candidate = (Device.deviceName || Device.modelName || '').trim();
     if (candidate) {
       deviceName = candidate.slice(0, 64);
@@ -316,8 +320,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
           : Boolean(optionsOrRefresh?.refresh);
       const includeIcons =
         typeof optionsOrRefresh === 'boolean'
-          ? includeIconsArg ?? true
-          : optionsOrRefresh?.includeIcons ?? includeIconsArg ?? true;
+          ? (includeIconsArg ?? true)
+          : (optionsOrRefresh?.includeIcons ?? includeIconsArg ?? true);
 
       setAppsError(undefined);
       setAppsLoading(true);

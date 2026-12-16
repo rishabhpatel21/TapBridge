@@ -230,7 +230,11 @@ export class PairingManager {
     remoteIp?: string;
   }): { ok: true; status: PublicPairingStatus } | { ok: false; code: string; message: string } {
     if (input.protocolVersion !== PROTOCOL_VERSION) {
-      return { ok: false, code: 'unsupported_version', message: 'Unsupported pairing protocol version' };
+      return {
+        ok: false,
+        code: 'unsupported_version',
+        message: 'Unsupported pairing protocol version'
+      };
     }
 
     const session = this.activeSession;
@@ -259,7 +263,10 @@ export class PairingManager {
 
     const expectedBuf = Buffer.from(session.challenge, 'utf8');
     const actualBuf = Buffer.from(input.challenge, 'utf8');
-    if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+    if (
+      expectedBuf.length !== actualBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, actualBuf)
+    ) {
       if (session.attempts >= MAX_PAIRING_ATTEMPTS) {
         this.cancelSession(session.sessionId);
       }
@@ -288,9 +295,7 @@ export class PairingManager {
     return { ok: true, status };
   }
 
-  approveSession(
-    sessionId: string
-  ):
+  approveSession(sessionId: string):
     | {
         ok: true;
         device: PairedDeviceRecord;
@@ -308,7 +313,11 @@ export class PairingManager {
       return { ok: false, code: 'expired', message: 'Pairing session expired' };
     }
     if (session.state !== 'pending_approval' || !session.pendingRequest) {
-      return { ok: false, code: 'invalid_state', message: 'Pairing session is not pending approval' };
+      return {
+        ok: false,
+        code: 'invalid_state',
+        message: 'Pairing session is not pending approval'
+      };
     }
 
     this.clearTimer(session);

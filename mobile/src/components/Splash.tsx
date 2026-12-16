@@ -12,7 +12,10 @@ export const Splash = () => (
   <View style={styles.screen}>
     <View style={styles.stage}>
       {RING_SIZES.map((size) => (
-        <View key={size} style={[styles.ring, { height: size, width: size, borderRadius: size / 2 }]} />
+        <View
+          key={size}
+          style={[styles.ring, { height: size, width: size, borderRadius: size / 2 }]}
+        />
       ))}
       <View style={styles.mark}>
         <Ionicons name="infinite" size={52} color={darkColors.bg} />

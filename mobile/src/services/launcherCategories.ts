@@ -15,8 +15,10 @@ const isCategory = (value: unknown): value is LauncherCategory =>
 export const itemCategory = (item: LauncherItem): LauncherCategory =>
   isCategory(item.category) ? item.category : DEFAULT_CATEGORY;
 
-export const filterByCategory = (items: LauncherItem[], category: LauncherCategory): LauncherItem[] =>
-  items.filter((item) => itemCategory(item) === category);
+export const filterByCategory = (
+  items: LauncherItem[],
+  category: LauncherCategory
+): LauncherItem[] => items.filter((item) => itemCategory(item) === category);
 
 // A drag reorders only the visible category. Put the reordered items back
 // into the slots that category occupied so other categories keep their place.
@@ -26,7 +28,7 @@ export const mergeCategoryOrder = (
   category: LauncherCategory
 ): LauncherItem[] => {
   const queue = [...reordered];
-  return all.map((item) => (itemCategory(item) === category ? queue.shift() ?? item : item));
+  return all.map((item) => (itemCategory(item) === category ? (queue.shift() ?? item) : item));
 };
 
 // Case-insensitive match on name or target, across every category.

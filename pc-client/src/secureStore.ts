@@ -44,7 +44,11 @@ $raw = [System.Security.Cryptography.ProtectedData]::Unprotect($enc, $null, [Sys
       const out = execFileSync(
         'powershell.exe',
         ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-        { env: { ...process.env, TAPBRIDGE_KEY_FILE: keyFilePath }, windowsHide: true, timeout: 10_000 }
+        {
+          env: { ...process.env, TAPBRIDGE_KEY_FILE: keyFilePath },
+          windowsHide: true,
+          timeout: 10_000
+        }
       )
         .toString('utf8')
         .trim();
@@ -117,7 +121,15 @@ const createKeychainProvider = (vaultExists: () => boolean): MasterKeyProvider =
     const masterKey = crypto.randomBytes(32);
     execFileSync(
       'security',
-      ['add-generic-password', '-s', SERVICE_NAME, '-a', ACCOUNT_NAME, '-w', masterKey.toString('base64')],
+      [
+        'add-generic-password',
+        '-s',
+        SERVICE_NAME,
+        '-a',
+        ACCOUNT_NAME,
+        '-w',
+        masterKey.toString('base64')
+      ],
       { timeout: 5_000, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     return masterKey;
@@ -155,12 +167,16 @@ const createLibsecretProvider = (vaultExists: () => boolean): MasterKeyProvider 
       if (e.status === 1 && !stderrText) {
         notFound = true;
       } else {
-        throw new Error(`Linux keyring unavailable or locked (${stderrText || e.message || 'error'})`);
+        throw new Error(
+          `Linux keyring unavailable or locked (${stderrText || e.message || 'error'})`
+        );
       }
     }
 
     if (!notFound || vaultExists()) {
-      throw new Error('Refusing to overwrite existing encrypted vault when Linux keyring key is missing');
+      throw new Error(
+        'Refusing to overwrite existing encrypted vault when Linux keyring key is missing'
+      );
     }
     const masterKey = crypto.randomBytes(32);
     execFileSync(
@@ -211,11 +227,7 @@ export class SecureSecretStore {
   private masterKey: Buffer | null = null;
   private backendName = 'uninitialized';
 
-  constructor(options: {
-    dataDir: string;
-    provider?: MasterKeyProvider;
-    ephemeral?: boolean;
-  }) {
+  constructor(options: { dataDir: string; provider?: MasterKeyProvider; ephemeral?: boolean }) {
     this.vaultPath = path.join(options.dataDir, 'secrets.vault.json');
     this.ephemeral = Boolean(options.ephemeral);
     if (this.ephemeral) {

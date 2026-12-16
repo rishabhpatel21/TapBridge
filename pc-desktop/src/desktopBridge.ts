@@ -1,7 +1,9 @@
 import QRCode from 'qrcode';
 
 export type DesktopServerBridge = {
-  sendControl: (msg: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
+  sendControl: (
+    msg: Record<string, unknown>
+  ) => Promise<{ ok: boolean; data?: unknown; error?: string }>;
 };
 
 export type PairingSnapshot = {
@@ -141,7 +143,10 @@ export const clampPairingTtlMs = (raw: unknown): number | undefined => {
 export const isSafeQrDataUrl = (url: unknown): url is string =>
   typeof url === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(url);
 
-export const validateDeviceRenameInput = (deviceId: string, name: string): { deviceId: string; name: string } => {
+export const validateDeviceRenameInput = (
+  deviceId: string,
+  name: string
+): { deviceId: string; name: string } => {
   const validId = validateDeviceId(deviceId);
   if (typeof name !== 'string') {
     throw new Error('Invalid device name');

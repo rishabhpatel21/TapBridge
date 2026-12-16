@@ -26,7 +26,7 @@ const getNativeTlsWsModule = () => {
     }
     try {
         const expo = getExpoRuntime();
-        return expo?.requireOptionalNativeModule?.('TapBridgeTlsWs') ?? null;
+        return (expo?.requireOptionalNativeModule?.('TapBridgeTlsWs') ?? null);
     }
     catch {
         return null;

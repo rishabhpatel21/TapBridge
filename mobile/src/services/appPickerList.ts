@@ -10,8 +10,7 @@ export const APP_FILTERS: { id: AppFilter; label: string }[] = [
 ];
 
 export type AppListRow =
-  | { kind: 'header'; key: string; letter: string }
-  | { kind: 'app'; key: string; app: AppEntry };
+  { kind: 'header'; key: string; letter: string } | { kind: 'app'; key: string; app: AppEntry };
 
 const sectionLetter = (name: string): string => {
   const first = name.trim().charAt(0).toUpperCase();
@@ -38,13 +37,17 @@ export const filterApps = (
 // Alphabetical rows with a header row before each first letter. Names
 // that do not start with a letter are grouped under '#', at the end.
 export const buildAppRows = (apps: AppEntry[]): AppListRow[] => {
-  const sorted = [...apps].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const sorted = [...apps].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  );
   const letters = new Map<string, AppEntry[]>();
   for (const app of sorted) {
     const letter = sectionLetter(app.name);
     letters.set(letter, [...(letters.get(letter) ?? []), app]);
   }
-  const ordered = [...letters.keys()].sort((a, b) => (a === '#' ? 1 : b === '#' ? -1 : a.localeCompare(b)));
+  const ordered = [...letters.keys()].sort((a, b) =>
+    a === '#' ? 1 : b === '#' ? -1 : a.localeCompare(b)
+  );
   return ordered.flatMap((letter) => [
     { kind: 'header' as const, key: `h-${letter}`, letter },
     ...letters.get(letter)!.map((app) => ({ kind: 'app' as const, key: app.id, app }))

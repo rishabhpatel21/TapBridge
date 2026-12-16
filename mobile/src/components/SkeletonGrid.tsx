@@ -43,6 +43,18 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     grid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.lg },
     cell: { width: `${100 / COLUMNS}%`, alignItems: 'center', paddingVertical: spacing.sm },
     tile: { height: 64, width: 64, borderRadius: radius.md, backgroundColor: colors.glassStrong },
-    label: { height: 8, width: 36, borderRadius: 4, marginTop: spacing.xs, backgroundColor: colors.glass },
-    footnote: { ...typography.caption, textAlign: 'center', color: colors.textSecondary, marginTop: 'auto', paddingBottom: spacing.lg }
+    label: {
+      height: 8,
+      width: 36,
+      borderRadius: 4,
+      marginTop: spacing.xs,
+      backgroundColor: colors.glass
+    },
+    footnote: {
+      ...typography.caption,
+      textAlign: 'center',
+      color: colors.textSecondary,
+      marginTop: 'auto',
+      paddingBottom: spacing.lg
+    }
   });

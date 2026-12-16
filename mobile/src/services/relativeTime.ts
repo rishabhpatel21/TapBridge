@@ -5,7 +5,10 @@ const DAY_MS = 24 * HOUR_MS;
 const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? '' : 's'} ago`;
 
 // "just now", "2 minutes ago", "3 hours ago", "4 days ago".
-export const formatRelativeTime = (timestamp: number | null | undefined, now: number = Date.now()): string => {
+export const formatRelativeTime = (
+  timestamp: number | null | undefined,
+  now: number = Date.now()
+): string => {
   if (!timestamp || timestamp > now) return 'a while ago';
   const elapsed = now - timestamp;
   if (elapsed < MINUTE_MS) return 'just now';

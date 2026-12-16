@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parsePairingQr } from '../src/services/qrParser';
 import { hmacSha256Hex } from '../src/services/cryptoHmac';
-import { createSecureCredentialStore, SecureStoreBackend } from '../src/services/secureCredentialStore';
+import {
+  createSecureCredentialStore,
+  SecureStoreBackend
+} from '../src/services/secureCredentialStore';
 import {
   AsyncStorageBackend,
   createSavedPcsStore,
@@ -25,7 +28,12 @@ import {
 import type { NativeTlsWsEvents } from '../modules/tapbridge-tls-ws/src';
 import { PairingProgressStep, PairingQrPayload, SecureSocketError } from '../src/types/pairing';
 
-import { filterByCategory, itemCategory, mergeCategoryOrder, searchItems } from '../src/services/launcherCategories';
+import {
+  filterByCategory,
+  itemCategory,
+  mergeCategoryOrder,
+  searchItems
+} from '../src/services/launcherCategories';
 import { buildAppRows, filterApps } from '../src/services/appPickerList';
 import { formatFingerprint } from '../src/services/fingerprint';
 import { formatRelativeTime } from '../src/services/relativeTime';
@@ -176,7 +184,10 @@ test('parsePairingQr validates v3 SPKI URIs and rejects legacy, tampered, or ins
   if (!expired.ok) assert.equal(expired.code, 'expired');
 
   // Authority injection rejected
-  const authInject = parsePairingQr(validUri.replace('ip=192.168.1.25', 'ip=evil@192.168.1.25'), now);
+  const authInject = parsePairingQr(
+    validUri.replace('ip=192.168.1.25', 'ip=evil@192.168.1.25'),
+    now
+  );
   assert.equal(authInject.ok, false);
 
   // Plaintext ws:// rejected when disallowed
@@ -405,7 +416,11 @@ test('startPairingWithPc enforces native TLS verification before sending credent
   }
 
   // 2. Native TLS handshake errors block before any credentials/pairing messages are sent
-  for (const code of ['CERTIFICATE_PIN_MISMATCH', 'CERTIFICATE_EXPIRED', 'HOSTNAME_MISMATCH'] as const) {
+  for (const code of [
+    'CERTIFICATE_PIN_MISMATCH',
+    'CERTIFICATE_EXPIRED',
+    'HOSTNAME_MISMATCH'
+  ] as const) {
     const credStore = createSecureCredentialStore(makeMemorySecureStore());
     const pcStore = createSavedPcsStore(makeMemoryAsyncStorage(), credStore);
     const socket = new MockSecureSocket();
@@ -493,7 +508,13 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
   assert.equal(formatWebSocketUrl('wss', 'fd00::12', 8443), 'wss://[fd00::12]:8443');
   assert.equal(formatWebSocketUrl('wss', '[::1]', 8443), 'wss://[::1]:8443');
 
-  type AnyListener = (ev: { connectionId: string; code?: string | number; message?: string; reason?: string; data?: string }) => void;
+  type AnyListener = (ev: {
+    connectionId: string;
+    code?: string | number;
+    message?: string;
+    reason?: string;
+    data?: string;
+  }) => void;
   const listeners = new Map<keyof NativeTlsWsEvents, Set<AnyListener>>();
   let removedCount = 0;
 
@@ -507,10 +528,7 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
     },
     send: () => false,
     close: () => {},
-    addListener: <K extends keyof NativeTlsWsEvents>(
-      event: K,
-      listener: NativeTlsWsEvents[K]
-    ) => {
+    addListener: <K extends keyof NativeTlsWsEvents>(event: K, listener: NativeTlsWsEvents[K]) => {
       const set = listeners.get(event) ?? new Set<AnyListener>();
       const wrapped = listener as AnyListener;
       set.add(wrapped);
@@ -560,7 +578,12 @@ test('reconnectDelayMs treats invalid attempts as the first attempt', () => {
 });
 
 test('shouldResumeOnForeground only fires on a background-to-active change while unauthenticated', () => {
-  const base = { appState: 'active', previousAppState: 'background', wantsConnection: true, authenticated: false };
+  const base = {
+    appState: 'active',
+    previousAppState: 'background',
+    wantsConnection: true,
+    authenticated: false
+  };
   assert.equal(shouldResumeOnForeground(base), true);
   assert.equal(shouldResumeOnForeground({ ...base, previousAppState: 'active' }), false);
   assert.equal(shouldResumeOnForeground({ ...base, appState: 'background' }), false);
@@ -580,13 +603,24 @@ const makeItem = (id: string, category?: LauncherItem['category']): LauncherItem
 test('items without a category belong to Work', () => {
   assert.equal(itemCategory(makeItem('a')), 'work');
   assert.equal(itemCategory({ ...makeItem('a'), category: 'bogus' as never }), 'work');
-  assert.deepEqual(filterByCategory([makeItem('a'), makeItem('b', 'games')], 'work').map((i) => i.id), ['a']);
+  assert.deepEqual(
+    filterByCategory([makeItem('a'), makeItem('b', 'games')], 'work').map((i) => i.id),
+    ['a']
+  );
 });
 
 test('reordering one category keeps other categories in place', () => {
-  const all = [makeItem('w1', 'work'), makeItem('g1', 'games'), makeItem('w2', 'work'), makeItem('m1', 'media')];
+  const all = [
+    makeItem('w1', 'work'),
+    makeItem('g1', 'games'),
+    makeItem('w2', 'work'),
+    makeItem('m1', 'media')
+  ];
   const merged = mergeCategoryOrder(all, [all[2], all[0]], 'work');
-  assert.deepEqual(merged.map((i) => i.id), ['w2', 'g1', 'w1', 'm1']);
+  assert.deepEqual(
+    merged.map((i) => i.id),
+    ['w2', 'g1', 'w1', 'm1']
+  );
 });
 
 test('search matches name or target across categories and ignores case', () => {
@@ -594,8 +628,14 @@ test('search matches name or target across categories and ignores case', () => {
     { ...makeItem('Chrome', 'work'), target: '/usr/bin/chrome' },
     { ...makeItem('Spotify', 'media'), target: 'spotify' }
   ];
-  assert.deepEqual(searchItems(all, ' SPOT ').map((i) => i.id), ['Spotify']);
-  assert.deepEqual(searchItems(all, 'bin/chr').map((i) => i.id), ['Chrome']);
+  assert.deepEqual(
+    searchItems(all, ' SPOT ').map((i) => i.id),
+    ['Spotify']
+  );
+  assert.deepEqual(
+    searchItems(all, 'bin/chr').map((i) => i.id),
+    ['Chrome']
+  );
   assert.equal(searchItems(all, '   ').length, 2);
   assert.equal(searchItems(all, 'zzz').length, 0);
 });
@@ -618,10 +658,22 @@ test('app picker groups apps alphabetically with a hash group last', () => {
 test('app picker filters by query, running and added state', () => {
   const added = new Set(['c']);
   const running = new Set(['z', 'c']);
-  assert.deepEqual(filterApps(pickerApps, 'ARC', 'all', added, running).map((a) => a.id), ['a']);
-  assert.deepEqual(filterApps(pickerApps, '', 'running', added, running).map((a) => a.id), ['z', 'c']);
-  assert.deepEqual(filterApps(pickerApps, '', 'added', added, running).map((a) => a.id), ['c']);
-  assert.deepEqual(filterApps(pickerApps, '', 'new', added, running).map((a) => a.id), ['z', 'a', '1']);
+  assert.deepEqual(
+    filterApps(pickerApps, 'ARC', 'all', added, running).map((a) => a.id),
+    ['a']
+  );
+  assert.deepEqual(
+    filterApps(pickerApps, '', 'running', added, running).map((a) => a.id),
+    ['z', 'c']
+  );
+  assert.deepEqual(
+    filterApps(pickerApps, '', 'added', added, running).map((a) => a.id),
+    ['c']
+  );
+  assert.deepEqual(
+    filterApps(pickerApps, '', 'new', added, running).map((a) => a.id),
+    ['z', 'a', '1']
+  );
 });
 
 test('formatFingerprint shortens a fingerprint for display', () => {

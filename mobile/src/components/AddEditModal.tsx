@@ -11,7 +11,11 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LauncherCategory, LauncherItem, LauncherKind, IconSpec } from '../types/launcher';
-import { DEFAULT_CATEGORY, itemCategory, LAUNCHER_CATEGORIES } from '../services/launcherCategories';
+import {
+  DEFAULT_CATEGORY,
+  itemCategory,
+  LAUNCHER_CATEGORIES
+} from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -45,7 +49,8 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
-  const { status, apps, appsLoading, iconsLoading, iconsTotal, appsError, requestApps } = useConnectionContext();
+  const { status, apps, appsLoading, iconsLoading, iconsTotal, appsError, requestApps } =
+    useConnectionContext();
 
   useEffect(() => {
     if (initialItem) {
@@ -90,7 +95,12 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
     onClose();
   };
 
-  const handleSelectApp = (app: { id: string; name: string; target: string; icon?: { dataUri?: string } }) => {
+  const handleSelectApp = (app: {
+    id: string;
+    name: string;
+    target: string;
+    icon?: { dataUri?: string };
+  }) => {
     const iconSpec: IconSpec =
       app.icon?.dataUri && app.icon.dataUri.length > 0
         ? { type: 'image', uri: app.icon.dataUri }
@@ -122,7 +132,10 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={styles.backdrop}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.sheet}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.sheet}
+        >
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>{title}</Text>
@@ -157,7 +170,9 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
                   style={[styles.segment, category === id && styles.segmentActive]}
                   onPress={() => setCategory(id)}
                 >
-                  <Text style={[styles.segmentText, category === id && styles.segmentTextActive]}>{label}</Text>
+                  <Text style={[styles.segmentText, category === id && styles.segmentTextActive]}>
+                    {label}
+                  </Text>
                 </Pressable>
               ))}
             </View>
@@ -272,145 +287,145 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end'
-  },
-  sheet: {
-    backgroundColor: colors.panel,
-    borderTopLeftRadius: radius.xxl,
-    borderTopRightRadius: radius.xxl,
-    padding: spacing.lg
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 48,
-    height: 5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.outline,
-    marginBottom: spacing.md
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.md
-  },
-  title: {
-    ...typography.title,
-    color: colors.textPrimary
-  },
-  formRow: {
-    marginBottom: spacing.md
-  },
-  label: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginBottom: 8,
-    textTransform: 'uppercase'
-  },
-  input: {
-    ...typography.body,
-    height: 48,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    backgroundColor: colors.glass,
-    paddingHorizontal: spacing.md,
-    color: colors.textPrimary
-  },
-  segmented: {
-    flexDirection: 'row',
-    backgroundColor: colors.glass,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    overflow: 'hidden'
-  },
-  segment: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: 'center'
-  },
-  segmentContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6
-  },
-  segmentActive: {
-    backgroundColor: colors.glassStrong
-  },
-  segmentText: {
-    ...typography.body,
-    color: colors.textSecondary
-  },
-  segmentTextActive: {
-    color: colors.textPrimary
-  },
-  iconSelect: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.sm,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    backgroundColor: colors.glass,
-    gap: spacing.sm
-  },
-  iconPreview: {
-    height: 36,
-    width: 36,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.glassStrong,
-    marginRight: spacing.sm
-  },
-  iconText: {
-    ...typography.body,
-    color: colors.textPrimary
-  },
-  helper: {
-    ...typography.caption,
-    color: colors.textSecondary
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.md
-  },
-  bigIcon: {
-    height: 64,
-    width: 64,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.glassStrong,
-    borderWidth: 1,
-    borderColor: colors.outline
-  },
-  nameInput: {
-    flex: 1
-  },
-  saveButton: {
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-    borderRadius: radius.pill,
-    backgroundColor: colors.accent,
-    marginTop: spacing.sm
-  },
-  saveText: {
-    ...typography.subtitle,
-    color: colors.onAccent
-  },
-  removeButton: {
-    alignItems: 'center',
-    paddingVertical: spacing.md
-  },
-  removeText: {
-    ...typography.subtitle,
-    color: colors.danger
-  }
+    backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.5)',
+      justifyContent: 'flex-end'
+    },
+    sheet: {
+      backgroundColor: colors.panel,
+      borderTopLeftRadius: radius.xxl,
+      borderTopRightRadius: radius.xxl,
+      padding: spacing.lg
+    },
+    handle: {
+      alignSelf: 'center',
+      width: 48,
+      height: 5,
+      borderRadius: radius.pill,
+      backgroundColor: colors.outline,
+      marginBottom: spacing.md
+    },
+    header: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: spacing.md
+    },
+    title: {
+      ...typography.title,
+      color: colors.textPrimary
+    },
+    formRow: {
+      marginBottom: spacing.md
+    },
+    label: {
+      ...typography.caption,
+      color: colors.textSecondary,
+      marginBottom: 8,
+      textTransform: 'uppercase'
+    },
+    input: {
+      ...typography.body,
+      height: 48,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      backgroundColor: colors.glass,
+      paddingHorizontal: spacing.md,
+      color: colors.textPrimary
+    },
+    segmented: {
+      flexDirection: 'row',
+      backgroundColor: colors.glass,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      overflow: 'hidden'
+    },
+    segment: {
+      flex: 1,
+      paddingVertical: 10,
+      alignItems: 'center'
+    },
+    segmentContent: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6
+    },
+    segmentActive: {
+      backgroundColor: colors.glassStrong
+    },
+    segmentText: {
+      ...typography.body,
+      color: colors.textSecondary
+    },
+    segmentTextActive: {
+      color: colors.textPrimary
+    },
+    iconSelect: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      padding: spacing.sm,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      backgroundColor: colors.glass,
+      gap: spacing.sm
+    },
+    iconPreview: {
+      height: 36,
+      width: 36,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.glassStrong,
+      marginRight: spacing.sm
+    },
+    iconText: {
+      ...typography.body,
+      color: colors.textPrimary
+    },
+    helper: {
+      ...typography.caption,
+      color: colors.textSecondary
+    },
+    nameRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginBottom: spacing.md
+    },
+    bigIcon: {
+      height: 64,
+      width: 64,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.glassStrong,
+      borderWidth: 1,
+      borderColor: colors.outline
+    },
+    nameInput: {
+      flex: 1
+    },
+    saveButton: {
+      alignItems: 'center',
+      paddingVertical: spacing.md,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accent,
+      marginTop: spacing.sm
+    },
+    saveText: {
+      ...typography.subtitle,
+      color: colors.onAccent
+    },
+    removeButton: {
+      alignItems: 'center',
+      paddingVertical: spacing.md
+    },
+    removeText: {
+      ...typography.subtitle,
+      color: colors.danger
+    }
   });

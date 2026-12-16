@@ -63,7 +63,9 @@ const sanitizeRecord = (raw: unknown): SavedPcRecord | null => {
 };
 
 const sortPcs = (records: SavedPcRecord[]): SavedPcRecord[] =>
-  [...records].sort((a, b) => (b.lastConnectedAt ?? b.pairedAt) - (a.lastConnectedAt ?? a.pairedAt));
+  [...records].sort(
+    (a, b) => (b.lastConnectedAt ?? b.pairedAt) - (a.lastConnectedAt ?? a.pairedAt)
+  );
 
 export type LegacyMigrationResult = {
   migrated: boolean;
@@ -81,7 +83,9 @@ export const createSavedPcsStore = (
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
-      const cleaned = parsed.map(sanitizeRecord).filter((item): item is SavedPcRecord => Boolean(item));
+      const cleaned = parsed
+        .map(sanitizeRecord)
+        .filter((item): item is SavedPcRecord => Boolean(item));
       return sortPcs(cleaned);
     } catch {
       return [];
@@ -89,7 +93,9 @@ export const createSavedPcsStore = (
   };
 
   const persist = async (records: SavedPcRecord[]): Promise<SavedPcRecord[]> => {
-    const sorted = sortPcs(records.map(sanitizeRecord).filter((item): item is SavedPcRecord => Boolean(item)));
+    const sorted = sortPcs(
+      records.map(sanitizeRecord).filter((item): item is SavedPcRecord => Boolean(item))
+    );
     await storage.setItem(SAVED_PCS_STORAGE_KEY, JSON.stringify(sorted));
     return sorted;
   };

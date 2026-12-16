@@ -21,7 +21,7 @@ export const useLauncherItems = () => {
           setItems(defaultItems);
           await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(defaultItems));
         }
-      } catch (error) {
+      } catch {
         setItems(defaultItems);
       } finally {
         if (mounted) setLoading(false);

@@ -42,7 +42,9 @@ export const getNativeTlsWsModule = (): NativeTapBridgeTlsWsModule | null => {
   }
   try {
     const expo = getExpoRuntime();
-    return expo?.requireOptionalNativeModule?.<NativeTapBridgeTlsWsModule>('TapBridgeTlsWs') ?? null;
+    return (
+      expo?.requireOptionalNativeModule?.<NativeTapBridgeTlsWsModule>('TapBridgeTlsWs') ?? null
+    );
   } catch {
     return null;
   }

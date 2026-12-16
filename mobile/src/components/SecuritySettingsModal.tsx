@@ -99,7 +99,12 @@ export const SecuritySettingsModal = ({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={handleClose}>
-      <View style={[styles.screen, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom }]}>
+      <View
+        style={[
+          styles.screen,
+          { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom }
+        ]}
+      >
         <View style={styles.header}>
           <Pressable onPress={handleClose} style={styles.backBtn} accessibilityLabel="Back">
             <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
@@ -112,7 +117,8 @@ export const SecuritySettingsModal = ({
             <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
             <Text style={styles.emptyTitle}>No PC paired yet</Text>
             <Text style={styles.emptyText}>
-              Scan the pairing QR code in TapBridge Desktop to set up an authenticated, encrypted link.
+              Scan the pairing QR code in TapBridge Desktop to set up an authenticated, encrypted
+              link.
             </Text>
             <Pressable style={styles.primaryBtn} onPress={repair}>
               <Text style={styles.primaryBtnText}>Scan pairing QR</Text>
@@ -147,7 +153,9 @@ export const SecuritySettingsModal = ({
             </Pressable>
 
             <Pressable onPress={() => setShowAdvanced((v) => !v)} style={styles.advancedToggle}>
-              <Text style={styles.advancedText}>{showAdvanced ? 'Hide details' : 'Advanced details'}</Text>
+              <Text style={styles.advancedText}>
+                {showAdvanced ? 'Hide details' : 'Advanced details'}
+              </Text>
               <Ionicons
                 name={showAdvanced ? 'chevron-up' : 'chevron-down'}
                 size={14}
@@ -194,8 +202,16 @@ export const SecuritySettingsModal = ({
                 ) : null}
 
                 {[
-                  ['PC identity and pin format', `${pc.pcId} · ${pc.pinFormat || 'spki-sha256'}`, true],
-                  ['Trusted SPKI pin (SHA-256, Base64)', pc.spkiPin || 'Missing (re-pair required)', true],
+                  [
+                    'PC identity and pin format',
+                    `${pc.pcId} · ${pc.pinFormat || 'spki-sha256'}`,
+                    true
+                  ],
+                  [
+                    'Trusted SPKI pin (SHA-256, Base64)',
+                    pc.spkiPin || 'Missing (re-pair required)',
+                    true
+                  ],
                   ['Certificate DER fingerprint', pc.certFingerprint, true],
                   ['TLS pinning status', tlsVerificationStatus, false],
                   ['Last identity verification', lastVerifiedLabel, false],
@@ -206,7 +222,10 @@ export const SecuritySettingsModal = ({
                     false
                   ]
                 ].map(([label, value, mono]) => (
-                  <View key={label as string} style={[styles.summaryRowStack, styles.summaryRowBorder]}>
+                  <View
+                    key={label as string}
+                    style={[styles.summaryRowStack, styles.summaryRowBorder]}
+                  >
                     <Text style={styles.label}>{label as string}</Text>
                     <Text style={mono ? styles.mono : styles.value}>{value as string}</Text>
                   </View>
@@ -221,8 +240,8 @@ export const SecuritySettingsModal = ({
             ) : (
               <View style={styles.confirmBox}>
                 <Text style={styles.confirmText}>
-                  This removes TapBridge's local credential on this phone only. To revoke access on your PC, also
-                  revoke this device in TapBridge Desktop under Devices.
+                  This removes TapBridge's local credential on this phone only. To revoke access on
+                  your PC, also revoke this device in TapBridge Desktop under Devices.
                 </Text>
                 <View style={styles.confirmActions}>
                   <Pressable style={styles.smallBtn} onPress={() => setConfirmForget(false)}>
@@ -288,7 +307,12 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderColor: colors.danger
     },
     headline: { ...typography.display, color: colors.textPrimary, marginTop: spacing.sm },
-    subline: { ...typography.body, color: colors.textSecondary, textAlign: 'center', paddingHorizontal: spacing.md },
+    subline: {
+      ...typography.body,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      paddingHorizontal: spacing.md
+    },
     fingerprintPill: {
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
@@ -333,7 +357,12 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       marginTop: spacing.sm
     },
     outlineBtnText: { ...typography.subtitle, color: colors.textPrimary },
-    advancedToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: spacing.xs },
+    advancedToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingVertical: spacing.xs
+    },
     advancedText: { ...typography.label, color: colors.textSecondary },
     forgetBtn: { paddingVertical: spacing.sm },
     forgetText: { ...typography.subtitle, color: colors.danger },
@@ -348,7 +377,12 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     emptyBox: { alignItems: 'center', gap: spacing.sm, padding: spacing.lg },
     emptyTitle: { ...typography.subtitle, color: colors.textPrimary },
     emptyText: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
-    renameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingBottom: spacing.sm },
+    renameRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingBottom: spacing.sm
+    },
     input: {
       ...typography.body,
       flex: 1,

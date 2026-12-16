@@ -299,10 +299,7 @@ export const useWebSocketClient = ({
         authenticatedRef.current = false;
         if (shouldReconnectRef.current) {
           scheduleReconnect();
-        } else if (
-          phaseRef.current !== 'revoked' &&
-          phaseRef.current !== 'security_error'
-        ) {
+        } else if (phaseRef.current !== 'revoked' && phaseRef.current !== 'security_error') {
           setStatus('disconnected');
         }
       });
