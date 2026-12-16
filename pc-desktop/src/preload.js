@@ -16,5 +16,6 @@ contextBridge.exposeInMainWorld('tapbridge', {
   revokeDevice: (deviceId) => ipcRenderer.invoke('tapbridge:devices-revoke', deviceId),
   deleteDevice: (deviceId) => ipcRenderer.invoke('tapbridge:devices-delete', deviceId),
   rotateCredential: (deviceId) => ipcRenderer.invoke('tapbridge:devices-rotate', deviceId),
+  openLogsFolder: () => ipcRenderer.invoke('tapbridge:logs-open'),
   updateSettings: (settings) => ipcRenderer.invoke('tapbridge:settings-update', settings)
 });

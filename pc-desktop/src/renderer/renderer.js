@@ -659,6 +659,9 @@ const renderState = (state) => {
   sBadge.textContent = isDevInsecure ? 'DEV INSECURE (ws://)' : 'WSS Encrypted';
   sBadge.className = `pill ${isDevInsecure ? 'danger' : 'ok'}`;
   el('setting-pairing-enabled').checked = Boolean(settings.pairingEnabled);
+  const actions = settings.systemActions || { media: true, volume: true, power: false };
+  el('setting-actions-media').checked = Boolean(actions.media && actions.volume);
+  el('setting-actions-power').checked = Boolean(actions.power);
   el('setting-pairing-ttl').value = String(settings.pairingTtlMs || 120000);
   el('setting-dev-insecure').checked = isDevInsecure;
   el('settings-limits-desc').textContent =
@@ -827,6 +830,27 @@ el('setting-pairing-enabled').addEventListener('change', async (e) => {
   el('settings-feedback').textContent = res.ok
     ? 'Updated pairing availability.'
     : res.error || 'Update failed';
+});
+
+el('setting-actions-media').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  const res = await window.tapbridge.updateSettings({ systemActions: { media: on, volume: on } });
+  el('settings-feedback').textContent = res.ok
+    ? `Media and volume turned ${on ? 'on' : 'off'}.`
+    : res.error || 'Update failed';
+});
+
+el('setting-actions-power').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  const res = await window.tapbridge.updateSettings({ systemActions: { power: on } });
+  el('settings-feedback').textContent = res.ok
+    ? `Lock and sleep turned ${on ? 'on' : 'off'}.`
+    : res.error || 'Update failed';
+});
+
+el('btn-open-logs').addEventListener('click', async () => {
+  const res = await window.tapbridge.openLogsFolder();
+  el('logs-feedback').textContent = res.ok ? '' : res.error || 'Could not open the logs folder';
 });
 
 el('setting-pairing-ttl').addEventListener('change', async (e) => {

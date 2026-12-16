@@ -23,10 +23,32 @@ export type IpcHandlerDeps = {
   setInsecureDevOverride: (value: boolean) => void;
   /** Restarts the server process and waits for its control channel. */
   restartServer: () => Promise<void>;
+  /** Opens the log folder in the file manager. Resolves to an error message, or '' on success. */
+  openLogsFolder: () => Promise<string>;
   enrichState?: typeof enrichStateWithQr;
 };
 
 export type IpcHandler = (...args: unknown[]) => Promise<unknown> | unknown;
+
+const SYSTEM_ACTION_GROUPS = ['media', 'volume', 'power'] as const;
+
+/** Keeps only known groups with boolean values; throws on anything else. */
+const validateSystemActionsInput = (value: unknown): Record<string, boolean> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('Invalid phone action settings');
+  }
+  const result: Record<string, boolean> = {};
+  for (const [key, setting] of Object.entries(value)) {
+    if (
+      !(SYSTEM_ACTION_GROUPS as readonly string[]).includes(key) ||
+      typeof setting !== 'boolean'
+    ) {
+      throw new Error('Invalid phone action settings');
+    }
+    result[key] = setting;
+  }
+  return result;
+};
 
 const errorMessage = (err: unknown, fallback: string): string =>
   err instanceof Error ? err.message : fallback;
@@ -151,13 +173,31 @@ export const createIpcHandlers = (deps: IpcHandlerDeps): Record<string, IpcHandl
       } catch (err) {
         return { ok: false, error: errorMessage(err, 'Invalid pairing TTL') };
       }
+      let systemActions: Record<string, boolean> | undefined;
+      if (s.systemActions !== undefined) {
+        try {
+          systemActions = validateSystemActionsInput(s.systemActions);
+        } catch (err) {
+          return { ok: false, error: errorMessage(err, 'Invalid phone action settings') };
+        }
+      }
       return deps.sendControlRequest({
         action: 'settings.update',
         settings: {
           pairingEnabled: typeof s.pairingEnabled === 'boolean' ? s.pairingEnabled : undefined,
-          pairingTtlMs: clampedTtl
+          pairingTtlMs: clampedTtl,
+          systemActions
         }
       });
+    },
+
+    'tapbridge:logs-open': async () => {
+      try {
+        const failure = await deps.openLogsFolder();
+        return failure ? { ok: false, error: failure } : { ok: true };
+      } catch (err) {
+        return { ok: false, error: errorMessage(err, 'Could not open the logs folder') };
+      }
     }
   };
 };

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage, session } from 'electron';
+import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -91,6 +91,7 @@ const buildFallbackState = (
     transportMode: devInsecureOverride ? 'ws-dev' : 'wss',
     pairingEnabled: true,
     pairingTtlMs: 120_000,
+    systemActions: { media: true, volume: true, power: false },
     maxConnectionsPerDevice: 3,
     maxGlobalConnections: 24,
     secretStorageBackend: safeStorage.isEncryptionAvailable()
@@ -425,6 +426,11 @@ const registerIpcHandlers = () => {
     restartServer: async () => {
       await startServer();
       await waitForServerIpc(4000);
+    },
+    openLogsFolder: async () => {
+      const logsDir = path.join(app.getPath('userData'), 'logs');
+      fs.mkdirSync(logsDir, { recursive: true });
+      return shell.openPath(logsDir);
     }
   });
   for (const [channel, handler] of Object.entries(handlers)) {

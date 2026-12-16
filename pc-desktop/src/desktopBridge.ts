@@ -67,6 +67,7 @@ export type DesktopStatePayload = {
     transportMode: 'wss' | 'ws-dev';
     pairingEnabled: boolean;
     pairingTtlMs: number;
+    systemActions: { media: boolean; volume: boolean; power: boolean };
     maxConnectionsPerDevice: number;
     maxGlobalConnections: number;
     secretStorageBackend: string;
