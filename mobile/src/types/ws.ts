@@ -20,6 +20,10 @@ export type LaunchMessage = {
   };
 };
 
+export type ListRunningMessage = {
+  type: 'list_running';
+};
+
 export type PingMessage = {
   type: 'ping';
 };
@@ -54,7 +58,12 @@ export type AuthResponseMessage = {
 };
 
 export type ClientMessage =
-  LaunchMessage | PingMessage | ListAppsMessage | PairingRequestMessage | AuthResponseMessage;
+  | LaunchMessage
+  | PingMessage
+  | ListAppsMessage
+  | ListRunningMessage
+  | PairingRequestMessage
+  | AuthResponseMessage;
 
 export type ServerMessage =
   | {
@@ -133,5 +142,6 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: AppEntry[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
+  | { type: 'running'; payload: { ids: string[] } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };

@@ -1,5 +1,8 @@
 let currentState = null;
+let activeView = 'pair';
 let deviceFilter = 'all';
+let selectedDeviceId = null;
+let activityFilter = 'all';
 let pendingRevokeDeviceId = null;
 let pendingDeleteDeviceId = null;
 let pendingRenameDeviceId = null;
@@ -7,9 +10,9 @@ let approvalBusy = false;
 let lastRenderedStageKey = '';
 
 const viewMeta = {
-  overview: ['Overview', 'PC launcher security & device authority'],
-  devices: ['Devices', 'Manage paired mobile devices and credentials'],
-  pair: ['Pair New Device', 'Temporary single-use QR pairing with explicit approval'],
+  overview: ['Activity', 'Every app or site a phone opened on this PC.'],
+  devices: ['Paired devices', 'Phones that can open apps on this PC. You can rename, rotate or revoke each one.'],
+  pair: ['Pair a new phone', 'Scan the code with the TapBridge app. You will approve the phone here before it connects.'],
   settings: ['Settings', 'PC identity, transport security, and pairing limits']
 };
 
@@ -22,7 +25,38 @@ const formatTime = (ts) => {
 
 const shortId = (id) => (id && id.length > 14 ? `${id.slice(0, 12)}...` : id || '-');
 
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+const formatRelative = (ts) => {
+  if (!ts) return 'Never';
+  const elapsed = Date.now() - ts;
+  if (elapsed < MINUTE_MS) return 'Just now';
+  if (elapsed < HOUR_MS) return `${Math.floor(elapsed / MINUTE_MS)} min ago`;
+  if (elapsed < DAY_MS) return `${Math.floor(elapsed / HOUR_MS)} hr ago`;
+  const days = Math.floor(elapsed / DAY_MS);
+  if (days < 14) return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+  return new Date(ts).toLocaleDateString();
+};
+
+// "A4 9F 12 7C" from a fingerprint, for a quick visual check.
+const shortFingerprint = (fp) => {
+  const pairs = String(fp || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase().match(/.{2}/g) || [];
+  return pairs.length ? pairs.slice(0, 4).join(' ') : '-';
+};
+
+const makeEl = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+
+const glyphTile = (name, size) => makeEl('div', `glyph-tile ${size || ''}`.trim(), (name || '?').trim().charAt(0).toUpperCase() || '?');
+
 const switchView = (viewName) => {
+  activeView = viewName;
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.view === viewName);
   });
@@ -58,9 +92,7 @@ const updateCountdown = () => {
     if (bar) bar.style.display = 'none';
     fill.style.width = '0%';
     text.style.display = pairing?.state === 'paired' ? 'none' : 'block';
-    text.textContent =
-      pairing?.message ||
-      (pairing?.state === 'pending_approval' ? 'Waiting for your approval...' : '');
+    text.textContent = pairing?.message || (pairing?.state === 'pending_approval' ? 'Waiting for your approval...' : '');
     return;
   }
   if (bar) bar.style.display = 'block';
@@ -72,8 +104,94 @@ const updateCountdown = () => {
   const secs = Math.ceil(remaining / 1000);
   const mins = Math.floor(secs / 60);
   const remSecs = String(secs % 60).padStart(2, '0');
-  text.textContent =
-    remaining > 0 ? `Expires in ${mins}:${remSecs}` : 'Session expired — regenerate QR';
+  text.textContent = remaining > 0 ? `Expires in ${mins}:${remSecs}` : 'Session expired — regenerate QR';
+};
+
+const deviceStatus = (d, connectedSet) => {
+  if (d.revoked) return { key: 'revoked', label: 'Revoked', sub: `Revoked · last seen ${formatRelative(d.lastConnectedAt).toLowerCase()}` };
+  if (connectedSet.has(d.deviceId)) return { key: 'online', label: 'Online now', sub: 'Online now' };
+  return { key: 'offline', label: 'Offline', sub: `Last seen ${formatRelative(d.lastConnectedAt).toLowerCase()}` };
+};
+
+const detailItem = (label, value, mono) => {
+  const item = makeEl('div');
+  item.appendChild(makeEl('div', 'detail-label', label));
+  item.appendChild(makeEl('div', `detail-value${mono ? ' mono' : ''}`, value));
+  return item;
+};
+
+const startRepair = async () => {
+  switchView('pair');
+  await window.tapbridge.startPairing();
+};
+
+const renderDeviceDetail = (state, d, connectedSet) => {
+  const panel = el('device-detail');
+  panel.replaceChildren();
+  if (!d) {
+    panel.appendChild(
+      makeEl('div', 'detail-empty', state.devices.length === 0 ? 'No paired devices yet. Pair a phone to see it here.' : 'Select a device to see its details.')
+    );
+    return;
+  }
+  const status = deviceStatus(d, connectedSet);
+  const launches = (state.activity || []).filter((a) => a.kind === 'launch' && a.deviceId === d.deviceId && a.outcome !== 'failed').length;
+
+  const head = makeEl('div', 'detail-head');
+  head.appendChild(glyphTile(d.name, 'lg'));
+  const headText = makeEl('div');
+  headText.appendChild(makeEl('h2', 'detail-name', d.name));
+  headText.appendChild(makeEl('span', status.key === 'online' ? 'pill ok' : status.key === 'revoked' ? 'pill danger' : 'pill', status.label));
+  head.appendChild(headText);
+  panel.appendChild(head);
+
+  const grid = makeEl('div', 'detail-grid');
+  grid.appendChild(detailItem('Paired', new Date(d.pairedAt).toLocaleDateString()));
+  grid.appendChild(detailItem('Last seen', status.key === 'online' ? 'Now' : formatRelative(d.lastConnectedAt)));
+  grid.appendChild(detailItem('Recent launches', `${launches} ${launches === 1 ? 'app' : 'apps'}`));
+  grid.appendChild(detailItem('Fingerprint', shortFingerprint(d.deviceFingerprint), true));
+  grid.appendChild(detailItem('Platform', String(d.platform || 'unknown').toUpperCase()));
+  grid.appendChild(detailItem('Credential', `v${d.credentialVersion} · ${shortId(d.deviceId)}`, true));
+  panel.appendChild(grid);
+
+  const actions = makeEl('div', 'detail-actions');
+  const addBtn = (label, className, onClick) => {
+    const btn = makeEl('button', className, label);
+    btn.onclick = onClick;
+    actions.appendChild(btn);
+  };
+
+  addBtn('Rename', 'btn', () => {
+    pendingRenameDeviceId = d.deviceId;
+    el('rename-modal-title').textContent = 'Rename / Device Details';
+    el('rename-modal-meta').textContent = `ID: ${d.deviceId} · Fingerprint: ${d.deviceFingerprint}`;
+    el('rename-device-input').value = d.name;
+    el('rename-modal').classList.add('visible');
+  });
+
+  if (!d.revoked) {
+    addBtn('Rotate key', 'btn', async () => {
+      const res = await window.tapbridge.rotateCredential(d.deviceId);
+      el('devices-feedback').textContent = res.ok
+        ? `Rotated credential for ${d.name}; active sessions closed.`
+        : res.error || 'Failed to rotate credential';
+    });
+    if (status.key !== 'online') addBtn('Re-pair', 'btn', startRepair);
+    addBtn('Revoke', 'btn danger', () => {
+      pendingRevokeDeviceId = d.deviceId;
+      el('revoke-modal-desc').textContent = `Revoke access for "${d.name}" (${shortId(d.deviceId)})? Active sessions will close immediately and reconnection will be blocked.`;
+      el('revoke-modal').classList.add('visible');
+    });
+  } else {
+    addBtn('Re-pair', 'btn primary', startRepair);
+  }
+
+  addBtn('Delete', 'btn danger', () => {
+    pendingDeleteDeviceId = d.deviceId;
+    el('delete-modal-desc').textContent = `Permanently delete "${d.name}" (${shortId(d.deviceId)})? Its credential will be destroyed and any active session will disconnect.`;
+    el('delete-modal').classList.add('visible');
+  });
+  panel.appendChild(actions);
 };
 
 const renderDevices = (state) => {
@@ -92,130 +210,114 @@ const renderDevices = (state) => {
     return true;
   });
 
-  container.replaceChildren();
-  if (filtered.length === 0) {
-    const empty = document.createElement('div');
-    empty.style.padding = '24px';
-    empty.style.textAlign = 'center';
-    empty.style.color = 'var(--muted)';
-    empty.textContent =
-      state.devices.length === 0 ? 'No paired devices yet.' : 'No matching devices.';
-    container.appendChild(empty);
-    return;
+  if (!filtered.some((d) => d.deviceId === selectedDeviceId)) {
+    selectedDeviceId = filtered.length > 0 ? filtered[0].deviceId : null;
   }
 
+  container.replaceChildren();
+  if (filtered.length === 0) {
+    container.appendChild(
+      makeEl('div', 'detail-empty', state.devices.length === 0 ? 'No paired devices yet.' : 'No matching devices.')
+    );
+  }
   for (const d of filtered) {
-    const isConnected = !d.revoked && connectedSet.has(d.deviceId);
-    const row = document.createElement('div');
-    row.className = 'device-row';
-
-    const main = document.createElement('div');
-    main.className = 'device-main';
-
-    const titleRow = document.createElement('div');
-    titleRow.className = 'device-title-row';
-
-    const nameEl = document.createElement('span');
-    nameEl.className = 'device-name';
-    nameEl.textContent = d.name;
-    titleRow.appendChild(nameEl);
-
-    const statusPill = document.createElement('span');
-    statusPill.className = d.revoked ? 'pill danger' : isConnected ? 'pill ok' : 'pill';
-    statusPill.textContent = d.revoked ? 'Revoked' : isConnected ? 'Connected' : 'Disconnected';
-    titleRow.appendChild(statusPill);
-
-    const platPill = document.createElement('span');
-    platPill.className = 'pill';
-    platPill.textContent = d.platform.toUpperCase();
-    titleRow.appendChild(platPill);
-
-    const sub = document.createElement('div');
-    sub.className = 'device-sub';
-    sub.textContent = `ID: ${shortId(d.deviceId)} · Cred v${d.credentialVersion} · Paired: ${formatTime(d.pairedAt)} · Last seen: ${formatTime(d.lastConnectedAt)}`;
-
-    main.appendChild(titleRow);
-    main.appendChild(sub);
-
-    const actions = document.createElement('div');
-    actions.className = 'device-actions';
-
-    const renameBtn = document.createElement('button');
-    renameBtn.className = 'btn';
-    renameBtn.textContent = 'Rename';
-    renameBtn.onclick = () => {
-      pendingRenameDeviceId = d.deviceId;
-      el('rename-modal-title').textContent = 'Rename / Device Details';
-      el('rename-modal-meta').textContent =
-        `ID: ${d.deviceId} · Fingerprint: ${d.deviceFingerprint}`;
-      el('rename-device-input').value = d.name;
-      el('rename-modal').classList.add('visible');
+    const status = deviceStatus(d, connectedSet);
+    const item = makeEl('button', `device-item${d.deviceId === selectedDeviceId ? ' selected' : ''}`);
+    item.type = 'button';
+    item.appendChild(glyphTile(d.name));
+    const main = makeEl('div', 'device-item-main');
+    main.appendChild(makeEl('div', 'device-name', d.name));
+    main.appendChild(makeEl('div', 'device-sub', status.sub));
+    item.appendChild(main);
+    item.appendChild(makeEl('span', `device-dot ${status.key === 'online' ? 'online' : status.key === 'revoked' ? 'revoked' : ''}`.trim()));
+    item.onclick = () => {
+      selectedDeviceId = d.deviceId;
+      renderDevices(currentState);
     };
-    actions.appendChild(renameBtn);
+    container.appendChild(item);
+  }
 
-    if (!d.revoked) {
-      const rotateBtn = document.createElement('button');
-      rotateBtn.className = 'btn';
-      rotateBtn.textContent = 'Rotate Key';
-      rotateBtn.onclick = async () => {
-        const res = await window.tapbridge.rotateCredential(d.deviceId);
-        el('devices-feedback').textContent = res.ok
-          ? `Rotated credential for ${d.name}; active sessions closed.`
-          : res.error || 'Failed to rotate credential';
-      };
-      actions.appendChild(rotateBtn);
+  renderDeviceDetail(state, (state.devices || []).find((d) => d.deviceId === selectedDeviceId), connectedSet);
+};
 
-      if (!isConnected) {
-        const repairBtn = document.createElement('button');
-        repairBtn.className = 'btn';
-        repairBtn.textContent = 'Re-pair';
-        repairBtn.onclick = async () => {
-          switchView('pair');
-          await window.tapbridge.startPairing();
-        };
-        actions.appendChild(repairBtn);
-      }
-
-      const revokeBtn = document.createElement('button');
-      revokeBtn.className = 'btn danger';
-      revokeBtn.textContent = 'Revoke';
-      revokeBtn.onclick = () => {
-        pendingRevokeDeviceId = d.deviceId;
-        el('revoke-modal-desc').textContent =
-          `Revoke access for "${d.name}" (${shortId(d.deviceId)})? Active sessions will close immediately and reconnection will be blocked.`;
-        el('revoke-modal').classList.add('visible');
-      };
-      actions.appendChild(revokeBtn);
-    } else {
-      const repairBtn = document.createElement('button');
-      repairBtn.className = 'btn primary';
-      repairBtn.textContent = 'Re-pair';
-      repairBtn.onclick = async () => {
-        switchView('pair');
-        await window.tapbridge.startPairing();
-      };
-      actions.appendChild(repairBtn);
-    }
-
-    const deleteBtn = document.createElement('button');
-    deleteBtn.className = 'btn danger';
-    deleteBtn.textContent = 'Delete';
-    deleteBtn.onclick = () => {
-      pendingDeleteDeviceId = d.deviceId;
-      el('delete-modal-desc').textContent =
-        `Permanently delete "${d.name}" (${shortId(d.deviceId)})? Its credential will be destroyed and any active session will disconnect.`;
-      el('delete-modal').classList.add('visible');
+const activityParts = (state, entry) => {
+  const device = (state.devices || []).find((d) => d.deviceId === entry.deviceId);
+  const who = entry.deviceName || (device && device.name) || '';
+  const launchedMatch = /^Launched (.+)$/.exec(entry.message);
+  const failedMatch = /^Failed to launch (.+)$/.exec(entry.message);
+  if (entry.kind === 'launch' && (launchedMatch || failedMatch)) {
+    const target = (launchedMatch || failedMatch)[1];
+    return {
+      title: `${who || 'A phone'} ${failedMatch ? 'could not open' : 'opened'} ${target}`,
+      glyph: target,
+      failed: Boolean(failedMatch) || entry.outcome === 'failed',
+      badge: failedMatch ? 'Failed' : 'Opened',
+      category: failedMatch ? 'failed' : 'opened'
     };
-    actions.appendChild(deleteBtn);
+  }
+  const isSecurity = entry.kind === 'security';
+  return {
+    title: entry.message,
+    glyph: who || entry.kind,
+    failed: isSecurity,
+    badge: isSecurity ? 'Security' : entry.kind.charAt(0).toUpperCase() + entry.kind.slice(1),
+    category: isSecurity ? 'failed' : 'other'
+  };
+};
 
+const renderActivity = (state) => {
+  const list = el('activity-list');
+  const query = (el('activity-search').value || '').trim().toLowerCase();
+  list.replaceChildren();
+  const entries = (state.activity || [])
+    .map((entry) => ({ entry, parts: activityParts(state, entry) }))
+    .filter(({ parts }) => activityFilter === 'all' || parts.category === activityFilter)
+    .filter(({ parts }) => !query || parts.title.toLowerCase().includes(query));
+
+  if (entries.length === 0) {
+    list.appendChild(makeEl('div', 'detail-empty', 'No activity to show yet.'));
+    return;
+  }
+  for (const { entry, parts } of entries) {
+    const row = makeEl('div', `activity-entry${parts.failed ? ' failed' : ''}`);
+    row.appendChild(glyphTile(parts.glyph, 'sm'));
+    const main = makeEl('div', 'activity-main');
+    main.appendChild(makeEl('div', 'activity-title', parts.title));
+    main.appendChild(makeEl('div', 'activity-time', formatRelative(entry.ts)));
     row.appendChild(main);
-    row.appendChild(actions);
-    container.appendChild(row);
+    row.appendChild(makeEl('span', parts.failed ? 'pill danger' : parts.category === 'opened' ? 'pill ok' : 'pill', parts.badge));
+    list.appendChild(row);
   }
 };
 
+const SPLASH_MIN_MS = 700;
+const SPLASH_MAX_MS = 10000;
+const splashShownAt = Date.now();
+let splashDone = false;
+
+const hideSplash = () => {
+  if (splashDone) return;
+  splashDone = true;
+  const splash = el('splash');
+  splash.classList.add('hidden');
+  setTimeout(() => splash.remove(), 500);
+};
+
+// Keep the splash until the server reports something other than "starting",
+// but never longer than SPLASH_MAX_MS so a stuck start cannot hide the app.
+const updateSplash = (state) => {
+  if (splashDone) return;
+  if (state.serverStatus === 'starting') {
+    el('splash-status').textContent = 'Starting TapBridge...';
+    return;
+  }
+  setTimeout(hideSplash, Math.max(0, SPLASH_MIN_MS - (Date.now() - splashShownAt)));
+};
+setTimeout(hideSplash, SPLASH_MAX_MS);
+
 const renderState = (state) => {
   currentState = state;
+  updateSplash(state);
   const settings = state.settings;
   const pairing = state.pairing;
   const connectedIds = state.connectedDeviceIds || [];
@@ -237,6 +339,16 @@ const renderState = (state) => {
   trPill.textContent = isDevInsecure ? 'ws (dev)' : 'wss';
   trPill.className = `pill ${isDevInsecure ? 'danger' : 'ok'}`;
   el('dev-warning-banner').classList.toggle('visible', isDevInsecure);
+
+  // Status bar
+  const statusDot = el('status-dot');
+  statusDot.className = `status-dot ${state.serverStatus === 'running' ? 'ok' : state.serverStatus === 'error' ? 'danger' : ''}`;
+  el('status-server').textContent = state.serverStatus === 'running' ? 'Server running' : `Server ${state.serverStatus}`;
+  el('status-endpoint').textContent = `${isDevInsecure ? 'ws' : 'wss'}://${(settings.ips && settings.ips[0]) || '127.0.0.1'}:${settings.port}`;
+  el('status-phones').textContent = `${connectedIds.length} ${connectedIds.length === 1 ? 'phone' : 'phones'} online`;
+  const secureEl = el('status-secure');
+  secureEl.textContent = isDevInsecure ? 'Unencrypted · dev mode' : 'Encrypted · pinned TLS';
+  secureEl.classList.toggle('insecure', isDevInsecure);
   const errBanner = el('server-error-banner');
   const errText = el('server-error-text');
   if (state.errorMessage && state.serverStatus !== 'running') {
@@ -247,176 +359,148 @@ const renderState = (state) => {
     errBanner.classList.remove('visible');
   }
 
-  // Overview
-  el('stat-paired').textContent = String(activeDevices.length);
-  el('stat-connected').textContent = String(connectedIds.length);
-  el('stat-pending').textContent = String(pendingCount);
-  el('overview-pc').textContent = `${settings.pcName} (${settings.pcId})`;
-  el('overview-endpoint').textContent =
-    `${(settings.ips && settings.ips[0]) || '127.0.0.1'}:${settings.port} (${settings.transportMode})`;
+  // Activity screen
+  renderActivity(state);
 
-  const activityEl = el('activity-list');
-  activityEl.replaceChildren();
-  const recent = (state.activity || []).slice(0, 8);
-  if (recent.length === 0) {
-    const emptyAct = document.createElement('div');
-    emptyAct.className = 'activity-item';
-    emptyAct.textContent = 'No recent device activity.';
-    activityEl.appendChild(emptyAct);
-  } else {
-    for (const item of recent) {
-      const row = document.createElement('div');
-      row.className = 'activity-item';
-      const msg = document.createElement('span');
-      msg.textContent = item.message;
-      const t = document.createElement('span');
-      t.className = 'activity-time';
-      t.textContent = new Date(item.ts).toLocaleTimeString();
-      row.appendChild(msg);
-      row.appendChild(t);
-      activityEl.appendChild(row);
-    }
+const createSvgIcon = (kind) => {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttribute('viewBox', '0 0 40 40');
+  svg.setAttribute('class', 'check-svg');
+
+  if (kind === 'paired') {
+    const circle = document.createElementNS(svgNS, 'circle');
+    circle.setAttribute('cx', '20');
+    circle.setAttribute('cy', '20');
+    circle.setAttribute('r', '16');
+    circle.setAttribute('class', 'check-circle');
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', 'M12.5 20.5L17.5 25.5L28 14.5');
+    path.setAttribute('class', 'check-mark');
+    svg.appendChild(circle);
+    svg.appendChild(path);
+    return svg;
   }
 
-  const createSvgIcon = (kind) => {
-    const svgNS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNS, 'svg');
-    svg.setAttribute('viewBox', '0 0 40 40');
-    svg.setAttribute('class', 'check-svg');
-
-    if (kind === 'paired') {
-      const circle = document.createElementNS(svgNS, 'circle');
-      circle.setAttribute('cx', '20');
-      circle.setAttribute('cy', '20');
-      circle.setAttribute('r', '16');
-      circle.setAttribute('class', 'check-circle');
-      const path = document.createElementNS(svgNS, 'path');
-      path.setAttribute('d', 'M12.5 20.5L17.5 25.5L28 14.5');
-      path.setAttribute('class', 'check-mark');
-      svg.appendChild(circle);
-      svg.appendChild(path);
-      return svg;
-    }
-
-    if (kind === 'pending') {
-      const rect = document.createElementNS(svgNS, 'rect');
-      rect.setAttribute('x', '13');
-      rect.setAttribute('y', '6');
-      rect.setAttribute('width', '14');
-      rect.setAttribute('height', '28');
-      rect.setAttribute('rx', '3');
-      rect.setAttribute('fill', 'none');
-      rect.setAttribute('stroke', '#f6c453');
-      rect.setAttribute('stroke-width', '2.2');
-      const dot = document.createElementNS(svgNS, 'circle');
-      dot.setAttribute('cx', '20');
-      dot.setAttribute('cy', '29');
-      dot.setAttribute('r', '1.6');
-      dot.setAttribute('fill', '#f6c453');
-      svg.appendChild(rect);
-      svg.appendChild(dot);
-      return svg;
-    }
-
-    if (kind === 'failed') {
-      const p1 = document.createElementNS(svgNS, 'path');
-      p1.setAttribute('d', 'M14 14L26 26M26 14L14 26');
-      p1.setAttribute('stroke', '#ff6b6b');
-      p1.setAttribute('stroke-width', '2.8');
-      p1.setAttribute('stroke-linecap', 'round');
-      svg.appendChild(p1);
-      return svg;
-    }
-
-    // idle QR emblem
-    const boxes = [
-      [8, 8, 9, 9],
-      [23, 8, 9, 9],
-      [8, 23, 9, 9],
-      [23, 23, 4, 4],
-      [28, 28, 4, 4]
-    ];
-    for (const [x, y, w, h] of boxes) {
-      const r = document.createElementNS(svgNS, 'rect');
-      r.setAttribute('x', String(x));
-      r.setAttribute('y', String(y));
-      r.setAttribute('width', String(w));
-      r.setAttribute('height', String(h));
-      r.setAttribute('rx', '1.8');
-      r.setAttribute('fill', 'none');
-      r.setAttribute('stroke', '#5de4c7');
-      r.setAttribute('stroke-width', '2');
-      svg.appendChild(r);
-    }
+  if (kind === 'pending') {
+    const rect = document.createElementNS(svgNS, 'rect');
+    rect.setAttribute('x', '13');
+    rect.setAttribute('y', '6');
+    rect.setAttribute('width', '14');
+    rect.setAttribute('height', '28');
+    rect.setAttribute('rx', '3');
+    rect.setAttribute('fill', 'none');
+    rect.setAttribute('stroke', '#f6c453');
+    rect.setAttribute('stroke-width', '2.2');
+    const dot = document.createElementNS(svgNS, 'circle');
+    dot.setAttribute('cx', '20');
+    dot.setAttribute('cy', '29');
+    dot.setAttribute('r', '1.6');
+    dot.setAttribute('fill', '#f6c453');
+    svg.appendChild(rect);
+    svg.appendChild(dot);
     return svg;
-  };
+  }
 
-  const renderPairStagePlaceholder = (container, state) => {
-    const pairing = state.pairing;
-    container.replaceChildren();
+  if (kind === 'failed') {
+    const p1 = document.createElementNS(svgNS, 'path');
+    p1.setAttribute('d', 'M14 14L26 26M26 14L14 26');
+    p1.setAttribute('stroke', '#ff6b6b');
+    p1.setAttribute('stroke-width', '2.8');
+    p1.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(p1);
+    return svg;
+  }
 
-    const ring = document.createElement('div');
-    const title = document.createElement('div');
-    title.className = 'stage-state-title';
-    const desc = document.createElement('div');
-    desc.className = 'stage-state-desc';
+  // idle QR emblem
+  const boxes = [
+    [8, 8, 9, 9],
+    [23, 8, 9, 9],
+    [8, 23, 9, 9],
+    [23, 23, 4, 4],
+    [28, 28, 4, 4]
+  ];
+  for (const [x, y, w, h] of boxes) {
+    const r = document.createElementNS(svgNS, 'rect');
+    r.setAttribute('x', String(x));
+    r.setAttribute('y', String(y));
+    r.setAttribute('width', String(w));
+    r.setAttribute('height', String(h));
+    r.setAttribute('rx', '1.8');
+    r.setAttribute('fill', 'none');
+    r.setAttribute('stroke', getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#8b7cff');
+    r.setAttribute('stroke-width', '2');
+    svg.appendChild(r);
+  }
+  return svg;
+};
 
-    if (pairing.state === 'paired') {
-      ring.className = 'status-anim-ring ok';
-      ring.appendChild(createSvgIcon('paired'));
-      const latestDevice = (state.devices || []).find((d) => !d.revoked);
-      title.textContent = latestDevice
-        ? `${latestDevice.name} is Paired`
-        : 'Device Paired Successfully';
-      desc.textContent =
-        'Unique device credentials are saved in OS SecureStore. Future sessions authenticate automatically over challenge-response.';
-      const chip = document.createElement('span');
-      chip.className = 'stage-state-chip';
-      chip.textContent = latestDevice
-        ? `Trusted · ${latestDevice.platform.toUpperCase()} · Cred v${latestDevice.credentialVersion}`
-        : 'Trusted & Authenticated';
-      container.appendChild(ring);
-      container.appendChild(title);
-      container.appendChild(desc);
-      container.appendChild(chip);
-      return;
-    }
+const renderPairStagePlaceholder = (container, state) => {
+  const pairing = state.pairing;
+  container.replaceChildren();
 
-    if (pairing.state === 'pending_approval') {
-      ring.className = 'status-anim-ring warn';
-      ring.appendChild(createSvgIcon('pending'));
-      title.textContent = 'Device Scanned QR Code';
-      desc.textContent =
-        'Review the incoming device fingerprint and click Approve in the pairing dialog to grant access.';
-      container.appendChild(ring);
-      container.appendChild(title);
-      container.appendChild(desc);
-      return;
-    }
+  const ring = document.createElement('div');
+  const title = document.createElement('div');
+  title.className = 'stage-state-title';
+  const desc = document.createElement('div');
+  desc.className = 'stage-state-desc';
 
-    if (pairing.state === 'expired' || pairing.state === 'rejected') {
-      ring.className = 'status-anim-ring danger';
-      ring.appendChild(createSvgIcon('failed'));
-      title.textContent =
-        pairing.state === 'expired' ? 'Pairing QR Expired' : 'Pairing Request Rejected';
-      desc.textContent =
-        pairing.state === 'expired'
-          ? 'Temporary pairing codes expire for security. Generate a fresh QR code when ready.'
-          : 'This pairing request was declined. Generate a new QR code to try again.';
-      container.appendChild(ring);
-      container.appendChild(title);
-      container.appendChild(desc);
-      return;
-    }
-
-    ring.className = 'status-anim-ring idle';
-    ring.appendChild(createSvgIcon('idle'));
-    title.textContent = 'Ready to Pair';
-    desc.textContent = 'Click Generate QR to create a single-use 2-minute pairing session.';
+  if (pairing.state === 'paired') {
+    ring.className = 'status-anim-ring ok';
+    ring.appendChild(createSvgIcon('paired'));
+    const latestDevice = (state.devices || []).find((d) => !d.revoked);
+    title.textContent = latestDevice
+      ? `${latestDevice.name} is Paired`
+      : 'Device Paired Successfully';
+    desc.textContent =
+      'Unique device credentials are saved in OS SecureStore. Future sessions authenticate automatically over challenge-response.';
+    const chip = document.createElement('span');
+    chip.className = 'stage-state-chip';
+    chip.textContent = latestDevice
+      ? `Trusted · ${latestDevice.platform.toUpperCase()} · Cred v${latestDevice.credentialVersion}`
+      : 'Trusted & Authenticated';
     container.appendChild(ring);
     container.appendChild(title);
     container.appendChild(desc);
-  };
+    container.appendChild(chip);
+    return;
+  }
+
+  if (pairing.state === 'pending_approval') {
+    ring.className = 'status-anim-ring warn';
+    ring.appendChild(createSvgIcon('pending'));
+    title.textContent = 'Device Scanned QR Code';
+    desc.textContent =
+      'Review the incoming device fingerprint and click Approve in the pairing dialog to grant access.';
+    container.appendChild(ring);
+    container.appendChild(title);
+    container.appendChild(desc);
+    return;
+  }
+
+  if (pairing.state === 'expired' || pairing.state === 'rejected') {
+    ring.className = 'status-anim-ring danger';
+    ring.appendChild(createSvgIcon('failed'));
+    title.textContent =
+      pairing.state === 'expired' ? 'Pairing QR Expired' : 'Pairing Request Rejected';
+    desc.textContent =
+      pairing.state === 'expired'
+        ? 'Temporary pairing codes expire for security. Generate a fresh QR code when ready.'
+        : 'This pairing request was declined. Generate a new QR code to try again.';
+    container.appendChild(ring);
+    container.appendChild(title);
+    container.appendChild(desc);
+    return;
+  }
+
+  ring.className = 'status-anim-ring idle';
+  ring.appendChild(createSvgIcon('idle'));
+  title.textContent = 'Ready to Pair';
+  desc.textContent = 'Click Generate QR to create a single-use 2-minute pairing session.';
+  container.appendChild(ring);
+  container.appendChild(title);
+  container.appendChild(desc);
+};
 
   // Pair screen
   const [label, pillClass] = renderPairingLabel(pairing.state);
@@ -457,18 +541,18 @@ const renderState = (state) => {
         pairing.state === 'paired'
           ? 'qr-box state-panel is-paired'
           : pairing.state === 'pending_approval'
-            ? 'qr-box state-panel is-pending'
-            : pairing.state === 'expired' || pairing.state === 'rejected'
-              ? 'qr-box state-panel is-failed'
-              : 'qr-box state-panel';
+          ? 'qr-box state-panel is-pending'
+          : pairing.state === 'expired' || pairing.state === 'rejected'
+          ? 'qr-box state-panel is-failed'
+          : 'qr-box state-panel';
       renderPairStagePlaceholder(qrPh, state);
     }
     stageTitle.textContent =
       pairing.state === 'paired'
         ? 'Device Connected & Trusted'
         : pairing.state === 'pending_approval'
-          ? 'Confirm Device Approval'
-          : 'Pair with TapBridge Mobile';
+        ? 'Confirm Device Approval'
+        : 'Pair with TapBridge Mobile';
     stageSubtitle.textContent =
       pairing.state === 'paired'
         ? 'Your mobile device can now securely access your TapBridge Launchpad.'
@@ -480,13 +564,12 @@ const renderState = (state) => {
     pairing.state === 'qr_generated'
       ? 'Regenerate QR'
       : pairing.state === 'paired'
-        ? 'Pair Another Device'
-        : 'Generate QR';
+      ? 'Pair Another Device'
+      : 'Generate QR';
   el('btn-cancel-qr').disabled =
     pairing.state !== 'qr_generated' && pairing.state !== 'pending_approval';
   el('pair-pc-name').textContent = settings.pcName;
-  el('pair-endpoint').textContent =
-    `${(settings.ips && settings.ips[0]) || '127.0.0.1'}:${settings.port}`;
+  el('pair-endpoint').textContent = `${(settings.ips && settings.ips[0]) || '127.0.0.1'}:${settings.port}`;
   el('pair-fingerprint').textContent = settings.certFingerprint;
   updateCountdown();
 
@@ -503,8 +586,7 @@ const renderState = (state) => {
   el('setting-pairing-enabled').checked = Boolean(settings.pairingEnabled);
   el('setting-pairing-ttl').value = String(settings.pairingTtlMs || 120000);
   el('setting-dev-insecure').checked = isDevInsecure;
-  el('settings-limits-desc').textContent =
-    `Max ${settings.maxConnectionsPerDevice} concurrent sessions/device, ${settings.maxGlobalConnections} global`;
+  el('settings-limits-desc').textContent = `Max ${settings.maxConnectionsPerDevice} concurrent sessions/device, ${settings.maxGlobalConnections} global`;
 
   // Incoming pairing approval dialog
   const approvalModal = el('approval-modal');
@@ -517,12 +599,10 @@ const renderState = (state) => {
     const repairNote = el('approve-repair-note');
     if (req.rePairingStatus === 'revoked') {
       repairNote.style.display = 'block';
-      repairNote.textContent =
-        'Re-pairing notice: This device fingerprint was previously revoked. Approving restores access with a fresh credential.';
+      repairNote.textContent = 'Re-pairing notice: This device fingerprint was previously revoked. Approving restores access with a fresh credential.';
     } else if (req.rePairingStatus === 'active') {
       repairNote.style.display = 'block';
-      repairNote.textContent =
-        'Re-pairing notice: This device is already paired. Approving issues a fresh credential and updates its entry without creating duplicates.';
+      repairNote.textContent = 'Re-pairing notice: This device is already paired. Approving issues a fresh credential and updates its entry without creating duplicates.';
     } else {
       repairNote.style.display = 'none';
       repairNote.textContent = '';
@@ -547,11 +627,6 @@ el('topbar-pair-btn').addEventListener('click', async () => {
   if (!currentState || currentState.pairing.state !== 'qr_generated') {
     await window.tapbridge.startPairing();
   }
-});
-
-el('overview-pair-btn').addEventListener('click', async () => {
-  switchView('pair');
-  await window.tapbridge.startPairing();
 });
 
 el('btn-generate-qr').addEventListener('click', async () => {
@@ -594,12 +669,24 @@ el('btn-reject-pairing').addEventListener('click', async () => {
   await window.tapbridge.rejectPairing(sid);
 });
 
-document.querySelectorAll('.chip-btn').forEach((btn) => {
+document.querySelectorAll('[data-filter]').forEach((btn) => {
   btn.addEventListener('click', () => {
     deviceFilter = btn.dataset.filter;
-    document.querySelectorAll('.chip-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('active', b === btn));
     if (currentState) renderDevices(currentState);
   });
+});
+
+document.querySelectorAll('[data-activity-filter]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activityFilter = btn.dataset.activityFilter;
+    document.querySelectorAll('[data-activity-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+    if (currentState) renderActivity(currentState);
+  });
+});
+
+el('activity-search').addEventListener('input', () => {
+  if (currentState) renderActivity(currentState);
 });
 
 el('device-search').addEventListener('input', () => {
@@ -617,9 +704,7 @@ el('btn-confirm-revoke').addEventListener('click', async () => {
   pendingRevokeDeviceId = null;
   el('revoke-modal').classList.remove('visible');
   const res = await window.tapbridge.revokeDevice(id);
-  el('devices-feedback').textContent = res.ok
-    ? 'Device access revoked.'
-    : res.error || 'Revocation failed';
+  el('devices-feedback').textContent = res.ok ? 'Device access revoked.' : res.error || 'Revocation failed';
 });
 
 el('btn-cancel-delete').addEventListener('click', () => {
@@ -633,9 +718,7 @@ el('btn-confirm-delete').addEventListener('click', async () => {
   pendingDeleteDeviceId = null;
   el('delete-modal').classList.remove('visible');
   const res = await window.tapbridge.deleteDevice(id);
-  el('devices-feedback').textContent = res.ok
-    ? 'Device permanently deleted.'
-    : res.error || 'Deletion failed';
+  el('devices-feedback').textContent = res.ok ? 'Device permanently deleted.' : res.error || 'Deletion failed';
 });
 
 el('btn-cancel-rename').addEventListener('click', () => {
@@ -655,23 +738,17 @@ el('btn-save-rename').addEventListener('click', async () => {
 
 el('setting-pairing-enabled').addEventListener('change', async (e) => {
   const res = await window.tapbridge.updateSettings({ pairingEnabled: e.target.checked });
-  el('settings-feedback').textContent = res.ok
-    ? 'Updated pairing availability.'
-    : res.error || 'Update failed';
+  el('settings-feedback').textContent = res.ok ? 'Updated pairing availability.' : res.error || 'Update failed';
 });
 
 el('setting-pairing-ttl').addEventListener('change', async (e) => {
   const res = await window.tapbridge.updateSettings({ pairingTtlMs: Number(e.target.value) });
-  el('settings-feedback').textContent = res.ok
-    ? 'Updated QR expiration.'
-    : res.error || 'Update failed';
+  el('settings-feedback').textContent = res.ok ? 'Updated QR expiration.' : res.error || 'Update failed';
 });
 
 el('setting-dev-insecure').addEventListener('change', async (e) => {
   const res = await window.tapbridge.updateSettings({ insecureDevTransport: e.target.checked });
-  el('settings-feedback').textContent = res.ok
-    ? 'Restarted server with updated transport mode.'
-    : res.error || 'Update failed';
+  el('settings-feedback').textContent = res.ok ? 'Restarted server with updated transport mode.' : res.error || 'Update failed';
 });
 
 el('switch-to-wss-btn').addEventListener('click', async () => {

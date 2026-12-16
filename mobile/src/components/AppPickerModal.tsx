@@ -12,10 +12,12 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SvgXml } from 'react-native-svg';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppEntry } from '../types/ws';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
-import { typography } from '../theme/typography';
+import { fontFamily, typography } from '../theme/typography';
+import { APP_FILTERS, AppFilter, AppListRow, buildAppRows, filterApps } from '../services/appPickerList';
 
 type Props = {
   visible: boolean;
@@ -24,167 +26,188 @@ type Props = {
   iconsLoading?: boolean;
   iconsTotal?: number;
   error?: string;
+  addedIds?: string[];
+  runningIds?: string[];
+  // When false the picker stays open after Add, so several apps can be added.
+  closeOnSelect?: boolean;
+  onCreateCustom?: () => void;
   onClose: () => void;
   onRefresh: () => void;
   onSelect: (app: AppEntry) => void;
 };
 
 const SVG_PREFIX = 'data:image/svg+xml;utf8,';
+const ICON_SIZE = 24;
+const EMPTY_IDS: string[] = [];
 
 export const AppPickerModal = ({
   visible,
   apps,
   loading,
   iconsLoading = false,
-  iconsTotal = 0,
   error,
+  addedIds = EMPTY_IDS,
+  runningIds = EMPTY_IDS,
+  closeOnSelect = true,
+  onCreateCustom,
   onClose,
   onRefresh,
   onSelect
 }: Props) => {
   const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<AppFilter>('all');
 
   useEffect(() => {
     if (!visible) {
       setQuery('');
+      setFilter('all');
     }
   }, [visible]);
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return apps;
-    return apps.filter(
-      (app) => app.name.toLowerCase().includes(needle) || app.target.toLowerCase().includes(needle)
-    );
-  }, [apps, query]);
+  const added = useMemo(() => new Set(addedIds), [addedIds]);
+  const running = useMemo(() => new Set(runningIds), [runningIds]);
+  const rows = useMemo(
+    () => buildAppRows(filterApps(apps, query, filter, added, running)),
+    [apps, query, filter, added, running]
+  );
 
   const showList = !loading || apps.length > 0;
-  const iconsLoadedCount = apps.filter((app) => app.icon?.dataUri).length;
-  const totalWithIcons = iconsTotal || iconsLoadedCount;
-  const allIconsLoaded = totalWithIcons > 0 && iconsLoadedCount >= totalWithIcons;
-  const showHeaderSpinner = iconsLoading;
-  const showIconProgress = showHeaderSpinner && totalWithIcons > 0;
 
   const renderIcon = (app: AppEntry) => {
+    const letter = <Text style={styles.iconFallback}>{app.name.slice(0, 1).toUpperCase()}</Text>;
     const uri = app.icon?.dataUri;
-    if (!uri) {
-      return <Text style={styles.iconFallback}>{app.name.slice(0, 1).toUpperCase()}</Text>;
-    }
+    if (!uri) return letter;
     if (uri.startsWith(SVG_PREFIX)) {
       try {
         const xml = decodeURIComponent(uri.slice(SVG_PREFIX.length));
-        return <SvgXml xml={xml} width={24} height={24} />;
+        return <SvgXml xml={xml} width={ICON_SIZE} height={ICON_SIZE} />;
       } catch {
-        return <Text style={styles.iconFallback}>{app.name.slice(0, 1).toUpperCase()}</Text>;
+        return letter;
       }
     }
     return <Image source={{ uri }} style={styles.iconImage} />;
   };
 
+  const renderRow = ({ item }: { item: AppListRow }) => {
+    if (item.kind === 'header') {
+      return <Text style={styles.sectionLetter}>{item.letter}</Text>;
+    }
+    const isAdded = added.has(item.app.id);
+    return (
+      <View style={styles.row}>
+        <View style={styles.iconWrap}>{renderIcon(item.app)}</View>
+        <Text style={styles.rowTitle} numberOfLines={1}>
+          {item.app.name}
+        </Text>
+        <Pressable
+          onPress={() => onSelect(item.app)}
+          disabled={isAdded}
+          accessibilityLabel={`${isAdded ? 'Added' : 'Add'} ${item.app.name}`}
+          style={[styles.pill, isAdded ? styles.pillAdded : styles.pillAdd]}
+        >
+          <Text style={[styles.pillText, isAdded ? styles.pillTextAdded : styles.pillTextAdd]}>
+            {isAdded ? 'Added' : 'Add'}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  };
+
+  const done = () => {
+    onClose();
+  };
+
   return (
-    <Modal visible={visible} transparent animationType="slide">
-      <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.title}>Installed Apps</Text>
-              <Text style={styles.subtitle}>{apps.length} apps</Text>
-            </View>
-            <View style={styles.headerActions}>
-              {showHeaderSpinner ? (
+    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+      <View style={[styles.screen, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom }]}>
+        <View style={styles.header}>
+          <Pressable onPress={onClose} style={styles.backButton} accessibilityLabel="Back">
+            <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
+          </Pressable>
+          <Text style={styles.title}>Add apps</Text>
+          {closeOnSelect ? (
+            <Pressable
+              onPress={onRefresh}
+              disabled={loading || iconsLoading}
+              style={[styles.refresh, (loading || iconsLoading) && styles.disabled]}
+              accessibilityLabel="Refresh apps"
+            >
+              {iconsLoading ? (
                 <ActivityIndicator size="small" color={colors.textSecondary} />
-              ) : null}
-              {showIconProgress ? (
-                <Text style={styles.progressText}>
-                  {iconsLoadedCount}/{totalWithIcons}
-                </Text>
-              ) : null}
-              <Pressable
-                onPress={onRefresh}
-                disabled={loading || iconsLoading}
-                style={[
-                  styles.actionButton,
-                  (loading || iconsLoading) && styles.actionButtonDisabled
-                ]}
-              >
-                <Ionicons name="refresh-outline" size={16} color={colors.textPrimary} />
-                <Text style={styles.actionText}>
-                  {iconsLoading
-                    ? 'Loading...'
-                    : allIconsLoaded
-                      ? 'Refresh'
-                      : totalWithIcons === 0
-                        ? 'Refresh'
-                        : 'Load Icons'}
-                </Text>
-              </Pressable>
-              <Pressable onPress={onClose} style={styles.closeButton}>
-                <Ionicons name="close" size={18} color={colors.textPrimary} />
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={styles.searchRow}>
-            <Ionicons name="search" size={16} color={colors.textSecondary} />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search apps"
-              placeholderTextColor={colors.textSecondary}
-              style={styles.search}
-            />
-          </View>
-
-          {!showList ? (
-            <View style={styles.center}>
-              <ActivityIndicator color={colors.accent} />
-              <Text style={styles.muted}>Scanning apps...</Text>
-            </View>
-          ) : error && apps.length === 0 ? (
-            <View style={styles.center}>
-              <Text style={styles.error}>{error}</Text>
-            </View>
+              ) : (
+                <Ionicons name="refresh-outline" size={18} color={colors.textPrimary} />
+              )}
+            </Pressable>
           ) : (
-            <>
-              {error ? (
-                <View style={styles.center}>
-                  <Text style={styles.error}>{error}</Text>
-                </View>
-              ) : null}
-              <FlatList
-                data={filtered}
-                keyExtractor={(item) => item.id}
-                contentContainerStyle={styles.list}
-                ListEmptyComponent={
-                  <View style={styles.center}>
-                    <Text style={styles.muted}>No apps found.</Text>
-                  </View>
-                }
-                renderItem={({ item }) => (
-                  <Pressable
-                    style={styles.row}
-                    android_ripple={{ color: 'rgba(255,255,255,0.08)' }}
-                    onPress={() => onSelect(item)}
-                  >
-                    <View style={styles.iconWrap}>{renderIcon(item)}</View>
-                    <View style={styles.rowText}>
-                      <Text style={styles.rowTitle} numberOfLines={1}>
-                        {item.name}
-                      </Text>
-                      <Text style={styles.rowSubtitle} numberOfLines={1}>
-                        {item.target}
-                      </Text>
-                    </View>
-                    <Ionicons name="add-circle-outline" size={18} color={colors.textSecondary} />
-                  </Pressable>
-                )}
-              />
-            </>
+            <Pressable onPress={done} style={styles.doneButton}>
+              <Text style={styles.doneText}>Done</Text>
+            </Pressable>
           )}
         </View>
+
+        <View style={styles.searchRow}>
+          <Ionicons name="search" size={16} color={colors.textSecondary} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder={`Search ${apps.length} apps on this PC`}
+            placeholderTextColor={colors.textSecondary}
+            style={styles.search}
+            autoCorrect={false}
+          />
+        </View>
+
+        <View style={styles.chips}>
+          {APP_FILTERS.map(({ id, label }) => (
+            <Pressable
+              key={id}
+              onPress={() => setFilter(id)}
+              style={[styles.chip, filter === id && styles.chipActive]}
+              accessibilityState={{ selected: filter === id }}
+            >
+              <Text style={[styles.chipText, filter === id && styles.chipTextActive]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {!showList ? (
+          <View style={styles.center}>
+            <ActivityIndicator color={colors.accent} />
+            <Text style={styles.muted}>Scanning apps...</Text>
+          </View>
+        ) : error && apps.length === 0 ? (
+          <View style={styles.center}>
+            <Text style={styles.error}>{error}</Text>
+          </View>
+        ) : (
+          <FlatList
+            data={rows}
+            keyExtractor={(row) => row.key}
+            renderItem={renderRow}
+            contentContainerStyle={styles.list}
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              <>
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+                {onCreateCustom ? (
+                  <Pressable onPress={onCreateCustom} style={styles.customRow}>
+                    <Ionicons name="globe-outline" size={18} color={colors.textPrimary} />
+                    <Text style={styles.customText}>Add a website or custom shortcut</Text>
+                    <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+                  </Pressable>
+                ) : null}
+              </>
+            }
+            ListEmptyComponent={
+              <View style={styles.center}>
+                <Text style={styles.muted}>No apps found.</Text>
+              </View>
+            }
+          />
+        )}
       </View>
     </Modal>
   );
@@ -192,138 +215,174 @@ export const AppPickerModal = ({
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: {
+    screen: {
       flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.5)',
-      justifyContent: 'flex-end'
-    },
-    sheet: {
-      backgroundColor: colors.panel,
-      borderTopLeftRadius: radius.xl,
-      borderTopRightRadius: radius.xl,
-      paddingBottom: spacing.xl,
-      maxHeight: '85%'
-    },
-    handle: {
-      alignSelf: 'center',
-      width: 48,
-      height: 5,
-      borderRadius: 999,
-      backgroundColor: colors.outline,
-      marginTop: spacing.sm
+      backgroundColor: colors.bg
     },
     header: {
-      padding: spacing.lg,
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between'
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.md
     },
-    headerActions: {
-      flexDirection: 'row',
-      gap: 16
-    },
-    title: {
-      ...typography.subtitle,
-      color: colors.textPrimary
-    },
-    subtitle: {
-      ...typography.label,
-      color: colors.textSecondary,
-      marginTop: 2
-    },
-    progressText: {
-      ...typography.label,
-      color: colors.textSecondary
-    },
-    actionButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 6,
-      borderRadius: 999,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
-    },
-    actionButtonDisabled: {
-      opacity: 0.6
-    },
-    actionText: {
-      ...typography.label,
-      color: colors.textPrimary
-    },
-    closeButton: {
-      height: 32,
-      width: 32,
-      borderRadius: 16,
+    backButton: {
+      height: 40,
+      width: 40,
+      borderRadius: 20,
       alignItems: 'center',
       justifyContent: 'center',
       borderWidth: 1,
-      borderColor: colors.outline,
+      borderColor: colors.outlineStrong,
       backgroundColor: colors.glass
+    },
+    title: {
+      ...typography.title,
+      flex: 1,
+      color: colors.textPrimary
+    },
+    doneButton: {
+      paddingHorizontal: spacing.md,
+      height: 36,
+      borderRadius: radius.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.accent
+    },
+    doneText: {
+      ...typography.label,
+      color: colors.onAccent
+    },
+    refresh: {
+      height: 40,
+      width: 40,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
+    disabled: {
+      opacity: 0.6
     },
     searchRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
-      marginHorizontal: spacing.lg,
-      marginBottom: spacing.md,
+      gap: spacing.sm,
+      marginHorizontal: spacing.md,
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.md,
+      height: 46,
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass,
-      paddingHorizontal: spacing.md,
-      height: 44
+      backgroundColor: colors.glass
     },
     search: {
+      ...typography.body,
       flex: 1,
       color: colors.textPrimary
     },
+    chips: {
+      flexDirection: 'row',
+      gap: spacing.xs,
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.sm
+    },
+    chip: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 6,
+      borderRadius: radius.pill,
+      backgroundColor: colors.glass
+    },
+    chipActive: {
+      backgroundColor: colors.accent
+    },
+    chipText: {
+      ...typography.label,
+      color: colors.textSecondary
+    },
+    chipTextActive: {
+      color: colors.onAccent
+    },
     list: {
-      paddingHorizontal: spacing.lg,
+      paddingHorizontal: spacing.md,
       paddingBottom: spacing.lg
+    },
+    customRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      padding: spacing.sm,
+      marginTop: spacing.xs,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: colors.outlineStrong
+    },
+    customText: {
+      ...typography.body,
+      flex: 1,
+      color: colors.textPrimary
+    },
+    sectionLetter: {
+      ...typography.label,
+      color: colors.textSecondary,
+      marginTop: spacing.sm,
+      marginBottom: spacing.xs
     },
     row: {
       flexDirection: 'row',
       alignItems: 'center',
-      paddingVertical: spacing.sm,
-      paddingHorizontal: spacing.sm,
+      gap: spacing.sm,
+      padding: spacing.xs,
+      marginBottom: spacing.xs,
       borderRadius: radius.md,
       borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass,
-      marginBottom: spacing.sm
+      borderColor: colors.outline,
+      backgroundColor: colors.panel
     },
     iconWrap: {
       height: 40,
       width: 40,
       borderRadius: 12,
-      backgroundColor: 'rgba(255,255,255,0.08)',
-      borderWidth: 1,
-      borderColor: colors.outline,
+      backgroundColor: colors.glassStrong,
       alignItems: 'center',
-      justifyContent: 'center',
-      marginRight: spacing.md
+      justifyContent: 'center'
     },
     iconImage: {
-      width: 24,
-      height: 24,
+      width: ICON_SIZE,
+      height: ICON_SIZE,
       resizeMode: 'contain'
     },
     iconFallback: {
-      ...typography.label,
+      fontFamily: fontFamily.bold,
+      fontSize: 16,
       color: colors.textPrimary
-    },
-    rowText: {
-      flex: 1
     },
     rowTitle: {
-      ...typography.body,
+      ...typography.subtitle,
+      flex: 1,
       color: colors.textPrimary
     },
-    rowSubtitle: {
-      ...typography.label,
+    pill: {
+      minWidth: 68,
+      height: 32,
+      borderRadius: radius.pill,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
+    pillAdd: {
+      backgroundColor: colors.accent
+    },
+    pillAdded: {
+      backgroundColor: colors.glassStrong
+    },
+    pillText: {
+      ...typography.label
+    },
+    pillTextAdd: {
+      color: colors.onAccent
+    },
+    pillTextAdded: {
       color: colors.textSecondary
     },
     center: {

@@ -1,5 +1,7 @@
 export type LauncherKind = 'app' | 'website';
 
+export type LauncherCategory = 'work' | 'games' | 'media';
+
 export type IconSet = 'Ionicons' | 'MaterialCommunityIcons' | 'FontAwesome5';
 
 export type VectorIconSpec = {
@@ -24,4 +26,5 @@ export type LauncherItem = {
   kind: LauncherKind;
   target: string;
   icon: IconSpec;
+  category?: LauncherCategory;
 };

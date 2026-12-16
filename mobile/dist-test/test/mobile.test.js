@@ -12,6 +12,10 @@ const secureCredentialStore_1 = require("../src/services/secureCredentialStore")
 const savedPcsStore_1 = require("../src/services/savedPcsStore");
 const pairingService_1 = require("../src/services/pairingService");
 const secureWebSocket_1 = require("../src/services/secureWebSocket");
+const launcherCategories_1 = require("../src/services/launcherCategories");
+const appPickerList_1 = require("../src/services/appPickerList");
+const fingerprint_1 = require("../src/services/fingerprint");
+const relativeTime_1 = require("../src/services/relativeTime");
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const makeMemoryAsyncStorage = () => {
     const map = new Map();
@@ -462,4 +466,63 @@ class MockSecureSocket {
     finally {
         (0, secureWebSocket_1.setNativeTlsWsModuleForTest)(null);
     }
+});
+const makeItem = (id, category) => ({
+    id,
+    name: id,
+    kind: 'app',
+    target: id,
+    icon: { set: 'Ionicons', name: 'apps', color: '#fff' },
+    category
+});
+(0, node_test_1.default)('items without a category belong to Work', () => {
+    strict_1.default.equal((0, launcherCategories_1.itemCategory)(makeItem('a')), 'work');
+    strict_1.default.equal((0, launcherCategories_1.itemCategory)({ ...makeItem('a'), category: 'bogus' }), 'work');
+    strict_1.default.deepEqual((0, launcherCategories_1.filterByCategory)([makeItem('a'), makeItem('b', 'games')], 'work').map((i) => i.id), ['a']);
+});
+(0, node_test_1.default)('reordering one category keeps other categories in place', () => {
+    const all = [makeItem('w1', 'work'), makeItem('g1', 'games'), makeItem('w2', 'work'), makeItem('m1', 'media')];
+    const merged = (0, launcherCategories_1.mergeCategoryOrder)(all, [all[2], all[0]], 'work');
+    strict_1.default.deepEqual(merged.map((i) => i.id), ['w2', 'g1', 'w1', 'm1']);
+});
+(0, node_test_1.default)('search matches name or target across categories and ignores case', () => {
+    const all = [
+        { ...makeItem('Chrome', 'work'), target: '/usr/bin/chrome' },
+        { ...makeItem('Spotify', 'media'), target: 'spotify' }
+    ];
+    strict_1.default.deepEqual((0, launcherCategories_1.searchItems)(all, ' SPOT ').map((i) => i.id), ['Spotify']);
+    strict_1.default.deepEqual((0, launcherCategories_1.searchItems)(all, 'bin/chr').map((i) => i.id), ['Chrome']);
+    strict_1.default.equal((0, launcherCategories_1.searchItems)(all, '   ').length, 2);
+    strict_1.default.equal((0, launcherCategories_1.searchItems)(all, 'zzz').length, 0);
+});
+const pickerApps = [
+    { id: 'z', name: 'Zoom', target: 'zoom' },
+    { id: 'a', name: 'arc', target: '/opt/arc' },
+    { id: '1', name: '1Password', target: 'op' },
+    { id: 'c', name: 'Chrome', target: 'chrome' }
+];
+(0, node_test_1.default)('app picker groups apps alphabetically with a hash group last', () => {
+    const rows = (0, appPickerList_1.buildAppRows)(pickerApps);
+    strict_1.default.deepEqual(rows.map((r) => (r.kind === 'header' ? r.letter : r.app.id)), ['A', 'a', 'C', 'c', 'Z', 'z', '#', '1']);
+});
+(0, node_test_1.default)('app picker filters by query, running and added state', () => {
+    const added = new Set(['c']);
+    const running = new Set(['z', 'c']);
+    strict_1.default.deepEqual((0, appPickerList_1.filterApps)(pickerApps, 'ARC', 'all', added, running).map((a) => a.id), ['a']);
+    strict_1.default.deepEqual((0, appPickerList_1.filterApps)(pickerApps, '', 'running', added, running).map((a) => a.id), ['z', 'c']);
+    strict_1.default.deepEqual((0, appPickerList_1.filterApps)(pickerApps, '', 'added', added, running).map((a) => a.id), ['c']);
+    strict_1.default.deepEqual((0, appPickerList_1.filterApps)(pickerApps, '', 'new', added, running).map((a) => a.id), ['z', 'a', '1']);
+});
+(0, node_test_1.default)('formatFingerprint shortens a fingerprint for display', () => {
+    strict_1.default.equal((0, fingerprint_1.formatFingerprint)('a4:9f:12:7c:88:1d:00:ff'), 'A4 9F 12 7C · 88 1D');
+    strict_1.default.equal((0, fingerprint_1.formatFingerprint)('a49f'), 'A4 9F');
+    strict_1.default.equal((0, fingerprint_1.formatFingerprint)(undefined), 'Not available');
+});
+(0, node_test_1.default)('formatRelativeTime describes elapsed time', () => {
+    const now = 1_000_000_000;
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 10_000, now), 'just now');
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 2 * 60_000, now), '2 minutes ago');
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 60 * 60_000, now), '1 hour ago');
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 3 * 86_400_000, now), '3 days ago');
+    strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(null, now), 'a while ago');
 });

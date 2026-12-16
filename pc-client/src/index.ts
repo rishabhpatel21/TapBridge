@@ -34,6 +34,7 @@ import { DeviceRegistry } from './deviceRegistry';
 import { PairingManager, PROTOCOL_VERSION } from './pairingManager';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
+import { findRunningAppIds } from './runningApps';
 
 export { parseClientMessage } from './protocol';
 
@@ -209,7 +210,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const pushActivity = (
     kind: ActivityEntry['kind'],
     message: string,
-    device?: { deviceId?: string; deviceName?: string }
+    device?: { deviceId?: string; deviceName?: string; outcome?: ActivityEntry['outcome'] }
   ) => {
     activityLog.unshift({
       id: crypto.randomBytes(6).toString('hex'),
@@ -217,7 +218,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       kind,
       message,
       deviceId: device?.deviceId,
-      deviceName: device?.deviceName
+      deviceName: device?.deviceName,
+      outcome: device?.outcome
     });
     if (activityLog.length > 50) {
       activityLog.length = 50;
@@ -717,6 +719,21 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         return;
       }
 
+      if (message.type === 'list_running') {
+        try {
+          const appsInternal = await getDiscoveredApps(false);
+          const ids = await findRunningAppIds(
+            appsInternal.map(({ id, name, target }) => ({ id, name, target }))
+          );
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+          sendMessage(socket, { type: 'running', payload: { ids } });
+        } catch (error) {
+          if (!quiet) log('Failed to list running apps', error);
+          sendMessage(socket, { type: 'running', payload: { ids: [] } });
+        }
+        return;
+      }
+
       if (message.type === 'launch') {
         const discoveredApps = await getDiscoveredApps(false);
         if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
@@ -749,12 +766,18 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 
         if (result.status === 'failed') {
           if (!quiet) log(`Failed to launch ${resolution.launcher.name}: ${result.message}`);
+          pushActivity('launch', `Failed to launch ${resolution.launcher.name}`, {
+            deviceId: authCtx?.deviceId,
+            outcome: 'failed'
+          });
+          emitDesktopState();
           sendError(socket, result.message, result.code ?? 'launch_failed');
           return;
         }
 
         pushActivity('launch', `Launched ${resolution.launcher.name}`, {
-          deviceId: authCtx?.deviceId
+          deviceId: authCtx?.deviceId,
+          outcome: 'ok'
         });
         emitDesktopState();
 
