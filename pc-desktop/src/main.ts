@@ -4,15 +4,8 @@ import fs from 'fs';
 import os from 'os';
 import crypto from 'crypto';
 import { spawn, spawnSync } from 'child_process';
-import {
-  DesktopStatePayload,
-  PairingActionGuard,
-  clampPairingTtlMs,
-  enrichStateWithQr,
-  validateDeviceId,
-  validateDeviceRenameInput,
-  validateSessionId
-} from './desktopBridge';
+import { DesktopStatePayload, PairingActionGuard, enrichStateWithQr } from './desktopBridge';
+import { createIpcHandlers } from './ipcHandlers';
 import { TrayController, createTray, defaultAssetPath } from './tray';
 import { HIDDEN_LAUNCH_FLAG, canConfigureLoginItem, isHiddenLaunch } from './backgroundMode';
 
@@ -414,142 +407,29 @@ const showMainWindow = () => {
 };
 
 const registerIpcHandlers = () => {
-  ipcMain.handle('tapbridge:open-main', () => {
-    showMainWindow();
-    return { ok: true };
-  });
-
-  ipcMain.handle('tapbridge:get-state', async () => {
-    const res = await sendControlRequest({ action: 'state.get' });
-    if (res.ok && res.data) {
-      const enriched = await enrichStateWithQr(res.data as DesktopStatePayload);
-      lastState = enriched;
-      return { ok: true, state: enriched };
-    }
-    return { ok: false, state: lastState ?? buildFallbackState('starting'), error: res.error };
-  });
-
-  ipcMain.handle('tapbridge:pairing-start', async (_evt, ttlMs?: unknown) => {
-    let safeTtl: number | undefined;
-    try {
-      safeTtl = clampPairingTtlMs(ttlMs);
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid pairing TTL' };
-    }
-    const res = await sendControlRequest({ action: 'pairing.start', ttlMs: safeTtl });
-    if (!res.ok) return res;
-    const stateRes = await sendControlRequest({ action: 'state.get' });
-    if (stateRes.ok && stateRes.data) {
-      pushStateToRenderer(await enrichStateWithQr(stateRes.data as DesktopStatePayload));
-    }
-    return res;
-  });
-
-  ipcMain.handle('tapbridge:pairing-cancel', async (_evt, sessionId?: unknown) => {
-    let sid: string | undefined;
-    if (sessionId !== undefined && sessionId !== null && sessionId !== '') {
-      try {
-        sid = validateSessionId(sessionId);
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : 'Invalid session ID' };
-      }
-    }
-    return sendControlRequest({ action: 'pairing.cancel', sessionId: sid });
-  });
-
-  ipcMain.handle('tapbridge:pairing-approve', async (_evt, sessionId: unknown) => {
-    let sid: string;
-    try {
-      sid = validateSessionId(sessionId);
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid session ID' };
-    }
-    return pairingGuard.runOnce(sid, () =>
-      sendControlRequest({ action: 'pairing.approve', sessionId: sid })
-    );
-  });
-
-  ipcMain.handle('tapbridge:pairing-reject', async (_evt, sessionId: unknown) => {
-    let sid: string;
-    try {
-      sid = validateSessionId(sessionId);
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid session ID' };
-    }
-    return pairingGuard.runOnce(sid, () =>
-      sendControlRequest({ action: 'pairing.reject', sessionId: sid })
-    );
-  });
-
-  ipcMain.handle('tapbridge:devices-rename', async (_evt, deviceId: unknown, name: unknown) => {
-    try {
-      const validated = validateDeviceRenameInput(String(deviceId ?? ''), String(name ?? ''));
-      return sendControlRequest({ action: 'devices.rename', ...validated });
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid input' };
+  const handlers = createIpcHandlers({
+    sendControlRequest,
+    pairingGuard,
+    getLastState: () => lastState,
+    setLastState: (state) => {
+      lastState = state;
+    },
+    buildFallbackState,
+    pushStateToRenderer,
+    showMainWindow,
+    isPackaged: () => app.isPackaged,
+    getInsecureDevOverride: () => devInsecureOverride,
+    setInsecureDevOverride: (value) => {
+      devInsecureOverride = value;
+    },
+    restartServer: async () => {
+      await startServer();
+      await waitForServerIpc(4000);
     }
   });
-
-  ipcMain.handle('tapbridge:devices-revoke', async (_evt, deviceId: unknown) => {
-    try {
-      const validId = validateDeviceId(deviceId);
-      return sendControlRequest({ action: 'devices.revoke', deviceId: validId });
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid device ID' };
-    }
-  });
-
-  ipcMain.handle('tapbridge:devices-delete', async (_evt, deviceId: unknown) => {
-    try {
-      const validId = validateDeviceId(deviceId);
-      return sendControlRequest({ action: 'devices.delete', deviceId: validId });
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid device ID' };
-    }
-  });
-
-  ipcMain.handle('tapbridge:devices-rotate', async (_evt, deviceId: unknown) => {
-    try {
-      const validId = validateDeviceId(deviceId);
-      return sendControlRequest({ action: 'devices.rotate_credential', deviceId: validId });
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid device ID' };
-    }
-  });
-
-  ipcMain.handle('tapbridge:settings-update', async (_evt, settings: unknown) => {
-    if (!settings || typeof settings !== 'object') {
-      return { ok: false, error: 'Invalid settings' };
-    }
-    const s = settings as Record<string, unknown>;
-    if (typeof s.insecureDevTransport === 'boolean') {
-      if (s.insecureDevTransport && app.isPackaged) {
-        return {
-          ok: false,
-          error: 'Insecure ws:// dev transport is disabled in packaged production builds'
-        };
-      }
-      if (s.insecureDevTransport !== devInsecureOverride) {
-        devInsecureOverride = s.insecureDevTransport;
-        await startServer();
-        await waitForServerIpc(4000);
-        return { ok: true, restarted: true };
-      }
-    }
-    let clampedTtl: number | undefined;
-    try {
-      clampedTtl = clampPairingTtlMs(s.pairingTtlMs);
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid pairing TTL' };
-    }
-    return sendControlRequest({
-      action: 'settings.update',
-      settings: {
-        pairingEnabled: typeof s.pairingEnabled === 'boolean' ? s.pairingEnabled : undefined,
-        pairingTtlMs: clampedTtl
-      }
-    });
-  });
+  for (const [channel, handler] of Object.entries(handlers)) {
+    ipcMain.handle(channel, (_evt, ...args) => handler(...args));
+  }
 };
 
 const createWindow = () => {

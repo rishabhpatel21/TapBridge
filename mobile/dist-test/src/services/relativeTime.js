@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.formatRelativeTime = void 0;
+exports.formatPairedAt = exports.formatRelativeTime = void 0;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -19,3 +19,10 @@ const formatRelativeTime = (timestamp, now = Date.now()) => {
     return plural(Math.floor(elapsed / DAY_MS), 'day');
 };
 exports.formatRelativeTime = formatRelativeTime;
+const formatPairedAt = (ts) => {
+    if (!ts)
+        return 'Never connected';
+    const date = new Date(ts);
+    return Number.isNaN(date.getTime()) ? 'Paired' : date.toLocaleString();
+};
+exports.formatPairedAt = formatPairedAt;
