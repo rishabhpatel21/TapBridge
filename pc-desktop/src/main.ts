@@ -18,7 +18,7 @@ let mainWindow: BrowserWindow | null = null;
 let serverProcess: ReturnType<typeof spawn> | null = null;
 let serverGeneration = 0;
 let serverReady = false;
-let serverReadyResolvers: Array<(ready: boolean) => void> = [];
+const serverReadyResolvers: Array<(ready: boolean) => void> = [];
 let restartQueue: Promise<void> = Promise.resolve();
 let lastState: DesktopStatePayload | null = null;
 let devInsecureOverride = false;
@@ -35,7 +35,6 @@ const pendingControls = new Map<
 const pairingGuard = new PairingActionGuard();
 
 const log = (...args: unknown[]) => {
-  // eslint-disable-next-line no-console
   console.log('[TapBridge Desktop]', ...args);
 };
 

@@ -105,7 +105,6 @@ const classifyHostname = (rawHost: string): NetworkClass => {
     const hexMapped = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
     if (hexMapped) {
       const hi = parseInt(hexMapped[1], 16);
-      const lo = parseInt(hexMapped[2], 16);
       return classifyIpv4Octets((hi >> 8) & 0xff, hi & 0xff);
     }
 

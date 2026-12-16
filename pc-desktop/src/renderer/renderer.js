@@ -1,5 +1,4 @@
 let currentState = null;
-let activeView = 'overview';
 let deviceFilter = 'all';
 let pendingRevokeDeviceId = null;
 let pendingDeleteDeviceId = null;
@@ -24,7 +23,6 @@ const formatTime = (ts) => {
 const shortId = (id) => (id && id.length > 14 ? `${id.slice(0, 12)}...` : id || '-');
 
 const switchView = (viewName) => {
-  activeView = viewName;
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.view === viewName);
   });

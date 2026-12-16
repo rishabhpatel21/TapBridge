@@ -31,7 +31,7 @@ import {
 import { MasterKeyProvider, SecureSecretStore } from './secureStore';
 import { loadOrCreateTlsIdentity } from './tlsIdentity';
 import { DeviceRegistry } from './deviceRegistry';
-import { PairingManager, PROTOCOL_VERSION, PublicPairingStatus } from './pairingManager';
+import { PairingManager, PROTOCOL_VERSION } from './pairingManager';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 
@@ -40,7 +40,6 @@ export { parseClientMessage } from './protocol';
 const CONFIG_PATH = process.env.TAPBRIDGE_CONFIG || path.resolve(process.cwd(), 'config.json');
 
 const log = (...args: unknown[]) => {
-  // eslint-disable-next-line no-console
   console.log('[TapBridge]', ...args);
 };
 
@@ -250,6 +249,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     ips: localIps
   });
 
+  // Assigned further down; the state snapshot closure below reads it before that assignment.
+  // eslint-disable-next-line prefer-const
   let pairingManager: PairingManager;
 
   const getDesktopStateSnapshot = (): DesktopStateSnapshot => ({

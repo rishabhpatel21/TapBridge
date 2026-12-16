@@ -44,7 +44,7 @@ export const FloatingActionButton = ({ onPress }: Props) => {
   );
 };
 
-const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const createStyles = (_colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
   button: {
     position: 'absolute',
