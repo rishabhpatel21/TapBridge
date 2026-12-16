@@ -578,7 +578,12 @@ test('reconnectDelayMs treats invalid attempts as the first attempt', () => {
 });
 
 test('shouldResumeOnForeground only fires on a background-to-active change while unauthenticated', () => {
-  const base = { appState: 'active', previousAppState: 'background', wantsConnection: true, authenticated: false };
+  const base = {
+    appState: 'active',
+    previousAppState: 'background',
+    wantsConnection: true,
+    authenticated: false
+  };
   assert.equal(shouldResumeOnForeground(base), true);
   assert.equal(shouldResumeOnForeground({ ...base, previousAppState: 'active' }), false);
   assert.equal(shouldResumeOnForeground({ ...base, appState: 'background' }), false);

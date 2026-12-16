@@ -479,7 +479,12 @@ class MockSecureSocket {
     strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(Number.NaN), 1_000);
 });
 (0, node_test_1.default)('shouldResumeOnForeground only fires on a background-to-active change while unauthenticated', () => {
-    const base = { appState: 'active', previousAppState: 'background', wantsConnection: true, authenticated: false };
+    const base = {
+        appState: 'active',
+        previousAppState: 'background',
+        wantsConnection: true,
+        authenticated: false
+    };
     strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)(base), true);
     strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)({ ...base, previousAppState: 'active' }), false);
     strict_1.default.equal((0, reconnectPolicy_1.shouldResumeOnForeground)({ ...base, appState: 'background' }), false);

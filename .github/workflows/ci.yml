@@ -38,6 +38,11 @@ jobs:
           cache: npm
           cache-dependency-path: pc-client/package-lock.json
       - run: npm ci
+      # Lint and format checks run once, on Linux (Windows checkouts convert line endings).
+      - run: npm run lint
+        if: matrix.os == 'ubuntu-latest'
+      - run: npm run format:check
+        if: matrix.os == 'ubuntu-latest'
       - run: npm test
 
   pc-desktop:
@@ -65,6 +70,12 @@ jobs:
         env:
           # Tests do not launch Electron, so skip its large binary download.
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run lint
+        working-directory: pc-desktop
+        if: matrix.os == 'ubuntu-latest'
+      - run: npm run format:check
+        working-directory: pc-desktop
+        if: matrix.os == 'ubuntu-latest'
       - run: npm test
         working-directory: pc-desktop
 
@@ -83,4 +94,6 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
       - run: npm test

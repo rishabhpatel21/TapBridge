@@ -97,7 +97,10 @@ test('validators reject non-string input before it reaches the server', () => {
   assert.throws(() => validateDeviceId({ toString: () => 'dev_0123456789abcdef' }));
   assert.throws(() => validateSessionId(null));
   assert.throws(() => validateSessionId(42));
-  assert.throws(() => validateDeviceRenameInput('dev_0123456789abcdef', 'x'.repeat(81)), /1 and 80/);
+  assert.throws(
+    () => validateDeviceRenameInput('dev_0123456789abcdef', 'x'.repeat(81)),
+    /1 and 80/
+  );
 });
 
 test('clampPairingTtlMs leaves an omitted TTL unset and rejects non-numeric values', () => {
