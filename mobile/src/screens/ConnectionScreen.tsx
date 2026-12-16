@@ -15,18 +15,10 @@ import { useConnectionContext } from '../state/ConnectionContext';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
+import { formatPairedAt } from '../services/relativeTime';
 import { PairingQrPayload, SavedPcRecord } from '../types/pairing';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList, 'Connection'>;
-
-const formatTimestamp = (ts: number | null): string => {
-  if (!ts) return 'Never connected';
-  try {
-    return new Date(ts).toLocaleString();
-  } catch {
-    return 'Paired';
-  }
-};
 
 export default function ConnectionScreen() {
   const navigation = useNavigation<NavProp>();
@@ -299,7 +291,7 @@ export default function ConnectionScreen() {
                           {pc.ip}:{pc.port}
                         </Text>
                         <Text style={styles.pcSub} numberOfLines={1}>
-                          Last connected: {formatTimestamp(pc.lastConnectedAt)}
+                          Last connected: {formatPairedAt(pc.lastConnectedAt)}
                         </Text>
                       </View>
                       <Pressable style={styles.infoIconBtn} onPress={() => setSecurityTarget(pc)}>

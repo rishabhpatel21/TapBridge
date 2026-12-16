@@ -16,3 +16,9 @@ export const formatRelativeTime = (
   if (elapsed < DAY_MS) return plural(Math.floor(elapsed / HOUR_MS), 'hour');
   return plural(Math.floor(elapsed / DAY_MS), 'day');
 };
+
+export const formatPairedAt = (ts: number | null): string => {
+  if (!ts) return 'Never connected';
+  const date = new Date(ts);
+  return Number.isNaN(date.getTime()) ? 'Paired' : date.toLocaleString();
+};
