@@ -85,8 +85,8 @@ export function DeviceScene() {
               <Image
                 src="/screens/desktop-pair-dark.webp"
                 alt="The TapBridge desktop app on a laptop"
-                width={1024}
-                height={640}
+                width={1380}
+                height={900}
                 priority
                 sizes={LAPTOP_SIZES}
                 className={`${styles.shot} ${styles.shotDark}`}
@@ -95,8 +95,8 @@ export function DeviceScene() {
                 src="/screens/desktop-pair-light.webp"
                 alt=""
                 aria-hidden="true"
-                width={1024}
-                height={640}
+                width={1380}
+                height={900}
                 priority
                 sizes={LAPTOP_SIZES}
                 className={`${styles.shot} ${styles.shotLight}`}

@@ -55,3 +55,16 @@
     grid-template-columns: repeat(4, 1fr);
   }
 }
+
+/* An odd last card fills the row instead of leaving a gap. */
+@media (min-width: 600px) and (max-width: 999px) {
+  .card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1000px) {
+  .card:last-child:nth-child(4n + 3) {
+    grid-column: span 2;
+  }
+}

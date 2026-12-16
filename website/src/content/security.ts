@@ -23,6 +23,10 @@ export const SECURITY = {
       body: 'TapBridge only opens apps from your list and the websites you allow. It never runs commands sent from the phone.'
     },
     {
+      title: 'You choose what phones can do',
+      body: 'Lock and sleep are off until you turn them on. Wi-Fi discovery is off by default and shares only a short code and port.'
+    },
+    {
       title: 'No account',
       body: 'Nothing to sign up for and nothing stored in the cloud. Your secrets stay in your phone and PC secure storage.'
     }

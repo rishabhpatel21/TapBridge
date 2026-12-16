@@ -20,3 +20,28 @@
 :global(:root[data-theme='light']) .dark {
   display: none;
 }
+
+/* The sideways phone is the same screenshot turned, so it has the same bezel. */
+.landscape {
+  aspect-ratio: 844 / 390;
+  border-radius: 6.5% / 14%;
+}
+
+.landscape .screen {
+  border-radius: 5.8% / 12.5%;
+}
+
+/* The desktop export already includes its window and shadow, so it gets no bezel. */
+.desktop {
+  aspect-ratio: 1380 / 1330;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.desktop .screen {
+  border-radius: 0;
+  object-fit: contain;
+}

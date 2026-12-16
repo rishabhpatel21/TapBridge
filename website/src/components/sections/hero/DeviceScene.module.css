@@ -73,7 +73,7 @@
 
 .display {
   position: relative;
-  aspect-ratio: 1024 / 640;
+  aspect-ratio: 1380 / 900;
   border-radius: 1cqw;
   background: var(--color-surface);
   overflow: hidden;

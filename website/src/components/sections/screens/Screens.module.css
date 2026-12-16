@@ -63,6 +63,17 @@
   will-change: transform, opacity, filter;
 }
 
+/* Wide slides are sized from the card width so the fan keeps one height. A sideways phone is
+   centred in the height of a portrait card; the desktop shot is about as tall as one. */
+.card[data-shape='landscape'] {
+  top: calc(var(--space-3) + var(--card-width) * 0.6);
+  width: calc(var(--card-width) * 2.1);
+}
+
+.card[data-shape='desktop'] {
+  width: calc(var(--card-width) * 2.25);
+}
+
 .pick {
   display: block;
   width: 100%;
@@ -136,4 +147,12 @@
   .deck {
     transform: none;
   }
+}
+
+.card[data-shape='landscape'] .pick {
+  border-radius: 6.5% / 14%;
+}
+
+.card[data-shape='desktop'] .pick {
+  border-radius: 0;
 }

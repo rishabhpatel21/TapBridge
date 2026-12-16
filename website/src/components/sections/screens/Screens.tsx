@@ -343,10 +343,11 @@ export function Screens() {
                       cardRefs.current[index] = node;
                     }}
                     className={styles.card}
+                    data-shape={slide.shape ?? 'portrait'}
                     style={initialStyles[index]}
                   >
                     {isActive ? (
-                      <PhoneFrame src={slide.src} alt={slide.alt} />
+                      <PhoneFrame src={slide.src} alt={slide.alt} shape={slide.shape} />
                     ) : (
                       <button
                         type="button"
@@ -354,7 +355,7 @@ export function Screens() {
                         onClick={() => goTo(index)}
                         aria-label={`Show ${slide.caption}`}
                       >
-                        <PhoneFrame src={slide.src} alt="" />
+                        <PhoneFrame src={slide.src} alt="" shape={slide.shape} />
                       </button>
                     )}
                   </li>
