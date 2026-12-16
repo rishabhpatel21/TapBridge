@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { isTerminalFailure } from '../services/pairingSteps';
 import { PairingProgressStep } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -29,9 +30,6 @@ const STEP_ORDER: { key: PairingProgressStep; label: string }[] = [
 
 const RING_SIZES = [260, 200, 140];
 const DISC_SIZE = 96;
-
-const isTerminalFailure = (step: PairingProgressStep) =>
-  step === 'rejected' || step === 'expired' || step === 'cancelled' || step === 'failed';
 
 export const PairingProgressModal = ({
   visible,
