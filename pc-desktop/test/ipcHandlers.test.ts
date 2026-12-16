@@ -20,7 +20,13 @@ const makeState = (serverStatus: DesktopStatePayload['serverStatus']): DesktopSt
 
 const setup = (overrides: Partial<IpcHandlerDeps> = {}) => {
   const requests: Record<string, unknown>[] = [];
-  const calls = { restarts: 0, pushed: 0, shown: 0, lastState: null as DesktopStatePayload | null };
+  const calls = {
+    logsOpened: 0,
+    restarts: 0,
+    pushed: 0,
+    shown: 0,
+    lastState: null as DesktopStatePayload | null
+  };
   let override = false;
   const deps: IpcHandlerDeps = {
     sendControlRequest: async (payload) => {
@@ -46,6 +52,10 @@ const setup = (overrides: Partial<IpcHandlerDeps> = {}) => {
     },
     restartServer: async () => {
       calls.restarts += 1;
+    },
+    openLogsFolder: async () => {
+      calls.logsOpened += 1;
+      return '';
     },
     enrichState: async (s) => s,
     ...overrides
@@ -234,12 +244,12 @@ test('settings-update passes only typed, clamped values to the server', async ()
   });
   assert.deepEqual(requests[0], {
     action: 'settings.update',
-    settings: { pairingEnabled: undefined, pairingTtlMs: 30_000 }
+    settings: { pairingEnabled: undefined, pairingTtlMs: 30_000, systemActions: undefined }
   });
   await handlers['tapbridge:settings-update']({ pairingEnabled: false });
   assert.deepEqual(requests[1], {
     action: 'settings.update',
-    settings: { pairingEnabled: false, pairingTtlMs: undefined }
+    settings: { pairingEnabled: false, pairingTtlMs: undefined, systemActions: undefined }
   });
 });
 
@@ -262,4 +272,47 @@ test('switching insecure dev transport in an unpackaged build restarts once; no-
   assert.equal(calls.restarts, 1);
   await handlers['tapbridge:settings-update']({ insecureDevTransport: true });
   assert.equal(calls.restarts, 1);
+});
+
+test('logs-open opens the folder and reports a failure message', async () => {
+  const ok = setup();
+  assert.deepEqual(await ok.handlers['tapbridge:logs-open'](), { ok: true });
+  assert.equal(ok.calls.logsOpened, 1);
+
+  const failing = setup({ openLogsFolder: async () => 'No file manager' });
+  assert.deepEqual(await failing.handlers['tapbridge:logs-open'](), {
+    ok: false,
+    error: 'No file manager'
+  });
+
+  const throwing = setup({
+    openLogsFolder: async () => {
+      throw new Error('boom');
+    }
+  });
+  assert.deepEqual(await throwing.handlers['tapbridge:logs-open'](), {
+    ok: false,
+    error: 'boom'
+  });
+});
+
+test('settings-update forwards valid phone action switches', async () => {
+  const { handlers, requests } = setup();
+  const res = (await handlers['tapbridge:settings-update']({
+    systemActions: { media: true, volume: true, power: false }
+  })) as { ok: boolean };
+  assert.equal(res.ok, true);
+  const sent = requests[0].settings as { systemActions: unknown };
+  assert.deepEqual(sent.systemActions, { media: true, volume: true, power: false });
+});
+
+test('settings-update rejects unknown or non-boolean phone action switches', async () => {
+  const { handlers, requests } = setup();
+  for (const bad of [{ shell: true }, { power: 'yes' }, null, [true], 'power']) {
+    const res = (await handlers['tapbridge:settings-update']({ systemActions: bad })) as {
+      ok: boolean;
+    };
+    assert.equal(res.ok, false);
+  }
+  assert.equal(requests.length, 0);
 });

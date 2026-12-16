@@ -192,6 +192,8 @@ export type DesktopSettingsSnapshot = {
   transportMode: 'wss' | 'ws-dev';
   pairingEnabled: boolean;
   pairingTtlMs: number;
+  /** Which phone action groups are on. Media and volume default on, power off. */
+  systemActions: { media: boolean; volume: boolean; power: boolean };
   maxConnectionsPerDevice: number;
   maxGlobalConnections: number;
   secretStorageBackend: string;
@@ -217,6 +219,7 @@ export type ControlRequest =
         pairingEnabled?: boolean;
         pairingTtlMs?: number;
         insecureDevTransport?: boolean;
+        systemActions?: SystemActionsConfig;
       };
     }
   | { requestId: string; action: 'server.shutdown' };

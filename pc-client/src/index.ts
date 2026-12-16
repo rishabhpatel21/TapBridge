@@ -37,11 +37,20 @@ import {
   validateSystemActionsConfig,
   SystemAction,
   SystemActionResult,
+  SystemActionsConfig,
   actionGroup,
   isActionEnabled,
   listEnabledActions,
   runSystemAction
 } from './systemActions';
+import {
+  OWNER_SETTINGS_FILE_NAME,
+  describeSystemActionsChange,
+  loadOwnerSettings,
+  mergeSystemActions,
+  parseSystemActionsUpdate,
+  saveOwnerSettings
+} from './ownerSettings';
 import { createLoggerFromEnv } from './logger';
 import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
 import { VolumeController, VolumeResult } from './volumeControl';
@@ -235,6 +244,12 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     maxInvalidMessages: security.maxInvalidMessages ?? 5
   });
 
+  const ownerSettingsPath = path.join(dataDir, OWNER_SETTINGS_FILE_NAME);
+  const persistOwnerSettings = !options.ephemeralSecrets;
+  let systemActionsConfig: SystemActionsConfig = mergeSystemActions(
+    config.systemActions,
+    persistOwnerSettings ? loadOwnerSettings(ownerSettingsPath).systemActions : undefined
+  );
   let pairingEnabled = config.pairingEnabled ?? true;
   let pairingTtlMs = config.pairingTtlMs ?? 120_000;
   const activityStore = new ActivityStore(path.join(dataDir, ACTIVITY_FILE_NAME), (error) =>
@@ -276,6 +291,11 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     transportMode,
     pairingEnabled,
     pairingTtlMs,
+    systemActions: {
+      media: isActionEnabled('media.play_pause', systemActionsConfig),
+      volume: isActionEnabled('volume.up', systemActionsConfig),
+      power: isActionEnabled('system.lock', systemActionsConfig)
+    },
     maxConnectionsPerDevice: security.maxConnectionsPerDevice ?? 3,
     maxGlobalConnections: security.maxGlobalConnections ?? 24,
     secretStorageBackend: secretStore.getBackendName(),
@@ -774,14 +794,14 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       if (message.type === 'list_system_actions') {
         sendMessage(socket, {
           type: 'system_actions',
-          payload: { actions: listEnabledActions(config.systemActions) }
+          payload: { actions: listEnabledActions(systemActionsConfig) }
         });
         return;
       }
 
       if (message.type === 'system_action') {
         const { action } = message.payload;
-        if (!isActionEnabled(action, config.systemActions)) {
+        if (!isActionEnabled(action, systemActionsConfig)) {
           sendError(socket, 'This action is turned off on the PC', 'action_disabled');
           return;
         }
@@ -812,7 +832,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       }
 
       if (message.type === 'volume.get' || message.type === 'volume.set') {
-        if (!isActionEnabled('volume.up', config.systemActions)) {
+        if (!isActionEnabled('volume.up', systemActionsConfig)) {
           sendError(socket, 'This action is turned off on the PC', 'action_disabled');
           return;
         }
@@ -1089,6 +1109,25 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         }
         if (typeof req.settings.pairingTtlMs === 'number') {
           pairingTtlMs = Math.min(Math.max(req.settings.pairingTtlMs, 30_000), 600_000);
+        }
+        if (req.settings.systemActions !== undefined) {
+          const parsed = parseSystemActionsUpdate(req.settings.systemActions);
+          if (!parsed.ok) return { ok: false, error: parsed.error };
+          systemActionsConfig = mergeSystemActions(systemActionsConfig, parsed.update);
+          if (persistOwnerSettings) {
+            try {
+              saveOwnerSettings(ownerSettingsPath, { systemActions: systemActionsConfig });
+            } catch (error) {
+              log('Failed to save settings', error);
+            }
+          }
+          pushActivity('security', describeSystemActionsChange(parsed.update), {
+            outcome: 'ok'
+          });
+          broadcastAuthenticated({
+            type: 'system_actions',
+            payload: { actions: listEnabledActions(systemActionsConfig) }
+          });
         }
         emitDesktopState();
         return { ok: true, data: getSettingsSnapshot() };
