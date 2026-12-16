@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, nativeImage, safeStorage, session, Tray } from 'electron';
+import { app, BrowserWindow, ipcMain, safeStorage, session } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -13,18 +13,11 @@ import {
   validateDeviceRenameInput,
   validateSessionId
 } from './desktopBridge';
-import {
-  HIDDEN_LAUNCH_FLAG,
-  TRAY_ICON_SIZE_PX,
-  canConfigureLoginItem,
-  isHiddenLaunch,
-  shouldHideOnClose,
-  shouldQuitWhenAllWindowsClosed,
-  trayTooltip
-} from './backgroundMode';
+import { TrayController, createTray, defaultAssetPath } from './tray';
+import { HIDDEN_LAUNCH_FLAG, canConfigureLoginItem, isHiddenLaunch } from './backgroundMode';
 
 let mainWindow: BrowserWindow | null = null;
-let tray: Tray | null = null;
+let trayController: TrayController | null = null;
 let isQuitting = false;
 let serverProcess: ReturnType<typeof spawn> | null = null;
 let serverGeneration = 0;
@@ -113,10 +106,10 @@ const buildFallbackState = (
 
 const pushStateToRenderer = (state: DesktopStatePayload) => {
   lastState = state;
-  tray?.setToolTip(trayTooltip(state.serverStatus));
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('state-update', state);
   }
+  trayController?.sendState(state);
 };
 
 const resolveWaiters = (ready: boolean) => {
@@ -402,7 +395,23 @@ const startServer = (): Promise<void> => {
   return restartQueue;
 };
 
+const showMainWindow = () => {
+  trayController?.hidePopover();
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+};
+
 const registerIpcHandlers = () => {
+  ipcMain.handle('tapbridge:open-main', () => {
+    showMainWindow();
+    return { ok: true };
+  });
+
   ipcMain.handle('tapbridge:get-state', async () => {
     const res = await sendControlRequest({ action: 'state.get' });
     if (res.ok && res.data) {
@@ -548,16 +557,17 @@ const createWindow = () => {
     }
   });
 
-  mainWindow.on('close', (event) => {
-    if (shouldHideOnClose({ isQuitting, hasTray: tray !== null })) {
-      event.preventDefault();
-      mainWindow?.hide();
-    }
-  });
-
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event) => {
     event.preventDefault();
+  });
+
+  // With a tray icon, closing the window keeps the server running in the tray.
+  mainWindow.on('close', (event) => {
+    if (trayController && !isQuitting) {
+      event.preventDefault();
+      mainWindow?.hide();
+    }
   });
 
   const page = path.join(__dirname, '../src/renderer/index.html');
@@ -571,93 +581,56 @@ const createWindow = () => {
   });
 };
 
-const resolveTrayIconPath = (): string =>
-  app.isPackaged
-    ? path.join(process.resourcesPath, 'icon.png')
-    : path.join(__dirname, '../build/icon.png');
-
-const showMainWindow = () => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    createWindow();
-    return;
-  }
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
-};
-
-const quitApp = () => {
-  isQuitting = true;
-  app.quit();
-};
-
-const isLoginItemEnabled = (): boolean => app.getLoginItemSettings().openAtLogin;
-
-const setLoginItemEnabled = (enabled: boolean) => {
-  app.setLoginItemSettings({ openAtLogin: enabled, args: enabled ? [HIDDEN_LAUNCH_FLAG] : [] });
-};
-
-const buildTrayMenu = (): Menu => {
-  const items: Electron.MenuItemConstructorOptions[] = [
-    { label: 'Open TapBridge', click: showMainWindow }
-  ];
-  if (canConfigureLoginItem({ platform: process.platform, isPackaged: app.isPackaged })) {
-    items.push({
-      label: 'Start when I sign in',
-      type: 'checkbox',
-      checked: isLoginItemEnabled(),
-      click: (item) => {
-        setLoginItemEnabled(item.checked);
-      }
-    });
-  }
-  items.push({ type: 'separator' }, { label: 'Quit TapBridge', click: quitApp });
-  return Menu.buildFromTemplate(items);
-};
-
-const createTray = () => {
-  try {
-    const icon = nativeImage.createFromPath(resolveTrayIconPath());
-    if (icon.isEmpty()) {
-      log('Tray icon not found; closing the window will quit the app.');
-      return;
-    }
-    tray = new Tray(icon.resize({ width: TRAY_ICON_SIZE_PX, height: TRAY_ICON_SIZE_PX }));
-    tray.setToolTip(trayTooltip(lastState?.serverStatus));
-    tray.setContextMenu(buildTrayMenu());
-    tray.on('click', showMainWindow);
-  } catch (err) {
-    tray = null;
-    log('Failed to create tray:', err instanceof Error ? err.message : String(err));
-  }
-};
-
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => {
     callback(false);
   });
   registerIpcHandlers();
-  createTray();
-  if (!(tray && isHiddenLaunch(process.argv))) {
+  let startHidden = false;
+  try {
+    trayController = createTray({
+      preloadPath: path.join(__dirname, '../src/preload.js'),
+      pagePath: path.join(__dirname, '../src/renderer/tray.html'),
+      iconPath: defaultAssetPath('tray.png'),
+      showMain: showMainWindow,
+      quit: () => app.quit(),
+      loginItem: canConfigureLoginItem({ platform: process.platform, isPackaged: app.isPackaged })
+        ? {
+            isEnabled: () => app.getLoginItemSettings().openAtLogin,
+            setEnabled: (enabled) =>
+              app.setLoginItemSettings({ openAtLogin: enabled, args: enabled ? [HIDDEN_LAUNCH_FLAG] : [] })
+          }
+        : undefined
+    });
+    startHidden = isHiddenLaunch(process.argv);
+  } catch (error) {
+    log('Tray unavailable, closing the window will quit:', error instanceof Error ? error.message : error);
+    trayController = null;
+  }
+  if (!startHidden) {
     createWindow();
   }
   startServer();
   app.on('activate', () => {
-    showMainWindow();
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
   });
 });
 
 app.on('window-all-closed', () => {
-  if (shouldQuitWhenAllWindowsClosed({ platform: process.platform, hasTray: tray !== null })) {
+  if (process.platform !== 'darwin') {
     app.quit();
   }
 });
 
 app.on('before-quit', () => {
   isQuitting = true;
+  trayController?.destroy();
   stopServer();
 });
 
+// Keep a single running copy; a second launch brings the existing window forward.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

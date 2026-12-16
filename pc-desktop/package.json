@@ -30,6 +30,7 @@
     "files": [
       "dist/**/*",
       "src/renderer/**/*",
+      "src/assets/**/*",
       "src/preload.js"
     ],
     "extraResources": [
@@ -40,10 +41,6 @@
       {
         "from": "../pc-client/config.json",
         "to": "server/config.json"
-      },
-      {
-        "from": "build/icon.png",
-        "to": "icon.png"
       }
     ],
     "mac": {

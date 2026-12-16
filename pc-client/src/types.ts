@@ -78,7 +78,8 @@ export type ClientMessage =
         target?: string;
       };
     }
-  | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } };
+  | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } }
+  | { type: 'list_running' };
 
 export type LaunchOutcome = 'accepted' | 'failed' | 'unknown';
 
@@ -159,6 +160,7 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: DiscoveredApp[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
+  | { type: 'running'; payload: { ids: string[] } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };
 
@@ -169,6 +171,7 @@ export type ActivityEntry = {
   message: string;
   deviceId?: string;
   deviceName?: string;
+  outcome?: 'ok' | 'failed';
 };
 
 export type DesktopSettingsSnapshot = {

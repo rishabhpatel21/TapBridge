@@ -10,14 +10,7 @@ import {
   validateDeviceRenameInput,
   validateSessionId
 } from '../src/desktopBridge';
-import {
-  HIDDEN_LAUNCH_FLAG,
-  canConfigureLoginItem,
-  isHiddenLaunch,
-  shouldHideOnClose,
-  shouldQuitWhenAllWindowsClosed,
-  trayTooltip
-} from '../src/backgroundMode';
+import { HIDDEN_LAUNCH_FLAG, canConfigureLoginItem, isHiddenLaunch } from '../src/backgroundMode';
 
 const sampleState = (state: string, qrPayload?: string): DesktopStatePayload => ({
   serverStatus: 'running',
@@ -95,19 +88,6 @@ test('AUD-04: desktopBridge strictly validates IDs, TTLs, and QR data URIs', () 
   assert.equal(isSafeQrDataUrl('javascript:alert(1)'), false);
 });
 
-test('shouldHideOnClose hides to the tray only while a tray exists and the user has not chosen Quit', () => {
-  assert.equal(shouldHideOnClose({ isQuitting: false, hasTray: true }), true);
-  assert.equal(shouldHideOnClose({ isQuitting: true, hasTray: true }), false);
-  assert.equal(shouldHideOnClose({ isQuitting: false, hasTray: false }), false);
-});
-
-test('shouldQuitWhenAllWindowsClosed only quits off macOS when there is no tray to restore from', () => {
-  assert.equal(shouldQuitWhenAllWindowsClosed({ platform: 'win32', hasTray: false }), true);
-  assert.equal(shouldQuitWhenAllWindowsClosed({ platform: 'linux', hasTray: false }), true);
-  assert.equal(shouldQuitWhenAllWindowsClosed({ platform: 'win32', hasTray: true }), false);
-  assert.equal(shouldQuitWhenAllWindowsClosed({ platform: 'darwin', hasTray: false }), false);
-});
-
 test('canConfigureLoginItem is limited to packaged Windows and macOS builds', () => {
   assert.equal(canConfigureLoginItem({ platform: 'win32', isPackaged: true }), true);
   assert.equal(canConfigureLoginItem({ platform: 'darwin', isPackaged: true }), true);
@@ -115,10 +95,7 @@ test('canConfigureLoginItem is limited to packaged Windows and macOS builds', ()
   assert.equal(canConfigureLoginItem({ platform: 'win32', isPackaged: false }), false);
 });
 
-test('isHiddenLaunch detects the flag and trayTooltip reflects server status', () => {
+test('isHiddenLaunch detects the sign-in startup flag', () => {
   assert.equal(isHiddenLaunch(['TapBridge.exe', HIDDEN_LAUNCH_FLAG]), true);
   assert.equal(isHiddenLaunch(['TapBridge.exe']), false);
-  assert.equal(trayTooltip('running'), 'TapBridge - server running');
-  assert.equal(trayTooltip('error'), 'TapBridge - server error');
-  assert.equal(trayTooltip(undefined), 'TapBridge - server starting');
 });
