@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Linking,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions
+} from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,6 +16,7 @@ import { PairingQrPayload } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
+import { computeScrimRects } from '../utils/scanFrame';
 
 const STEPS = [
   'Open TapBridge on your PC',
@@ -15,8 +24,14 @@ const STEPS = [
   'Scan the code, then approve on the PC'
 ];
 const FRAME_SIZE = 240;
-const CORNER = 36;
-const CORNER_WIDTH = 4;
+const CORNER = 44;
+const CORNER_WIDTH = 6;
+// The camera image can be any colour, so the scanner chrome uses fixed
+// high-contrast colours instead of theme tokens.
+const SCAN_CHROME = '#ffffff';
+const SCRIM_COLOR = 'rgba(0, 0, 0, 0.5)';
+const CHROME_BG = 'rgba(0, 0, 0, 0.6)';
+const ERROR_TINT_SUFFIX = '24';
 
 type Props = {
   visible: boolean;
@@ -32,11 +47,15 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [torchOn, setTorchOn] = useState(false);
+  const { width, height } = useWindowDimensions();
+  const scrimRects = useMemo(() => computeScrimRects(width, height, FRAME_SIZE), [width, height]);
 
   useEffect(() => {
     if (visible) {
       setScanned(false);
       setScanError(null);
+      setTorchOn(false);
       if (!permission?.granted && permission?.canAskAgain !== false) {
         void requestPermission();
       }
@@ -67,6 +86,7 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
           <CameraView
             style={StyleSheet.absoluteFill}
             facing="back"
+            enableTorch={torchOn}
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
             onBarcodeScanned={scanned ? undefined : handleBarcodeScanned}
           />
@@ -74,13 +94,30 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
 
         <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
           <Pressable onPress={onClose} style={styles.roundBtn} accessibilityLabel="Close scanner">
-            <Ionicons name="close" size={20} color={colors.textPrimary} />
+            <Ionicons name="close" size={20} color={SCAN_CHROME} />
           </Pressable>
           <View style={styles.hint}>
             <Text style={styles.hintText}>Point at the QR on your PC</Text>
           </View>
-          <View style={styles.roundBtnSpacer} />
+          {permission?.granted ? (
+            <Pressable
+              onPress={() => setTorchOn((on) => !on)}
+              style={styles.roundBtn}
+              accessibilityRole="button"
+              accessibilityLabel={torchOn ? 'Turn flashlight off' : 'Turn flashlight on'}
+            >
+              <Ionicons name={torchOn ? 'flash' : 'flash-outline'} size={20} color={SCAN_CHROME} />
+            </Pressable>
+          ) : (
+            <View style={styles.roundBtnSpacer} />
+          )}
         </View>
+
+        {permission?.granted
+          ? scrimRects.map((rect, index) => (
+              <View key={index} pointerEvents="none" style={[styles.scrim, rect]} />
+            ))
+          : null}
 
         {permission?.granted ? (
           <View pointerEvents="none" style={styles.frame}>
@@ -91,12 +128,18 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
           </View>
         ) : (
           <View style={styles.permissionBox}>
-            <Ionicons name="camera-outline" size={32} color={colors.textSecondary} />
+            <View style={styles.permissionIcon}>
+              <Ionicons name="camera-outline" size={32} color={colors.textPrimary} />
+            </View>
             <Text style={styles.permissionTitle}>Camera permission required</Text>
             <Text style={styles.permissionText}>
               Allow camera access to scan the pairing QR code, or enter the details manually.
             </Text>
-            <Pressable style={styles.primaryBtn} onPress={() => void requestPermission()}>
+            <Pressable
+              style={styles.primaryBtn}
+              onPress={() => void requestPermission()}
+              accessibilityRole="button"
+            >
               <Text style={styles.primaryBtnText}>Allow camera</Text>
             </Pressable>
             {permission?.canAskAgain === false && (
@@ -169,18 +212,21 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 20,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.panel,
+      backgroundColor: CHROME_BG,
       borderWidth: 1,
-      borderColor: colors.outline
+      borderColor: 'rgba(255, 255, 255, 0.35)'
     },
     roundBtnSpacer: { width: 40 },
     hint: {
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
       borderRadius: radius.pill,
-      backgroundColor: colors.panel
+      backgroundColor: CHROME_BG,
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.35)'
     },
-    hintText: { ...typography.label, color: colors.textSecondary },
+    hintText: { ...typography.label, color: SCAN_CHROME },
+    scrim: { position: 'absolute', backgroundColor: SCRIM_COLOR },
     frame: {
       position: 'absolute',
       top: '14%',
@@ -192,7 +238,12 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       position: 'absolute',
       height: CORNER,
       width: CORNER,
-      borderColor: colors.accent
+      borderColor: SCAN_CHROME,
+      shadowColor: '#000000',
+      shadowOpacity: 0.55,
+      shadowRadius: 4,
+      shadowOffset: { width: 0, height: 1 },
+      elevation: 4
     },
     cornerTL: {
       top: 0,
@@ -261,7 +312,8 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       padding: spacing.sm,
       borderRadius: radius.md,
       borderWidth: 1,
-      borderColor: colors.danger
+      borderColor: colors.danger,
+      backgroundColor: `${colors.danger}${ERROR_TINT_SUFFIX}`
     },
     errorText: { ...typography.caption, flex: 1, color: colors.danger },
     permissionBox: {
@@ -272,7 +324,16 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: spacing.xl,
       paddingBottom: 280
     },
-    permissionTitle: { ...typography.subtitle, color: colors.textPrimary },
+    permissionIcon: {
+      height: 72,
+      width: 72,
+      borderRadius: 36,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.glassStrong,
+      marginBottom: spacing.xs
+    },
+    permissionTitle: { ...typography.title, color: colors.textPrimary },
     permissionText: { ...typography.body, textAlign: 'center', color: colors.textSecondary },
     primaryBtn: {
       alignSelf: 'stretch',
