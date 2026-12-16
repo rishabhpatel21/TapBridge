@@ -40,6 +40,10 @@
       {
         "from": "../pc-client/config.json",
         "to": "server/config.json"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
       }
     ],
     "mac": {

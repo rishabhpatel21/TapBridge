@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage, session } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, safeStorage, session, Tray } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -13,8 +13,19 @@ import {
   validateDeviceRenameInput,
   validateSessionId
 } from './desktopBridge';
+import {
+  HIDDEN_LAUNCH_FLAG,
+  TRAY_ICON_SIZE_PX,
+  canConfigureLoginItem,
+  isHiddenLaunch,
+  shouldHideOnClose,
+  shouldQuitWhenAllWindowsClosed,
+  trayTooltip
+} from './backgroundMode';
 
 let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
 let serverProcess: ReturnType<typeof spawn> | null = null;
 let serverGeneration = 0;
 let serverReady = false;
@@ -102,6 +113,7 @@ const buildFallbackState = (
 
 const pushStateToRenderer = (state: DesktopStatePayload) => {
   lastState = state;
+  tray?.setToolTip(trayTooltip(state.serverStatus));
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('state-update', state);
   }
@@ -536,6 +548,13 @@ const createWindow = () => {
     }
   });
 
+  mainWindow.on('close', (event) => {
+    if (shouldHideOnClose({ isQuitting, hasTray: tray !== null })) {
+      event.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event) => {
     event.preventDefault();
@@ -552,29 +571,98 @@ const createWindow = () => {
   });
 };
 
+const resolveTrayIconPath = (): string =>
+  app.isPackaged
+    ? path.join(process.resourcesPath, 'icon.png')
+    : path.join(__dirname, '../build/icon.png');
+
+const showMainWindow = () => {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+};
+
+const quitApp = () => {
+  isQuitting = true;
+  app.quit();
+};
+
+const isLoginItemEnabled = (): boolean => app.getLoginItemSettings().openAtLogin;
+
+const setLoginItemEnabled = (enabled: boolean) => {
+  app.setLoginItemSettings({ openAtLogin: enabled, args: enabled ? [HIDDEN_LAUNCH_FLAG] : [] });
+};
+
+const buildTrayMenu = (): Menu => {
+  const items: Electron.MenuItemConstructorOptions[] = [
+    { label: 'Open TapBridge', click: showMainWindow }
+  ];
+  if (canConfigureLoginItem({ platform: process.platform, isPackaged: app.isPackaged })) {
+    items.push({
+      label: 'Start when I sign in',
+      type: 'checkbox',
+      checked: isLoginItemEnabled(),
+      click: (item) => {
+        setLoginItemEnabled(item.checked);
+      }
+    });
+  }
+  items.push({ type: 'separator' }, { label: 'Quit TapBridge', click: quitApp });
+  return Menu.buildFromTemplate(items);
+};
+
+const createTray = () => {
+  try {
+    const icon = nativeImage.createFromPath(resolveTrayIconPath());
+    if (icon.isEmpty()) {
+      log('Tray icon not found; closing the window will quit the app.');
+      return;
+    }
+    tray = new Tray(icon.resize({ width: TRAY_ICON_SIZE_PX, height: TRAY_ICON_SIZE_PX }));
+    tray.setToolTip(trayTooltip(lastState?.serverStatus));
+    tray.setContextMenu(buildTrayMenu());
+    tray.on('click', showMainWindow);
+  } catch (err) {
+    tray = null;
+    log('Failed to create tray:', err instanceof Error ? err.message : String(err));
+  }
+};
+
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, callback) => {
     callback(false);
   });
   registerIpcHandlers();
-  createWindow();
+  createTray();
+  if (!(tray && isHiddenLaunch(process.argv))) {
+    createWindow();
+  }
   startServer();
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    showMainWindow();
   });
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (shouldQuitWhenAllWindowsClosed({ platform: process.platform, hasTray: tray !== null })) {
     app.quit();
   }
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
   stopServer();
 });
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showMainWindow);
+}
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
