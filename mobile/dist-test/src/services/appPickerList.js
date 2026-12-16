@@ -35,7 +35,7 @@ const buildAppRows = (apps) => {
         const letter = sectionLetter(app.name);
         letters.set(letter, [...(letters.get(letter) ?? []), app]);
     }
-    const ordered = [...letters.keys()].sort((a, b) => (a === '#' ? 1 : b === '#' ? -1 : a.localeCompare(b)));
+    const ordered = [...letters.keys()].sort((a, b) => a === '#' ? 1 : b === '#' ? -1 : a.localeCompare(b));
     return ordered.flatMap((letter) => [
         { kind: 'header', key: `h-${letter}`, letter },
         ...letters.get(letter).map((app) => ({ kind: 'app', key: app.id, app }))

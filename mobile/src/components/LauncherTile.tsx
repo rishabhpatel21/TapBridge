@@ -35,7 +35,10 @@ export const LauncherTile = ({ item, onPress, onLongPress, onDrag }: Props) => {
   const displayIcon = useMemo(() => {
     if (item.kind !== 'website') return item.icon;
     if ('uri' in item.icon) return item.icon;
-    if (item.icon.set === 'Ionicons' && (item.icon.name === 'apps' || item.icon.name === 'globe-outline')) {
+    if (
+      item.icon.set === 'Ionicons' &&
+      (item.icon.name === 'apps' || item.icon.name === 'globe-outline')
+    ) {
       return buildWebsiteIcon(item.target) ?? item.icon;
     }
     return item.icon;
@@ -82,47 +85,47 @@ export const LauncherTile = ({ item, onPress, onLongPress, onDrag }: Props) => {
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-  tile: {
-    flex: 1,
-    aspectRatio: TILE_ASPECT_RATIO,
-    borderRadius: TILE_RADIUS,
-    backgroundColor: colors.panel,
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    padding: spacing.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...softShadow
-  },
-  // Single card-shaped selection ring that follows the tile's corner radius.
-  pressRing: {
-    position: 'absolute',
-    top: -(PRESS_RING_GAP + PRESS_RING_WIDTH),
-    left: -(PRESS_RING_GAP + PRESS_RING_WIDTH),
-    right: -(PRESS_RING_GAP + PRESS_RING_WIDTH),
-    bottom: -(PRESS_RING_GAP + PRESS_RING_WIDTH),
-    borderRadius: TILE_RADIUS + PRESS_RING_GAP,
-    borderWidth: PRESS_RING_WIDTH,
-    borderColor: colors.accent
-  },
-  iconWrap: {
-    height: 40,
-    width: 40,
-    borderRadius: 12,
-    backgroundColor: colors.glassStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.xs
-  },
-  label: {
-    ...typography.caption,
-    color: colors.textPrimary,
-    textAlign: 'center'
-  },
-  dragHandle: {
-    position: 'absolute',
-    right: 2,
-    top: 2,
-    padding: 4
-  }
+    tile: {
+      flex: 1,
+      aspectRatio: TILE_ASPECT_RATIO,
+      borderRadius: TILE_RADIUS,
+      backgroundColor: colors.panel,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      padding: spacing.xs,
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...softShadow
+    },
+    // Single card-shaped selection ring that follows the tile's corner radius.
+    pressRing: {
+      position: 'absolute',
+      top: -(PRESS_RING_GAP + PRESS_RING_WIDTH),
+      left: -(PRESS_RING_GAP + PRESS_RING_WIDTH),
+      right: -(PRESS_RING_GAP + PRESS_RING_WIDTH),
+      bottom: -(PRESS_RING_GAP + PRESS_RING_WIDTH),
+      borderRadius: TILE_RADIUS + PRESS_RING_GAP,
+      borderWidth: PRESS_RING_WIDTH,
+      borderColor: colors.accent
+    },
+    iconWrap: {
+      height: 40,
+      width: 40,
+      borderRadius: 12,
+      backgroundColor: colors.glassStrong,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing.xs
+    },
+    label: {
+      ...typography.caption,
+      color: colors.textPrimary,
+      textAlign: 'center'
+    },
+    dragHandle: {
+      position: 'absolute',
+      right: 2,
+      top: 2,
+      padding: 4
+    }
   });

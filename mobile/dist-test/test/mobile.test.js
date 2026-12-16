@@ -481,7 +481,12 @@ const makeItem = (id, category) => ({
     strict_1.default.deepEqual((0, launcherCategories_1.filterByCategory)([makeItem('a'), makeItem('b', 'games')], 'work').map((i) => i.id), ['a']);
 });
 (0, node_test_1.default)('reordering one category keeps other categories in place', () => {
-    const all = [makeItem('w1', 'work'), makeItem('g1', 'games'), makeItem('w2', 'work'), makeItem('m1', 'media')];
+    const all = [
+        makeItem('w1', 'work'),
+        makeItem('g1', 'games'),
+        makeItem('w2', 'work'),
+        makeItem('m1', 'media')
+    ];
     const merged = (0, launcherCategories_1.mergeCategoryOrder)(all, [all[2], all[0]], 'work');
     strict_1.default.deepEqual(merged.map((i) => i.id), ['w2', 'g1', 'w1', 'm1']);
 });

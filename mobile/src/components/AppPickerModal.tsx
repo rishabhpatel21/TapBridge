@@ -17,7 +17,13 @@ import { AppEntry } from '../types/ws';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
-import { APP_FILTERS, AppFilter, AppListRow, buildAppRows, filterApps } from '../services/appPickerList';
+import {
+  APP_FILTERS,
+  AppFilter,
+  AppListRow,
+  buildAppRows,
+  filterApps
+} from '../services/appPickerList';
 
 type Props = {
   visible: boolean;
@@ -122,7 +128,12 @@ export const AppPickerModal = ({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.screen, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom }]}>
+      <View
+        style={[
+          styles.screen,
+          { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom }
+        ]}
+      >
         <View style={styles.header}>
           <Pressable onPress={onClose} style={styles.backButton} accessibilityLabel="Back">
             <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />

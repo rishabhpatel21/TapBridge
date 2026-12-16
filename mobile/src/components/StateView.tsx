@@ -20,7 +20,15 @@ type Props = {
 };
 
 // Full-screen message used for searching, lost and failed connections.
-export const StateView = ({ icon, tone = 'neutral', title, body, hint, primary, secondary }: Props) => {
+export const StateView = ({
+  icon,
+  tone = 'neutral',
+  title,
+  body,
+  hint,
+  primary,
+  secondary
+}: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const danger = tone === 'danger';
@@ -46,7 +54,11 @@ export const StateView = ({ icon, tone = 'neutral', title, body, hint, primary, 
           </Pressable>
         ) : null}
         {secondary ? (
-          <Pressable style={styles.secondary} onPress={secondary.onPress} accessibilityRole="button">
+          <Pressable
+            style={styles.secondary}
+            onPress={secondary.onPress}
+            accessibilityRole="button"
+          >
             <Text style={styles.secondaryText}>{secondary.label}</Text>
           </Pressable>
         ) : null}
@@ -72,7 +84,12 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     discDanger: { borderColor: colors.danger },
     title: { ...typography.display, color: colors.textPrimary, textAlign: 'center' },
-    body: { ...typography.body, color: colors.textSecondary, textAlign: 'center', paddingHorizontal: spacing.md },
+    body: {
+      ...typography.body,
+      color: colors.textSecondary,
+      textAlign: 'center',
+      paddingHorizontal: spacing.md
+    },
     hint: {
       alignSelf: 'stretch',
       marginTop: spacing.md,

@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
@@ -29,7 +28,11 @@ export const WelcomeHero = ({ onPair, onManual }: Props) => {
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.illustration} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View
+        style={styles.illustration}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         <View style={styles.monitor}>
           <View style={styles.tileGrid}>
             <Tiles count={PC_TILES} size={34} tileStyle={styles.tile} />

@@ -20,7 +20,9 @@ export type TrayController = {
 };
 
 export const createTray = (options: TrayOptions): TrayController => {
-  const tray = new Tray(nativeImage.createFromPath(options.iconPath).resize({ width: 18, height: 18 }));
+  const tray = new Tray(
+    nativeImage.createFromPath(options.iconPath).resize({ width: 18, height: 18 })
+  );
   tray.setToolTip('TapBridge');
 
   let popover: BrowserWindow | null = null;

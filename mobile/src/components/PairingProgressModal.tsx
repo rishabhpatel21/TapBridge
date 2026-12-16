@@ -45,7 +45,6 @@ export const PairingProgressModal = ({
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
-  const activeIdx = STEP_ORDER.findIndex((item) => item.key === step);
   const failed = isTerminalFailure(step);
   const completed = step === 'completed';
 
@@ -71,14 +70,24 @@ export const PairingProgressModal = ({
       animationType="fade"
       onRequestClose={completed || failed ? onDone : onCancel}
     >
-      <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom + spacing.md }]}>
+      <View
+        style={[
+          styles.screen,
+          { paddingTop: insets.top, paddingBottom: insets.bottom + spacing.md }
+        ]}
+      >
         <View style={styles.stage}>
           {RING_SIZES.map((size) => (
             <View
               key={size}
               style={[
                 styles.ring,
-                { height: size, width: size, borderRadius: size / 2, opacity: completed || failed ? 0.4 : 1 }
+                {
+                  height: size,
+                  width: size,
+                  borderRadius: size / 2,
+                  opacity: completed || failed ? 0.4 : 1
+                }
               ]}
             />
           ))}
@@ -103,7 +112,9 @@ export const PairingProgressModal = ({
             </View>
           </View>
           <View style={styles.stepPill}>
-            <Text style={styles.stepPillText}>{failed ? message || 'Pairing failed' : stepLabel}</Text>
+            <Text style={styles.stepPillText}>
+              {failed ? message || 'Pairing failed' : stepLabel}
+            </Text>
           </View>
         </View>
 

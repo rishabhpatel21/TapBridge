@@ -725,7 +725,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           const ids = await findRunningAppIds(
             appsInternal.map(({ id, name, target }) => ({ id, name, target }))
           );
-          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket))
+            return;
           sendMessage(socket, { type: 'running', payload: { ids } });
         } catch (error) {
           if (!quiet) log('Failed to list running apps', error);

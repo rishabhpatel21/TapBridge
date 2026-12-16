@@ -605,7 +605,10 @@ app.whenReady().then(() => {
       quit: () => app.quit()
     });
   } catch (error) {
-    log('Tray unavailable, closing the window will quit:', error instanceof Error ? error.message : error);
+    log(
+      'Tray unavailable, closing the window will quit:',
+      error instanceof Error ? error.message : error
+    );
     trayController = null;
   }
   startServer();

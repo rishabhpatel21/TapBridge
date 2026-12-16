@@ -6,13 +6,15 @@
     try {
       var value = window.localStorage.getItem(STORAGE_KEY);
       return value === 'light' || value === 'dark' ? value : null;
-    } catch (_error) {
+    } catch {
       return null;
     }
   }
 
   function preferredTheme() {
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+      ? 'light'
+      : 'dark';
   }
 
   function applyTheme(theme) {
@@ -35,7 +37,7 @@
       applyTheme(next);
       try {
         window.localStorage.setItem(STORAGE_KEY, next);
-      } catch (_error) {
+      } catch {
         /* storage unavailable: theme still applies for this session */
       }
     });

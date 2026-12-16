@@ -107,27 +107,27 @@ export default function ConnectionScreen() {
           style={[styles.container, { opacity: fade, transform: [{ translateY: lift }] }]}
         >
           {!isFirstRun && (
-          <View style={styles.topBar}>
-            <View style={styles.brandRow}>
-              <View style={styles.brandMark}>
-                <Ionicons name="hardware-chip-outline" size={20} color={colors.onAccent} />
+            <View style={styles.topBar}>
+              <View style={styles.brandRow}>
+                <View style={styles.brandMark}>
+                  <Ionicons name="hardware-chip-outline" size={20} color={colors.onAccent} />
+                </View>
+                <View>
+                  <Text style={styles.brandTitle}>TapBridge</Text>
+                  <Text style={styles.brandSub}>Authenticated Device Remote</Text>
+                </View>
               </View>
-              <View>
-                <Text style={styles.brandTitle}>TapBridge</Text>
-                <Text style={styles.brandSub}>Authenticated Device Remote</Text>
+              <View style={styles.topRight}>
+                <StatusPill status={status} label={pillLabel} />
+                <Pressable onPress={toggleTheme} style={styles.themeToggle}>
+                  <Ionicons
+                    name={scheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
+                    size={18}
+                    color={colors.textPrimary}
+                  />
+                </Pressable>
               </View>
             </View>
-            <View style={styles.topRight}>
-              <StatusPill status={status} label={pillLabel} />
-              <Pressable onPress={toggleTheme} style={styles.themeToggle}>
-                <Ionicons
-                  name={scheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
-                  size={18}
-                  color={colors.textPrimary}
-                />
-              </Pressable>
-            </View>
-          </View>
           )}
 
           {legacyMigration.migrated && (
@@ -204,31 +204,31 @@ export default function ConnectionScreen() {
           {isFirstRun ? (
             <WelcomeHero onPair={() => setScannerOpen(true)} onManual={() => setManualOpen(true)} />
           ) : (
-          <LinearGradient colors={[colors.panel, colors.glass]} style={styles.heroCard}>
-            <View style={styles.heroTop}>
-              <View style={styles.heroIcon}>
-                <Ionicons name="qr-code-outline" size={26} color={colors.accent} />
+            <LinearGradient colors={[colors.panel, colors.glass]} style={styles.heroCard}>
+              <View style={styles.heroTop}>
+                <View style={styles.heroIcon}>
+                  <Ionicons name="qr-code-outline" size={26} color={colors.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.heroTitle}>Pair with a PC</Text>
+                  <Text style={styles.heroSub}>
+                    Scan the temporary QR code in TapBridge Desktop, verify its certificate
+                    fingerprint, and approve on your PC.
+                  </Text>
+                </View>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.heroTitle}>Pair with a PC</Text>
-                <Text style={styles.heroSub}>
-                  Scan the temporary QR code in TapBridge Desktop, verify its certificate
-                  fingerprint, and approve on your PC.
-                </Text>
-              </View>
-            </View>
 
-            <View style={styles.heroButtons}>
-              <Pressable style={styles.primaryBtn} onPress={() => setScannerOpen(true)}>
-                <Ionicons name="scan-outline" size={18} color={colors.onAccent} />
-                <Text style={styles.primaryBtnText}>Scan Pairing QR</Text>
-              </Pressable>
-              <Pressable style={styles.secondaryBtn} onPress={() => setManualOpen(true)}>
-                <Ionicons name="keypad-outline" size={18} color={colors.textPrimary} />
-                <Text style={styles.secondaryBtnText}>Manual Pair</Text>
-              </Pressable>
-            </View>
-          </LinearGradient>
+              <View style={styles.heroButtons}>
+                <Pressable style={styles.primaryBtn} onPress={() => setScannerOpen(true)}>
+                  <Ionicons name="scan-outline" size={18} color={colors.onAccent} />
+                  <Text style={styles.primaryBtnText}>Scan Pairing QR</Text>
+                </Pressable>
+                <Pressable style={styles.secondaryBtn} onPress={() => setManualOpen(true)}>
+                  <Ionicons name="keypad-outline" size={18} color={colors.textPrimary} />
+                  <Text style={styles.secondaryBtnText}>Manual Pair</Text>
+                </Pressable>
+              </View>
+            </LinearGradient>
           )}
 
           {activePc && status === 'connected' && (
@@ -252,26 +252,26 @@ export default function ConnectionScreen() {
           )}
 
           {!isFirstRun && (
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Paired PCs ({savedPcs.length})</Text>
-            {activePc && status === 'connected' && (
-              <Pressable onPress={() => navigation.navigate('Launcher')}>
-                <Text style={styles.sectionLink}>Open Launcher →</Text>
-              </Pressable>
-            )}
-          </View>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Paired PCs ({savedPcs.length})</Text>
+              {activePc && status === 'connected' && (
+                <Pressable onPress={() => navigation.navigate('Launcher')}>
+                  <Text style={styles.sectionLink}>Open Launcher →</Text>
+                </Pressable>
+              )}
+            </View>
           )}
 
           {savedPcs.length === 0 ? (
             isFirstRun ? null : (
-            <View style={styles.emptyCard}>
-              <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
-              <Text style={styles.emptyTitle}>No paired PCs yet</Text>
-              <Text style={styles.emptyBody}>
-                Open TapBridge Desktop on your computer, click Pair New Device, and scan the QR code
-                with your phone.
-              </Text>
-            </View>
+              <View style={styles.emptyCard}>
+                <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
+                <Text style={styles.emptyTitle}>No paired PCs yet</Text>
+                <Text style={styles.emptyBody}>
+                  Open TapBridge Desktop on your computer, click Pair New Device, and scan the QR
+                  code with your phone.
+                </Text>
+              </View>
             )
           ) : (
             <View style={styles.pcList}>

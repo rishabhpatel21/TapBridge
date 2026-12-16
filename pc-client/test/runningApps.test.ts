@@ -10,7 +10,8 @@ const apps = [
 ];
 
 test('parses tasklist csv output into normalized names', () => {
-  const out = '"Chrome.exe","123","Console","1","10,000 K"\r\n"Spotify.exe","9","Console","1","5 K"\r\n';
+  const out =
+    '"Chrome.exe","123","Console","1","10,000 K"\r\n"Spotify.exe","9","Console","1","5 K"\r\n';
   assert.deepEqual(parseProcessList('win32', out), ['chrome', 'spotify']);
 });
 
@@ -35,5 +36,8 @@ test('findRunningAppIds propagates lister failures to the caller', async () => {
 });
 
 test('list_running is accepted without a payload', () => {
-  assert.deepEqual(parseClientMessage({ type: 'list_running' }), { ok: true, message: { type: 'list_running' } });
+  assert.deepEqual(parseClientMessage({ type: 'list_running' }), {
+    ok: true,
+    message: { type: 'list_running' }
+  });
 });

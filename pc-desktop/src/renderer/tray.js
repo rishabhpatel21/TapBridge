@@ -49,7 +49,9 @@ const renderDevices = (state) => {
     row.appendChild(make('div', 'glyph', (d.name || '?').trim().charAt(0).toUpperCase() || '?'));
     const text = make('div');
     text.appendChild(make('div', 'device-name', d.name));
-    text.appendChild(make('div', `device-state${online ? ' online' : ''}`, online ? 'Connected' : 'Offline'));
+    text.appendChild(
+      make('div', `device-state${online ? ' online' : ''}`, online ? 'Connected' : 'Offline')
+    );
     row.appendChild(text);
     list.appendChild(row);
   }
@@ -59,8 +61,13 @@ const render = (state) => {
   currentState = state;
   const running = state.serverStatus === 'running';
   const online = (state.connectedDeviceIds || []).length;
-  el('tray-dot').className = `dot ${running ? 'ok' : state.serverStatus === 'error' ? 'err' : ''}`.trim();
-  el('tray-title').textContent = running ? 'TapBridge is running' : state.serverStatus === 'error' ? 'TapBridge hit an error' : 'TapBridge is starting';
+  el('tray-dot').className =
+    `dot ${running ? 'ok' : state.serverStatus === 'error' ? 'err' : ''}`.trim();
+  el('tray-title').textContent = running
+    ? 'TapBridge is running'
+    : state.serverStatus === 'error'
+      ? 'TapBridge hit an error'
+      : 'TapBridge is starting';
   const pcName = (state.settings && state.settings.pcName) || 'This PC';
   el('tray-sub').textContent = `${pcName} · ${online} ${online === 1 ? 'phone' : 'phones'} online`;
   renderQrArea(state);
@@ -71,7 +78,8 @@ const render = (state) => {
 
 el('tray-open').addEventListener('click', () => window.tapbridge.openMain());
 el('tray-pause').addEventListener('click', async () => {
-  const enabled = !currentState || !currentState.settings || currentState.settings.pairingEnabled !== false;
+  const enabled =
+    !currentState || !currentState.settings || currentState.settings.pairingEnabled !== false;
   await window.tapbridge.updateSettings({ pairingEnabled: !enabled });
 });
 
