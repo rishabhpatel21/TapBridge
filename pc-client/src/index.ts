@@ -32,6 +32,16 @@ import { MasterKeyProvider, SecureSecretStore } from './secureStore';
 import { loadOrCreateTlsIdentity } from './tlsIdentity';
 import { DeviceRegistry } from './deviceRegistry';
 import { PairingManager, PROTOCOL_VERSION } from './pairingManager';
+import {
+  POWER_ACTION_COOLDOWN_MS,
+  validateSystemActionsConfig,
+  SystemAction,
+  SystemActionResult,
+  actionGroup,
+  isActionEnabled,
+  listEnabledActions,
+  runSystemAction
+} from './systemActions';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
@@ -68,6 +78,7 @@ export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
   ) {
     throw new Error('Invalid config. Expected boolean allowPrivateNetworkWebsites.');
   }
+  validateSystemActionsConfig(parsed.systemActions);
 
   const seenIds = new Set<string>();
   for (const item of parsed.launchers) {
@@ -144,6 +155,7 @@ export type TapBridgeServerOptions = {
   masterKeyProvider?: MasterKeyProvider;
   discoverAppsFn?: () => Promise<DiscoveredAppInternal[]>;
   executeLauncherFn?: (launcher: ResolvedLauncher) => Promise<LaunchResult>;
+  runSystemActionFn?: (action: SystemAction) => Promise<SystemActionResult>;
   host?: string;
   port?: number;
   disableAutoRefresh?: boolean;
@@ -395,6 +407,10 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       executeLauncher(launcher, {
         allowPrivateNetworkWebsites: config.allowPrivateNetworkWebsites === true
       }));
+
+  const runActionFn =
+    options.runSystemActionFn ?? ((action: SystemAction) => runSystemAction(action));
+  let lastPowerActionAt = 0;
 
   const APP_CACHE_TTL_MS = 60_000;
   const APP_REFRESH_MS = 60_000;
@@ -732,6 +748,46 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           if (!quiet) log('Failed to list running apps', error);
           sendMessage(socket, { type: 'running', payload: { ids: [] } });
         }
+        return;
+      }
+
+      if (message.type === 'list_system_actions') {
+        sendMessage(socket, {
+          type: 'system_actions',
+          payload: { actions: listEnabledActions(config.systemActions) }
+        });
+        return;
+      }
+
+      if (message.type === 'system_action') {
+        const { action } = message.payload;
+        if (!isActionEnabled(action, config.systemActions)) {
+          sendError(socket, 'This action is turned off on the PC', 'action_disabled');
+          return;
+        }
+        if (actionGroup(action) === 'power') {
+          const now = Date.now();
+          if (now - lastPowerActionAt < POWER_ACTION_COOLDOWN_MS) {
+            sendError(socket, 'Please wait a few seconds before trying again', 'action_cooldown');
+            return;
+          }
+          lastPowerActionAt = now;
+        }
+        const result = await runActionFn(action);
+        if (socket.readyState !== WebSocket.OPEN) return;
+        pushActivity('launch', `${result.ok ? 'Ran' : 'Failed to run'} ${action}`, {
+          deviceId: authCtx?.deviceId,
+          outcome: result.ok ? 'ok' : 'failed'
+        });
+        emitDesktopState();
+        if (!result.ok) {
+          sendError(socket, result.message, result.code);
+          return;
+        }
+        sendMessage(socket, {
+          type: 'status',
+          payload: { ok: true, message: result.message }
+        });
         return;
       }
 

@@ -1,4 +1,5 @@
 import { ClientMessage } from './types';
+import { isSystemAction } from './systemActions';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -96,6 +97,20 @@ export const parseClientMessage = (
 
   if (type === 'list_running') {
     return { ok: true, message: { type: 'list_running' } };
+  }
+
+  if (type === 'list_system_actions') {
+    return { ok: true, message: { type: 'list_system_actions' } };
+  }
+
+  if (type === 'system_action') {
+    if (!isObject(value.payload) || !isSystemAction(value.payload.action)) {
+      return { ok: false, error: 'Invalid system action' };
+    }
+    return {
+      ok: true,
+      message: { type: 'system_action', payload: { action: value.payload.action } }
+    };
   }
 
   if (type === 'launch') {

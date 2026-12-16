@@ -1,3 +1,4 @@
+import type { SystemAction, SystemActionsConfig } from './systemActions';
 import { DevicePlatform, PairedDeviceRecord } from './deviceRegistry';
 import { PublicPairingStatus } from './pairingManager';
 
@@ -25,6 +26,8 @@ export type ServerConfig = {
   allowUnregistered?: boolean;
   allowUnregisteredWebsites?: boolean;
   allowPrivateNetworkWebsites?: boolean;
+  /** Which built-in PC actions phones may trigger. Lock and sleep are off by default. */
+  systemActions?: SystemActionsConfig;
   insecureDevTransport?: boolean;
   pairingTtlMs?: number;
   pairingEnabled?: boolean;
@@ -79,7 +82,9 @@ export type ClientMessage =
       };
     }
   | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } }
-  | { type: 'list_running' };
+  | { type: 'list_running' }
+  | { type: 'list_system_actions' }
+  | { type: 'system_action'; payload: { action: SystemAction } };
 
 export type LaunchOutcome = 'accepted' | 'failed' | 'unknown';
 
@@ -161,6 +166,7 @@ export type ServerMessage =
   | { type: 'apps'; payload: { apps: DiscoveredApp[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
   | { type: 'running'; payload: { ids: string[] } }
+  | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };
 
