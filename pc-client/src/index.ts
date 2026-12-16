@@ -210,7 +210,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const pushActivity = (
     kind: ActivityEntry['kind'],
     message: string,
-    device?: { deviceId?: string; deviceName?: string }
+    device?: { deviceId?: string; deviceName?: string; outcome?: ActivityEntry['outcome'] }
   ) => {
     activityLog.unshift({
       id: crypto.randomBytes(6).toString('hex'),
@@ -218,7 +218,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       kind,
       message,
       deviceId: device?.deviceId,
-      deviceName: device?.deviceName
+      deviceName: device?.deviceName,
+      outcome: device?.outcome
     });
     if (activityLog.length > 50) {
       activityLog.length = 50;
@@ -753,12 +754,18 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 
         if (result.status === 'failed') {
           if (!quiet) log(`Failed to launch ${resolution.launcher.name}: ${result.message}`);
+          pushActivity('launch', `Failed to launch ${resolution.launcher.name}`, {
+            deviceId: authCtx?.deviceId,
+            outcome: 'failed'
+          });
+          emitDesktopState();
           sendError(socket, result.message, result.code ?? 'launch_failed');
           return;
         }
 
         pushActivity('launch', `Launched ${resolution.launcher.name}`, {
-          deviceId: authCtx?.deviceId
+          deviceId: authCtx?.deviceId,
+          outcome: 'ok'
         });
         emitDesktopState();
 
