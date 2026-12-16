@@ -50,6 +50,22 @@ npx expo run:ios
 npx expo start --dev-client
 ```
 
+### Cloud builds with EAS (no Android SDK needed)
+
+TapBridge uses a native TLS-pinning module, so it cannot run in Expo Go. Besides the local Dev Client above, you can build installable apps in Expo's cloud with `mobile/eas.json`:
+
+```bash
+npm install -g eas-cli
+eas login
+cd mobile
+eas init                                              # first time only: links the project to your Expo account
+eas build --platform android --profile preview        # installable APK for testing
+eas build --platform android --profile development    # Dev Client APK (live reload)
+eas build --platform android --profile production     # AAB for Google Play
+```
+
+When the build finishes, open the link EAS prints on your phone to download and install the APK. iOS builds need a paid Apple Developer account. Pairing still requires the phone and PC to be on the same network.
+
 ## Pairing & Authentication Workflow
 
 1. Open **TapBridge Desktop** and go to **Pair New Device** -> click **Generate Pairing QR**.
