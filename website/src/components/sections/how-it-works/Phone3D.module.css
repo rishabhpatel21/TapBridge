@@ -92,14 +92,23 @@
   overflow: hidden;
 }
 
+/* Screens are stacked in step order. A screen waits just below the phone, then slides up to
+   cover the one before it. Going back slides it down again, uncovering the earlier screen. */
 .shot {
   position: absolute;
   inset: 0;
-  opacity: 0;
+  transform: translateY(102%);
+  transition: transform 420ms cubic-bezier(0.22, 0.8, 0.24, 1);
 }
 
-.shot[data-shown='true'] {
-  opacity: 1;
+.shot[data-covering='true'] {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shot {
+    transition: none;
+  }
 }
 
 .image {
@@ -136,67 +145,4 @@
     transparent 66%
   );
   opacity: var(--sheen, 0);
-}
-
-.waiting,
-.toast {
-  position: absolute;
-  left: 50%;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: #1c1c1c;
-  color: #faf9f5;
-  font-size: calc(var(--phone-w) * 0.052);
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
-  opacity: 0;
-  transform: translate(-50%, 12px);
-  transition:
-    opacity var(--duration-base) var(--ease-out),
-    transform var(--duration-base) var(--ease-out);
-}
-
-.waiting {
-  bottom: 20%;
-}
-
-.toast {
-  bottom: 11%;
-}
-
-.waiting[data-shown='true'],
-.toast[data-shown='true'] {
-  opacity: 1;
-  transform: translate(-50%, 0);
-  transition-delay: 160ms;
-}
-
-.spinner {
-  width: 12px;
-  height: 12px;
-  border: 2px solid rgb(250 249 245 / 0.25);
-  border-top-color: #dbfac4;
-  border-radius: 50%;
-  animation: spin 900ms linear infinite;
-}
-
-.check {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #dbfac4;
-  color: #080808;
-  font-size: 0.7rem;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }

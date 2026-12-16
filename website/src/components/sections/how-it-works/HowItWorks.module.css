@@ -1,12 +1,12 @@
 /*
  * A tall section with a sticky stage inside it: scrolling through the section turns the
- * phone, one step per --step-scroll of viewport height. Without JavaScript, or with reduced
+ * phone, one step unit per --step-scroll of viewport height; a step with several screens takes more. Without JavaScript, or with reduced
  * motion, the stage is dropped and the steps are listed one after another.
  */
 .root {
   --step-scroll: 55svh;
   position: relative;
-  height: calc(var(--step-count) * var(--step-scroll) + 100svh);
+  height: calc(var(--step-units) * var(--step-scroll) + 100svh);
 }
 
 .pin {
@@ -181,6 +181,60 @@
   font-size: 1rem;
 }
 
+.stepNote {
+  max-width: 44ch;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.875rem;
+}
+
+/* One dot per screen of the step. The current one is lit, earlier ones stay filled. */
+.screenDots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.screenDot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.screenDot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-border);
+  transition:
+    background-color var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
+}
+
+.screenDot[data-seen='true']::before {
+  background: var(--color-accent-2);
+  opacity: 0.55;
+}
+
+.screenDot[data-active='true'] {
+  color: var(--color-text);
+}
+
+.screenDot[data-active='true']::before {
+  background: var(--color-accent-2);
+  transform: scale(1.35);
+}
+
 .companion {
   display: none;
 }
@@ -208,8 +262,15 @@
   text-align: center;
 }
 
+.fallbackPhones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: center;
+}
+
 .fallbackPhone {
-  width: min(240px, 64vw);
+  width: min(180px, 42vw);
 }
 
 @media (min-width: 860px) {
