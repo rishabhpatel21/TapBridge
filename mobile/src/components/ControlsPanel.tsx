@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { Ionicons } from '@expo/vector-icons';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -13,8 +14,6 @@ import { VolumeSlider } from './VolumeSlider';
 
 type PowerAction = 'system.lock' | 'system.sleep';
 
-const LANDSCAPE_MIN_WIDTH = 640;
-
 const GROUP_OFF_COPY: Record<ControlGroup, string> = {
   media: 'Media controls are turned off on this PC.',
   volume: 'Volume controls are turned off on this PC.',
@@ -24,8 +23,7 @@ const GROUP_OFF_COPY: Record<ControlGroup, string> = {
 export const ControlsPanel = () => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { width } = useWindowDimensions();
-  const landscape = width >= LANDSCAPE_MIN_WIDTH;
+  const { landscape } = useScreenLayout();
   const { controls, requestControls, sendSystemAction, setVolumeLevel, activePc, status } =
     useConnectionContext();
   const [pendingPower, setPendingPower] = useState<PowerAction | null>(null);
@@ -140,7 +138,7 @@ export const ControlsPanel = () => {
   );
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView contentContainerStyle={[styles.content, landscape && styles.contentLandscape]}>
       {controls.error ? (
         <View style={styles.errorBanner} accessibilityRole="alert">
           <Text style={styles.errorText}>{controls.error}</Text>
@@ -194,6 +192,7 @@ export const ControlsPanel = () => {
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     content: { padding: spacing.md, gap: spacing.md, paddingBottom: 120 },
+    contentLandscape: { paddingBottom: spacing.md },
     columns: { flexDirection: 'row', gap: spacing.md },
     column: { flex: 1, gap: spacing.md },
     card: {

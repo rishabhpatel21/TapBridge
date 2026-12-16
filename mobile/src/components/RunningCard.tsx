@@ -4,6 +4,7 @@ import { Icon } from './Icon';
 import { LauncherItem } from '../types/launcher';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { fontFamily, typography } from '../theme/typography';
 
 const MAX_VISIBLE_ICONS = 3;
@@ -16,6 +17,7 @@ type Props = {
 export const RunningCard = ({ running }: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { landscape } = useScreenLayout();
   if (running.length === 0) return null;
 
   const names = running.slice(0, MAX_VISIBLE_NAMES).map((item) => item.name);
@@ -23,7 +25,10 @@ export const RunningCard = ({ running }: Props) => {
   const summary = extra > 0 ? `${names.join(' · ')} +${extra}` : names.join(' · ');
 
   return (
-    <View style={styles.card} accessibilityLabel={`Running on PC: ${summary}`}>
+    <View
+      style={[styles.card, landscape && styles.cardLandscape]}
+      accessibilityLabel={`Running on PC: ${summary}`}
+    >
       <View style={{ flex: 1 }}>
         <Text style={styles.eyebrow}>Running on PC</Text>
         <Text style={styles.summary} numberOfLines={1}>
@@ -54,6 +59,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderWidth: 1,
       borderColor: colors.outline,
       backgroundColor: colors.glass
+    },
+    cardLandscape: {
+      marginBottom: spacing.sm
     },
     eyebrow: {
       ...typography.caption,
