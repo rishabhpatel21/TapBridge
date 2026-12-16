@@ -10,7 +10,8 @@ import {
   View
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LauncherItem, LauncherKind, IconSpec } from '../types/launcher';
+import { LauncherCategory, LauncherItem, LauncherKind, IconSpec } from '../types/launcher';
+import { DEFAULT_CATEGORY, itemCategory, LAUNCHER_CATEGORIES } from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -35,6 +36,7 @@ type Props = {
 export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }: Props) => {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<LauncherKind>('app');
+  const [category, setCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
   const [target, setTarget] = useState('');
   const [icon, setIcon] = useState<IconSpec>(defaultIcon);
   const [showIconPicker, setShowIconPicker] = useState(false);
@@ -49,6 +51,7 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
     if (initialItem) {
       setName(initialItem.name);
       setKind(initialItem.kind);
+      setCategory(itemCategory(initialItem));
       setTarget(initialItem.target);
       setIcon(initialItem.icon ?? defaultIcon);
       if ('uri' in initialItem.icon && initialItem.icon.auto) {
@@ -59,13 +62,14 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
     } else {
       setName('');
       setKind('app');
+      setCategory(DEFAULT_CATEGORY);
       setTarget('');
       setIcon(defaultIcon);
       setIconTouched(false);
     }
   }, [initialItem, visible]);
 
-  const title = useMemo(() => (initialItem ? 'Edit Shortcut' : 'New Shortcut'), [initialItem]);
+  const title = useMemo(() => (initialItem ? 'Edit tile' : 'New shortcut'), [initialItem]);
 
   const handleSave = () => {
     const trimmedName = name.trim() || 'Untitled';
@@ -79,7 +83,8 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
       name: trimmedName,
       kind,
       target: trimmedTarget,
-      icon: nextIcon
+      icon: nextIcon,
+      category
     };
     onSave(item);
     onClose();
@@ -96,7 +101,8 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
       name: app.name,
       kind: 'app',
       target: app.target,
-      icon: iconSpec
+      icon: iconSpec,
+      category
     });
     setShowAppPicker(false);
     onClose();
@@ -120,20 +126,41 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>{title}</Text>
-            <Pressable onPress={onClose}>
+            <Pressable onPress={onClose} accessibilityLabel="Close">
               <Ionicons name="close" size={20} color={colors.textPrimary} />
             </Pressable>
           </View>
 
-          <View style={styles.formRow}>
-            <Text style={styles.label}>Name</Text>
+          <View style={styles.nameRow}>
+            <Pressable
+              style={styles.bigIcon}
+              onPress={() => setShowIconPicker(true)}
+              accessibilityLabel="Choose icon"
+            >
+              <Icon icon={icon} size={28} />
+            </Pressable>
             <TextInput
               value={name}
               onChangeText={setName}
               placeholder="Brave Browser"
               placeholderTextColor={colors.textSecondary}
-              style={styles.input}
+              style={[styles.input, styles.nameInput]}
             />
+          </View>
+
+          <View style={styles.formRow}>
+            <Text style={styles.label}>Tab</Text>
+            <View style={styles.segmented}>
+              {LAUNCHER_CATEGORIES.map(({ id, label }) => (
+                <Pressable
+                  key={id}
+                  style={[styles.segment, category === id && styles.segmentActive]}
+                  onPress={() => setCategory(id)}
+                >
+                  <Text style={[styles.segmentText, category === id && styles.segmentTextActive]}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
 
           <View style={styles.formRow}>
@@ -205,24 +232,18 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
               <View style={styles.iconPreview}>
                 <Icon icon={icon} size={22} />
               </View>
-              <Text style={styles.iconText}>Choose Icon</Text>
+              <Text style={styles.iconText}>Choose icon</Text>
             </Pressable>
           </View>
 
-          <View style={styles.actions}>
-            {initialItem && onDelete ? (
-              <Pressable style={[styles.button, styles.delete]} onPress={() => onDelete(initialItem)}>
-                <Ionicons name="trash-outline" size={18} color={colors.danger} />
-                <Text style={[styles.buttonText, styles.deleteText]}>Delete</Text>
-              </Pressable>
-            ) : null}
-            <Pressable style={[styles.button, styles.primary]} onPress={handleSave}>
-              <Ionicons name="checkmark" size={18} color={colors.bg} />
-              <Text style={[styles.buttonText, styles.primaryText]}>
-                {initialItem ? 'Save Changes' : 'Add Shortcut'}
-              </Text>
+          <Pressable style={styles.saveButton} onPress={handleSave}>
+            <Text style={styles.saveText}>{initialItem ? 'Save changes' : 'Add shortcut'}</Text>
+          </Pressable>
+          {initialItem && onDelete ? (
+            <Pressable style={styles.removeButton} onPress={() => onDelete(initialItem)}>
+              <Text style={styles.removeText}>Remove from home screen</Text>
             </Pressable>
-          </View>
+          ) : null}
         </KeyboardAvoidingView>
       </View>
 
@@ -258,8 +279,8 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   },
   sheet: {
     backgroundColor: colors.panel,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
+    borderTopLeftRadius: radius.xxl,
+    borderTopRightRadius: radius.xxl,
     padding: spacing.lg
   },
   handle: {
@@ -277,7 +298,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     marginBottom: spacing.md
   },
   title: {
-    ...typography.subtitle,
+    ...typography.title,
     color: colors.textPrimary
   },
   formRow: {
@@ -290,8 +311,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     textTransform: 'uppercase'
   },
   input: {
+    ...typography.body,
     height: 48,
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.outlineStrong,
     backgroundColor: colors.glass,
@@ -342,7 +364,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.glassStrong,
     marginRight: spacing.sm
   },
   iconText: {
@@ -353,37 +375,42 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     ...typography.caption,
     color: colors.textSecondary
   },
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 12,
-    marginTop: spacing.md
-  },
-  button: {
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    backgroundColor: colors.glass,
+  nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs
+    gap: spacing.sm,
+    marginBottom: spacing.md
   },
-  delete: {
-    borderColor: colors.danger
+  bigIcon: {
+    height: 64,
+    width: 64,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.glassStrong,
+    borderWidth: 1,
+    borderColor: colors.outline
   },
-  primary: {
-    backgroundColor: colors.accent
+  nameInput: {
+    flex: 1
   },
-  buttonText: {
-    ...typography.body,
-    color: colors.textPrimary
+  saveButton: {
+    alignItems: 'center',
+    paddingVertical: spacing.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accent,
+    marginTop: spacing.sm
   },
-  primaryText: {
-    color: colors.bg
+  saveText: {
+    ...typography.subtitle,
+    color: colors.onAccent
   },
-  deleteText: {
+  removeButton: {
+    alignItems: 'center',
+    paddingVertical: spacing.md
+  },
+  removeText: {
+    ...typography.subtitle,
     color: colors.danger
   }
   });

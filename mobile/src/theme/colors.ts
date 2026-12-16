@@ -10,6 +10,7 @@ export type ThemeColors = {
   accentStrong: string;
   accentWarm: string;
   accentCool: string;
+  onAccent: string;
   danger: string;
   warning: string;
   success: string;
@@ -17,40 +18,44 @@ export type ThemeColors = {
   outlineStrong: string;
 };
 
+// Mint theme: Mint is the one accent, Ink and Paper carry the neutrals,
+// Forest is the readable mint-family text colour on light surfaces.
 export const darkColors: ThemeColors = {
-  bg: '#0a0f16',
-  bgElevated: '#131b2a',
-  panel: '#171f30',
-  glass: 'rgba(255, 255, 255, 0.06)',
-  glassStrong: 'rgba(255, 255, 255, 0.12)',
-  textPrimary: '#f2f5f9',
-  textSecondary: '#9fb0c6',
-  accent: '#5de4c7',
-  accentStrong: '#24c1a4',
-  accentWarm: '#ffb454',
-  accentCool: '#5aa9ff',
+  bg: '#080808',
+  bgElevated: '#141414',
+  panel: '#1c1c1c',
+  glass: 'rgba(250, 249, 245, 0.06)',
+  glassStrong: 'rgba(250, 249, 245, 0.12)',
+  textPrimary: '#faf9f5',
+  textSecondary: '#9b9a95',
+  accent: '#dbfac4',
+  accentStrong: '#9cc188',
+  accentWarm: '#e8c46a',
+  accentCool: '#9cc188',
+  onAccent: '#080808',
   danger: '#ff6b6b',
   warning: '#f6c453',
-  success: '#3dd68c',
-  outline: 'rgba(255, 255, 255, 0.12)',
-  outlineStrong: 'rgba(255, 255, 255, 0.2)'
+  success: '#9cc188',
+  outline: 'rgba(250, 249, 245, 0.12)',
+  outlineStrong: 'rgba(250, 249, 245, 0.22)'
 };
 
 export const lightColors: ThemeColors = {
-  bg: '#f4f6fb',
+  bg: '#faf9f5',
   bgElevated: '#ffffff',
   panel: '#ffffff',
-  glass: 'rgba(15, 23, 42, 0.04)',
-  glassStrong: 'rgba(15, 23, 42, 0.08)',
-  textPrimary: '#0f172a',
-  textSecondary: '#475569',
-  accent: '#2f7ef7',
-  accentStrong: '#1d4ed8',
-  accentWarm: '#ff9f43',
-  accentCool: '#2dd4bf',
-  danger: '#e11d48',
-  warning: '#f59e0b',
-  success: '#16a34a',
-  outline: 'rgba(15, 23, 42, 0.12)',
-  outlineStrong: 'rgba(15, 23, 42, 0.2)'
+  glass: 'rgba(8, 8, 8, 0.04)',
+  glassStrong: 'rgba(8, 8, 8, 0.08)',
+  textPrimary: '#080808',
+  textSecondary: '#6a6a64',
+  accent: '#080808',
+  accentStrong: '#285718',
+  accentWarm: '#b8860b',
+  accentCool: '#285718',
+  onAccent: '#dbfac4',
+  danger: '#d1243f',
+  warning: '#b7791f',
+  success: '#285718',
+  outline: 'rgba(8, 8, 8, 0.12)',
+  outlineStrong: 'rgba(8, 8, 8, 0.22)'
 };

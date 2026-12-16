@@ -1,0 +1,102 @@
+import React, { useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../theme/ThemeContext';
+import { radius, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+type Action = { label: string; onPress: () => void };
+
+type Props = {
+  icon: IconName;
+  tone?: 'neutral' | 'danger';
+  title: string;
+  body: string;
+  hint?: string;
+  primary?: Action;
+  secondary?: Action;
+};
+
+// Full-screen message used for searching, lost and failed connections.
+export const StateView = ({ icon, tone = 'neutral', title, body, hint, primary, secondary }: Props) => {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const danger = tone === 'danger';
+
+  return (
+    <View style={styles.wrap}>
+      <View style={styles.center}>
+        <View style={[styles.disc, danger && styles.discDanger]}>
+          <Ionicons name={icon} size={44} color={danger ? colors.danger : colors.accent} />
+        </View>
+        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.body}>{body}</Text>
+        {hint ? (
+          <View style={styles.hint}>
+            <Text style={styles.hintText}>{hint}</Text>
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.actions}>
+        {primary ? (
+          <Pressable style={styles.primary} onPress={primary.onPress} accessibilityRole="button">
+            <Text style={styles.primaryText}>{primary.label}</Text>
+          </Pressable>
+        ) : null}
+        {secondary ? (
+          <Pressable style={styles.secondary} onPress={secondary.onPress} accessibilityRole="button">
+            <Text style={styles.secondaryText}>{secondary.label}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+};
+
+const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    wrap: { flex: 1, paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
+    disc: {
+      height: 120,
+      width: 120,
+      borderRadius: 60,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: spacing.md,
+      backgroundColor: colors.glassStrong,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong
+    },
+    discDanger: { borderColor: colors.danger },
+    title: { ...typography.display, color: colors.textPrimary, textAlign: 'center' },
+    body: { ...typography.body, color: colors.textSecondary, textAlign: 'center', paddingHorizontal: spacing.md },
+    hint: {
+      alignSelf: 'stretch',
+      marginTop: spacing.md,
+      padding: spacing.md,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.outline,
+      backgroundColor: colors.panel
+    },
+    hintText: { ...typography.caption, color: colors.textPrimary },
+    actions: { gap: spacing.sm },
+    primary: {
+      alignItems: 'center',
+      paddingVertical: spacing.md,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accent
+    },
+    primaryText: { ...typography.subtitle, color: colors.onAccent },
+    secondary: {
+      alignItems: 'center',
+      paddingVertical: spacing.md,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong
+    },
+    secondaryText: { ...typography.subtitle, color: colors.textPrimary }
+  });
