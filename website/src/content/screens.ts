@@ -1,10 +1,10 @@
-export type ScreenShape = 'portrait' | 'landscape' | 'desktop';
+export type ScreenShape = 'portrait' | 'landscape';
 
 export interface ScreenSlide {
   src: string;
   alt: string;
   caption: string;
-  /** Portrait phone by default. Wide slides are a phone turned sideways or the desktop app. */
+  /** Portrait phone by default. Wide slides are a phone turned sideways. */
   shape?: ScreenShape;
 }
 
@@ -61,7 +61,6 @@ export const SCREENS = {
       alt: 'Nearby PCs screen on a phone turned sideways',
       caption: 'Nearby PCs, sideways',
       shape: 'landscape'
-    },
-    { src: '/screens/welcome.webp', alt: 'Welcome screen', caption: 'Pair with your PC' }
+    }
   ] satisfies readonly ScreenSlide[]
 };

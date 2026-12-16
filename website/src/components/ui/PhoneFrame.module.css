@@ -30,18 +30,3 @@
 .landscape .screen {
   border-radius: 5.8% / 12.5%;
 }
-
-/* The desktop export already includes its window and shadow, so it gets no bezel. */
-.desktop {
-  aspect-ratio: 1380 / 1330;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.desktop .screen {
-  border-radius: 0;
-  object-fit: contain;
-}

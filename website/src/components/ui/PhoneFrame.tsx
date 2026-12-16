@@ -9,19 +9,17 @@ interface PhoneFrameProps {
   alt: string;
   priority?: boolean;
   className?: string;
-  /** Portrait phone by default; a sideways phone or the desktop app for wide slides. */
+  /** Portrait phone by default; a sideways phone for wide slides. */
   shape?: ScreenShape;
 }
 
 const IMAGE_SIZE_PX: Record<ScreenShape, { width: number; height: number }> = {
   portrait: { width: 780, height: 1688 },
-  landscape: { width: 1688, height: 780 },
-  desktop: { width: 1380, height: 1330 }
+  landscape: { width: 1688, height: 780 }
 };
 const SIZES: Record<ScreenShape, string> = {
   portrait: '(max-width: 600px) 60vw, 280px',
-  landscape: '(max-width: 600px) 100vw, 600px',
-  desktop: '(max-width: 600px) 100vw, 680px'
+  landscape: '(max-width: 600px) 100vw, 600px'
 };
 
 /** Phone bezel around a 390x844 app screenshot that follows the site theme. */

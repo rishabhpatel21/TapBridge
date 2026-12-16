@@ -1,187 +1,161 @@
-.wrap {
-  --card-width: min(clamp(240px, 16vw, 300px), 58vw);
-  --step: 62%;
+/* Four columns on desktop. A portrait phone takes one column by two rows, a sideways phone two
+   columns by one row, and `dense` packing fills any gap between them. */
+.grid {
+  --row: 280px;
+  --gap: 16px;
+  --pad: 24px;
   display: grid;
-  gap: var(--space-5);
-  justify-items: center;
-  /* Fanned phones can extend past the viewport on narrow screens. */
-  overflow-x: clip;
-  width: 100%;
-  position: relative;
-}
-
-/* Fade the clipped side edges so the blurred neighbours do not end in a hard vertical line.
-   Overlays rather than a mask, so shadows can still extend above and below the carousel. */
-.wrap::before,
-.wrap::after {
-  content: '';
-  position: absolute;
-  top: -20%;
-  bottom: -20%;
-  width: 8%;
-  z-index: 2;
-  pointer-events: none;
-}
-
-.wrap::before {
-  left: 0;
-  background: linear-gradient(to right, var(--color-bg), transparent);
-}
-
-.wrap::after {
-  right: 0;
-  background: linear-gradient(to left, var(--color-bg), transparent);
-}
-
-.stage {
-  --mx: 0;
-  --my: 0;
-  --spread: 1;
-  --lift: 0px;
-  position: relative;
-  width: 100%;
-  max-width: 1280px;
-  height: calc(var(--card-width) * 844 / 390 + var(--space-5));
-  perspective: 1400px;
-  touch-action: pan-y;
-  cursor: grab;
-  user-select: none;
-}
-
-.stage img {
-  -webkit-user-drag: none;
-}
-
-.stage:active {
-  cursor: grabbing;
-}
-
-/* The deck leans toward the cursor and rises into place on scroll. */
-.deck {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-  transform: translateY(var(--lift)) rotateY(calc(var(--mx) * 9deg))
-    rotateX(calc(var(--my) * -5deg));
-}
-
-.cards {
-  position: absolute;
-  inset: 0;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: var(--row);
+  grid-auto-flow: dense;
+  gap: var(--gap);
   margin: 0;
   padding: 0;
-  transform-style: preserve-3d;
+  list-style: none;
+}
+
+.cell {
+  grid-row: span 2;
+  min-width: 0;
+}
+
+.cell[data-shape='landscape'] {
+  grid-column: span 2;
+  grid-row: span 1;
 }
 
 .card {
-  position: absolute;
-  top: var(--space-3);
-  left: 50%;
-  width: var(--card-width);
-  opacity: var(--o);
-  filter: blur(var(--b));
-  transform: translateX(-50%) translateX(calc(var(--x) * var(--step) * var(--spread)))
-    translateZ(calc(var(--d) * -48px)) rotate(calc(var(--r) * var(--spread))) scale(var(--s));
-  transform-origin: 50% 110%;
-  /* Poses are animated in JavaScript every frame, so no CSS transition here. */
-  will-change: transform, opacity, filter;
-}
-
-/* Wide slides are sized from the card width so the fan keeps one height. A sideways phone is
-   centred in the height of a portrait card; the desktop shot is about as tall as one. */
-.card[data-shape='landscape'] {
-  /* Never wider than the viewport, so a sideways phone is not cropped on small screens. */
-  --landscape-width: min(calc(var(--card-width) * 2.1), 88vw);
-  /* Centre it in the height of a portrait card (card height is 844 / 390 of its width). */
-  top: calc(
-    var(--space-3) + (var(--card-width) * 844 / 390 - var(--landscape-width) * 390 / 844) / 2
-  );
-  width: var(--landscape-width);
-}
-
-.card[data-shape='desktop'] {
-  width: calc(var(--card-width) * 2.25);
-}
-
-.pick {
-  display: block;
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  align-items: center;
+  gap: 10px;
   width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 14% / 6.5%;
-  background: none;
-  cursor: pointer;
+  height: 100%;
+  padding: var(--pad);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: hidden;
+  cursor: zoom-in;
+  transition:
+    transform var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out);
+}
+
+.card:hover,
+.card:focus-visible {
+  transform: translateY(-4px);
+  border-color: var(--color-muted);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.18);
+}
+
+/* The phone fills the height of its cell and keeps its own shape. */
+.phone {
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 0.22);
+}
+
+.label {
+  max-width: 100%;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dialog {
+  width: min(92vw, 960px);
+  max-height: 94svh;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  color: var(--color-text);
+  overflow: auto;
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+  backdrop-filter: blur(6px);
+}
+
+.dialog[data-shape='portrait'] {
+  width: min(92vw, 460px);
+}
+
+.figure {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.large {
+  max-height: 74svh;
+}
+
+.dialog[data-shape='portrait'] .large {
+  width: auto;
+  height: min(74svh, 760px);
 }
 
 .caption {
   color: var(--color-muted);
   font-size: 0.9375rem;
+  text-align: center;
 }
 
-.controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.arrow {
-  width: 44px;
-  height: 44px;
+.close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 40px;
+  height: 40px;
   border: 1px solid var(--color-border);
   border-radius: 50%;
-  background: transparent;
-  font-size: 1.125rem;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: 1.5rem;
+  line-height: 1;
   cursor: pointer;
-  transition: border-color var(--duration-fast) var(--ease-out);
 }
 
-.arrow:hover {
-  border-color: var(--color-text);
+@media (max-width: 1000px) {
+  .grid {
+    --row: 240px;
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
-.dots {
-  display: flex;
-  gap: var(--space-2);
-}
+@media (max-width: 700px) {
+  .grid {
+    --row: 175px;
+    --gap: 12px;
+    --pad: 14px;
+    grid-template-columns: repeat(2, 1fr);
+  }
 
-.dot {
-  width: 8px;
-  height: 8px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-pill);
-  background: var(--color-border);
-  cursor: pointer;
-  transition:
-    width var(--duration-base) var(--ease-out),
-    background-color var(--duration-base) var(--ease-out);
-}
-
-.dot:hover {
-  background: var(--color-muted);
-}
-
-.dotActive {
-  width: 24px;
-  background: var(--color-accent-2);
-}
-
-@media (min-width: 700px) {
-  .wrap {
-    --step: 78%;
+  .label {
+    font-size: 0.6875rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .deck {
+  .card {
+    transition: none;
+  }
+
+  .card:hover,
+  .card:focus-visible {
     transform: none;
   }
-}
-
-.card[data-shape='landscape'] .pick {
-  border-radius: 6.5% / 14%;
-}
-
-.card[data-shape='desktop'] .pick {
-  border-radius: 0;
 }
