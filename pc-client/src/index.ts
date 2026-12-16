@@ -32,6 +32,7 @@ import { MasterKeyProvider, SecureSecretStore } from './secureStore';
 import { loadOrCreateTlsIdentity } from './tlsIdentity';
 import { DeviceRegistry } from './deviceRegistry';
 import { PairingManager, PROTOCOL_VERSION } from './pairingManager';
+import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
@@ -205,14 +206,16 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 
   let pairingEnabled = config.pairingEnabled ?? true;
   let pairingTtlMs = config.pairingTtlMs ?? 120_000;
-  const activityLog: ActivityEntry[] = [];
+  const activityStore = new ActivityStore(path.join(dataDir, ACTIVITY_FILE_NAME), (error) =>
+    log('Failed to save activity list', error)
+  );
 
   const pushActivity = (
     kind: ActivityEntry['kind'],
     message: string,
     device?: { deviceId?: string; deviceName?: string; outcome?: ActivityEntry['outcome'] }
   ) => {
-    activityLog.unshift({
+    activityStore.add({
       id: crypto.randomBytes(6).toString('hex'),
       ts: Date.now(),
       kind,
@@ -221,9 +224,6 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       deviceName: device?.deviceName,
       outcome: device?.outcome
     });
-    if (activityLog.length > 50) {
-      activityLog.length = 50;
-    }
   };
 
   let tlsServer: https.Server | null = null;
@@ -261,7 +261,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     pairing: pairingManager ? pairingManager.getStatus() : { state: 'idle' },
     devices: registry.listDevices(),
     connectedDeviceIds: authMiddleware.getConnectedDeviceIds(),
-    activity: [...activityLog],
+    activity: activityStore.list(),
     settings: getSettingsSnapshot()
   });
 
@@ -1022,6 +1022,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const close = () =>
     new Promise<void>((resolve) => {
       pairingManager.dispose();
+      activityStore.flush();
       if (refreshTimer) {
         clearInterval(refreshTimer);
         refreshTimer = null;
