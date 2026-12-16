@@ -84,7 +84,9 @@ export type ClientMessage =
   | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } }
   | { type: 'list_running' }
   | { type: 'list_system_actions' }
-  | { type: 'system_action'; payload: { action: SystemAction } };
+  | { type: 'system_action'; payload: { action: SystemAction } }
+  | { type: 'volume.get' }
+  | { type: 'volume.set'; payload: { level: number } };
 
 export type LaunchOutcome = 'accepted' | 'failed' | 'unknown';
 
@@ -167,6 +169,7 @@ export type ServerMessage =
   | { type: 'apps_changed'; payload?: { total?: number } }
   | { type: 'running'; payload: { ids: string[] } }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
+  | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };
 

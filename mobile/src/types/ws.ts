@@ -34,6 +34,16 @@ export type SystemActionMessage = {
   payload: { action: SystemAction };
 };
 
+export type VolumeGetMessage = {
+  type: 'volume.get';
+};
+
+/** `level` is an integer from 0 to 100. */
+export type VolumeSetMessage = {
+  type: 'volume.set';
+  payload: { level: number };
+};
+
 export type PingMessage = {
   type: 'ping';
 };
@@ -74,6 +84,8 @@ export type ClientMessage =
   | ListRunningMessage
   | ListSystemActionsMessage
   | SystemActionMessage
+  | VolumeGetMessage
+  | VolumeSetMessage
   | PairingRequestMessage
   | AuthResponseMessage;
 
@@ -156,5 +168,6 @@ export type ServerMessage =
   | { type: 'apps_changed'; payload?: { total?: number } }
   | { type: 'running'; payload: { ids: string[] } }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
+  | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };

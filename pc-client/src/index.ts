@@ -44,6 +44,7 @@ import {
 } from './systemActions';
 import { createLoggerFromEnv } from './logger';
 import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
+import { VolumeController, VolumeResult } from './volumeControl';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
@@ -164,6 +165,7 @@ export type TapBridgeServerOptions = {
   discoverAppsFn?: () => Promise<DiscoveredAppInternal[]>;
   executeLauncherFn?: (launcher: ResolvedLauncher) => Promise<LaunchResult>;
   runSystemActionFn?: (action: SystemAction) => Promise<SystemActionResult>;
+  volumeControl?: { get(): Promise<VolumeResult>; set(level: number): Promise<VolumeResult> };
   host?: string;
   port?: number;
   disableAutoRefresh?: boolean;
@@ -428,6 +430,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const runActionFn =
     options.runSystemActionFn ?? ((action: SystemAction) => runSystemAction(action));
   let lastPowerActionAt = 0;
+  const volumeControl = options.volumeControl ?? new VolumeController();
 
   const APP_CACHE_TTL_MS = 60_000;
   const APP_REFRESH_MS = 60_000;
@@ -805,6 +808,24 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           type: 'status',
           payload: { ok: true, message: result.message }
         });
+        return;
+      }
+
+      if (message.type === 'volume.get' || message.type === 'volume.set') {
+        if (!isActionEnabled('volume.up', config.systemActions)) {
+          sendError(socket, 'This action is turned off on the PC', 'action_disabled');
+          return;
+        }
+        const result =
+          message.type === 'volume.set'
+            ? await volumeControl.set(message.payload.level)
+            : await volumeControl.get();
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+        if (!result.ok) {
+          sendError(socket, result.message, result.code);
+          return;
+        }
+        sendMessage(socket, { type: 'volume.level', payload: result.reading });
         return;
       }
 
