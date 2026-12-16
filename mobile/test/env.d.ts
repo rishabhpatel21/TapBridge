@@ -39,3 +39,15 @@ declare module 'node:crypto' {
   };
   export default crypto;
 }
+
+declare var __dirname: string;
+
+declare module 'node:fs' {
+  const fs: { readFileSync(path: string, encoding: 'utf8'): string };
+  export default fs;
+}
+
+declare module 'node:path' {
+  const path: { join(...parts: string[]): string };
+  export default path;
+}

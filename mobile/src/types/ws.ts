@@ -1,5 +1,6 @@
 import { LauncherKind } from './launcher';
 import { LaunchOutcome } from './pairing';
+import type { SystemAction } from '../services/systemActions';
 
 export type AppEntry = {
   id: string;
@@ -22,6 +23,15 @@ export type LaunchMessage = {
 
 export type ListRunningMessage = {
   type: 'list_running';
+};
+
+export type ListSystemActionsMessage = {
+  type: 'list_system_actions';
+};
+
+export type SystemActionMessage = {
+  type: 'system_action';
+  payload: { action: SystemAction };
 };
 
 export type PingMessage = {
@@ -62,6 +72,8 @@ export type ClientMessage =
   | PingMessage
   | ListAppsMessage
   | ListRunningMessage
+  | ListSystemActionsMessage
+  | SystemActionMessage
   | PairingRequestMessage
   | AuthResponseMessage;
 
@@ -143,5 +155,6 @@ export type ServerMessage =
   | { type: 'apps'; payload: { apps: AppEntry[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
   | { type: 'running'; payload: { ids: string[] } }
+  | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };
