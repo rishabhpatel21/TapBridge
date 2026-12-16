@@ -1,0 +1,57 @@
+import type { ServerMessage } from '../types/ws';
+import { SystemAction, parseEnabledActions } from './systemActions';
+
+export type VolumeReading = { level: number | null; muted: boolean | null };
+
+export type ControlsState = {
+  /** Actions the PC allows, or null until the PC has answered. */
+  enabled: SystemAction[] | null;
+  volume: VolumeReading | null;
+  /** Last control-related error from the PC, shown as a short notice. */
+  error: string | null;
+};
+
+export const INITIAL_CONTROLS_STATE: ControlsState = { enabled: null, volume: null, error: null };
+
+export type ControlGroup = 'media' | 'volume' | 'power';
+
+const CONTROL_ERROR_CODES = [
+  'action_disabled',
+  'action_cooldown',
+  'action_failed',
+  'unsupported_platform'
+];
+
+const clampLevel = (level: number): number => Math.min(100, Math.max(0, Math.round(level)));
+
+const parseReading = (payload: { level: unknown; muted: unknown }): VolumeReading => ({
+  level:
+    typeof payload.level === 'number' && Number.isFinite(payload.level)
+      ? clampLevel(payload.level)
+      : null,
+  muted: typeof payload.muted === 'boolean' ? payload.muted : null
+});
+
+/** Applies one server message to the controls state; other messages leave it unchanged. */
+export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage): ControlsState => {
+  if (msg.type === 'system_actions') {
+    return { ...state, enabled: parseEnabledActions(msg.payload.actions), error: null };
+  }
+  if (msg.type === 'volume.level') {
+    return { ...state, volume: parseReading(msg.payload), error: null };
+  }
+  if (msg.type === 'error' && msg.payload.code && CONTROL_ERROR_CODES.includes(msg.payload.code)) {
+    return { ...state, error: msg.payload.message };
+  }
+  return state;
+};
+
+const GROUP_PREFIX: Record<ControlGroup, string> = {
+  media: 'media.',
+  volume: 'volume.',
+  power: 'system.'
+};
+
+/** True when the PC allows at least one action of the group. False until the PC has answered. */
+export const isGroupEnabled = (enabled: SystemAction[] | null, group: ControlGroup): boolean =>
+  enabled !== null && enabled.some((action) => action.startsWith(GROUP_PREFIX[group]));

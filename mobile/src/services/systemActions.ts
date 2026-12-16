@@ -34,3 +34,25 @@ export const parseEnabledActions = (value: unknown): SystemAction[] => {
   if (!Array.isArray(value)) return [];
   return SYSTEM_ACTIONS.filter((action) => value.includes(action));
 };
+
+export type PowerConfirmCopy = { title: string; body: string; confirmLabel: string };
+
+/** Wording of the confirmation shown before a power action is sent. */
+export const powerConfirmCopy = (
+  action: 'system.lock' | 'system.sleep',
+  pcName: string
+): PowerConfirmCopy => {
+  const name = pcName.trim() || 'This PC';
+  if (action === 'system.lock') {
+    return {
+      title: 'Lock this PC?',
+      body: `${name} will lock right away. You unlock it at the PC with your usual sign-in.`,
+      confirmLabel: 'Lock PC'
+    };
+  }
+  return {
+    title: 'Sleep this PC?',
+    body: `${name} will go to sleep right away. You wake it at the PC.`,
+    confirmLabel: 'Sleep PC'
+  };
+};
