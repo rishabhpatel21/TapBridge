@@ -94,6 +94,10 @@ export const parseClientMessage = (
     return { ok: true, message: { type: 'list_apps', payload: { includeIcons, refresh } } };
   }
 
+  if (type === 'list_running') {
+    return { ok: true, message: { type: 'list_running' } };
+  }
+
   if (type === 'launch') {
     if (!isObject(value.payload)) {
       return { ok: false, error: 'Invalid launch payload' };

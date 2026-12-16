@@ -30,6 +30,7 @@
     "files": [
       "dist/**/*",
       "src/renderer/**/*",
+      "src/assets/**/*",
       "src/preload.js"
     ],
     "extraResources": [

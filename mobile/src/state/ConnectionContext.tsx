@@ -53,6 +53,7 @@ type ConnectionContextValue = {
   iconsLoading: boolean;
   iconsTotal: number;
   appsError: string | undefined;
+  runningIds: string[];
   requestApps: (
     optionsOrRefresh?: boolean | { refresh?: boolean; includeIcons?: boolean },
     includeIcons?: boolean
@@ -95,6 +96,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
 
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [appsLoading, setAppsLoading] = useState(false);
+  const [runningIds, setRunningIds] = useState<string[]>([]);
   const [iconsLoading, setIconsLoading] = useState(false);
   const [iconsTotal, setIconsTotal] = useState(0);
   const [appsError, setAppsError] = useState<string | undefined>(undefined);
@@ -129,6 +131,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     clearAppsTimeouts();
     iconCacheRef.current = new Map();
     setApps([]);
+    setRunningIds([]);
     setAppsLoading(false);
     setIconsLoading(false);
     setIconsTotal(0);
@@ -211,6 +214,11 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
           iconsTimeoutRef.current = null;
         }
         setIconsLoading(false);
+        return;
+      }
+
+      if (msg.type === 'running') {
+        setRunningIds(msg.payload.ids);
         return;
       }
 
@@ -471,6 +479,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       iconsLoading,
       iconsTotal,
       appsError,
+      runningIds,
       requestApps
     }),
     [
@@ -502,6 +511,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       iconsLoading,
       iconsTotal,
       appsError,
+      runningIds,
       requestApps
     ]
   );

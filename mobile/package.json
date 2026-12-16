@@ -13,6 +13,8 @@
     "test": "tsc -p tsconfig.test.json && node --test dist-test/test/mobile.test.js"
   },
   "dependencies": {
+    "@expo-google-fonts/geist": "^0.4.2",
+    "@expo-google-fonts/geist-mono": "^0.4.3",
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-navigation/native": "^6.1.9",
@@ -23,6 +25,7 @@
     "expo-crypto": "~58.0.9",
     "expo-dev-client": "~58.0.22",
     "expo-device": "~58.0.5",
+    "expo-font": "~58.0.0",
     "expo-linear-gradient": "~58.0.4",
     "expo-secure-store": "~58.0.3",
     "expo-status-bar": "~58.0.5",

@@ -13,8 +13,11 @@ import {
   validateDeviceRenameInput,
   validateSessionId
 } from './desktopBridge';
+import { TrayController, createTray, defaultAssetPath } from './tray';
 
 let mainWindow: BrowserWindow | null = null;
+let trayController: TrayController | null = null;
+let isQuitting = false;
 let serverProcess: ReturnType<typeof spawn> | null = null;
 let serverGeneration = 0;
 let serverReady = false;
@@ -105,6 +108,7 @@ const pushStateToRenderer = (state: DesktopStatePayload) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('state-update', state);
   }
+  trayController?.sendState(state);
 };
 
 const resolveWaiters = (ready: boolean) => {
@@ -390,7 +394,23 @@ const startServer = (): Promise<void> => {
   return restartQueue;
 };
 
+const showMainWindow = () => {
+  trayController?.hidePopover();
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+};
+
 const registerIpcHandlers = () => {
+  ipcMain.handle('tapbridge:open-main', () => {
+    showMainWindow();
+    return { ok: true };
+  });
+
   ipcMain.handle('tapbridge:get-state', async () => {
     const res = await sendControlRequest({ action: 'state.get' });
     if (res.ok && res.data) {
@@ -541,6 +561,14 @@ const createWindow = () => {
     event.preventDefault();
   });
 
+  // With a tray icon, closing the window keeps the server running in the tray.
+  mainWindow.on('close', (event) => {
+    if (trayController && !isQuitting) {
+      event.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+
   const page = path.join(__dirname, '../src/renderer/index.html');
   mainWindow.loadFile(page);
   mainWindow.webContents.on('did-finish-load', () => {
@@ -558,6 +586,18 @@ app.whenReady().then(() => {
   });
   registerIpcHandlers();
   createWindow();
+  try {
+    trayController = createTray({
+      preloadPath: path.join(__dirname, '../src/preload.js'),
+      pagePath: path.join(__dirname, '../src/renderer/tray.html'),
+      iconPath: defaultAssetPath('tray.png'),
+      showMain: showMainWindow,
+      quit: () => app.quit()
+    });
+  } catch (error) {
+    log('Tray unavailable, closing the window will quit:', error instanceof Error ? error.message : error);
+    trayController = null;
+  }
   startServer();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -573,6 +613,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
+  trayController?.destroy();
   stopServer();
 });
 
