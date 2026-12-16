@@ -12,11 +12,11 @@
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {
-    "electron": "^31.2.0",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@types/node": "^20.12.12",
+    "electron": "^31.2.0",
     "electron-builder": "^24.13.3",
     "ts-node": "^10.9.2",
     "typescript": "^5.4.2"
