@@ -7,6 +7,9 @@
   /* Fanned phones can extend past the viewport on narrow screens. */
   overflow-x: clip;
   width: 100%;
+  /* Fade the clipped edge so the blurred neighbours do not end in a hard vertical line. */
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
 }
 
 .stage {
