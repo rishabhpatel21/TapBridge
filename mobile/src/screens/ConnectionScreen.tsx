@@ -16,11 +16,12 @@ import { ManualPairModal } from '../components/ManualPairModal';
 import { PairingProgressModal } from '../components/PairingProgressModal';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
+import { WelcomeHero } from '../components/WelcomeHero';
 import { StatusPill } from '../components/StatusPill';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
-import { typography } from '../theme/typography';
+import { fontFamily, typography } from '../theme/typography';
 import { PairingQrPayload, SavedPcRecord } from '../types/pairing';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList, 'Connection'>;
@@ -104,6 +105,8 @@ export default function ConnectionScreen() {
               ? 'Authenticating'
               : status;
 
+  const isFirstRun = savedPcs.length === 0 && !activePc;
+
   return (
     <LinearGradient colors={[colors.bg, colors.bgElevated]} style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -113,10 +116,11 @@ export default function ConnectionScreen() {
             { opacity: fade, transform: [{ translateY: lift }] }
           ]}
         >
+          {!isFirstRun && (
           <View style={styles.topBar}>
             <View style={styles.brandRow}>
               <View style={styles.brandMark}>
-                <Ionicons name="hardware-chip-outline" size={20} color="#06141a" />
+                <Ionicons name="hardware-chip-outline" size={20} color={colors.onAccent} />
               </View>
               <View>
                 <Text style={styles.brandTitle}>TapBridge</Text>
@@ -134,6 +138,7 @@ export default function ConnectionScreen() {
               </Pressable>
             </View>
           </View>
+          )}
 
           {legacyMigration.migrated && (
             <View style={styles.noticeCard}>
@@ -204,6 +209,9 @@ export default function ConnectionScreen() {
             </View>
           )}
 
+          {isFirstRun ? (
+            <WelcomeHero onPair={() => setScannerOpen(true)} onManual={() => setManualOpen(true)} />
+          ) : (
           <LinearGradient colors={[colors.panel, colors.glass]} style={styles.heroCard}>
             <View style={styles.heroTop}>
               <View style={styles.heroIcon}>
@@ -220,7 +228,7 @@ export default function ConnectionScreen() {
 
             <View style={styles.heroButtons}>
               <Pressable style={styles.primaryBtn} onPress={() => setScannerOpen(true)}>
-                <Ionicons name="scan-outline" size={18} color="#06141a" />
+                <Ionicons name="scan-outline" size={18} color={colors.onAccent} />
                 <Text style={styles.primaryBtnText}>Scan Pairing QR</Text>
               </Pressable>
               <Pressable style={styles.secondaryBtn} onPress={() => setManualOpen(true)}>
@@ -229,6 +237,7 @@ export default function ConnectionScreen() {
               </Pressable>
             </View>
           </LinearGradient>
+          )}
 
           {activePc && status === 'connected' && (
             <Pressable
@@ -250,6 +259,7 @@ export default function ConnectionScreen() {
             </Pressable>
           )}
 
+          {!isFirstRun && (
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Paired PCs ({savedPcs.length})</Text>
             {activePc && status === 'connected' && (
@@ -258,8 +268,10 @@ export default function ConnectionScreen() {
               </Pressable>
             )}
           </View>
+          )}
 
           {savedPcs.length === 0 ? (
+            isFirstRun ? null : (
             <View style={styles.emptyCard}>
               <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
               <Text style={styles.emptyTitle}>No paired PCs yet</Text>
@@ -268,6 +280,7 @@ export default function ConnectionScreen() {
                 code with your phone.
               </Text>
             </View>
+            )
           ) : (
             <View style={styles.pcList}>
               {savedPcs.map((pc) => {
@@ -488,7 +501,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: radius.lg,
       borderWidth: 1,
       borderColor: colors.warning,
-      backgroundColor: 'rgba(246, 193, 119, 0.1)',
+      backgroundColor: colors.glass,
       padding: spacing.md,
       gap: spacing.xs
     },
@@ -548,7 +561,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: 48,
       height: 48,
       borderRadius: radius.md,
-      backgroundColor: 'rgba(93, 228, 199, 0.14)',
+      backgroundColor: colors.glassStrong,
       borderWidth: 1,
       borderColor: colors.outline,
       alignItems: 'center',
@@ -580,7 +593,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     primaryBtnText: {
       ...typography.label,
-      color: '#06141a'
+      color: colors.onAccent
     },
     secondaryBtn: {
       flex: 1,
@@ -605,7 +618,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: radius.lg,
       borderWidth: 1,
       borderColor: colors.accent,
-      backgroundColor: 'rgba(93, 228, 199, 0.1)',
+      backgroundColor: colors.glass,
       padding: spacing.md,
       gap: spacing.sm
     },
@@ -744,7 +757,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     fpText: {
       ...typography.caption,
       color: colors.textSecondary,
-      fontFamily: 'monospace'
+      fontFamily: fontFamily.mono
     },
     pcActions: {
       flexDirection: 'row',
@@ -758,8 +771,8 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     smallAccentBtnText: {
       ...typography.caption,
-      color: '#06141a',
-      fontWeight: '700'
+      color: colors.onAccent,
+      fontFamily: fontFamily.bold
     },
     smallGhostBtn: {
       borderWidth: 1,
