@@ -19,6 +19,7 @@ import { AppPickerModal } from '../components/AppPickerModal';
 import { SkeletonGrid } from '../components/SkeletonGrid';
 import { StateView } from '../components/StateView';
 import { formatRelativeTime } from '../services/relativeTime';
+import { ControlsPanel } from '../components/ControlsPanel';
 import { RunningCard } from '../components/RunningCard';
 import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
@@ -120,6 +121,7 @@ const LauncherScreen = ({ navigation }: Props) => {
 
   const [activeCategory, setActiveCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const searching = searchOpen && query.trim().length > 0;
   const gridData = useMemo(
@@ -320,7 +322,11 @@ const LauncherScreen = ({ navigation }: Props) => {
           </View>
         </View>
         <Pressable
-          onPress={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+          onPress={() => {
+            if (searchOpen) return closeSearch();
+            setControlsOpen(false);
+            setSearchOpen(true);
+          }}
           style={styles.searchButton}
           accessibilityLabel={searchOpen ? 'Close search' : 'Search shortcuts'}
         >
@@ -387,11 +393,14 @@ const LauncherScreen = ({ navigation }: Props) => {
           ) : (
             <View style={styles.tabs}>
               {LAUNCHER_CATEGORIES.map(({ id, label }) => {
-                const active = id === activeCategory;
+                const active = !controlsOpen && id === activeCategory;
                 return (
                   <Pressable
                     key={id}
-                    onPress={() => setActiveCategory(id)}
+                    onPress={() => {
+                      setControlsOpen(false);
+                      setActiveCategory(id);
+                    }}
                     style={[styles.tab, active && styles.tabActive]}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: active }}
@@ -400,10 +409,20 @@ const LauncherScreen = ({ navigation }: Props) => {
                   </Pressable>
                 );
               })}
+              <Pressable
+                onPress={() => setControlsOpen(true)}
+                style={[styles.tab, controlsOpen && styles.tabActive]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: controlsOpen }}
+              >
+                <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>Controls</Text>
+              </Pressable>
             </View>
           )}
 
-          {loading ? (
+          {controlsOpen && !searchOpen ? (
+            <ControlsPanel />
+          ) : loading ? (
             <SkeletonGrid
               title="Loading your apps"
               subtitle={`Reading saved apps for ${pcLabel}`}
@@ -451,7 +470,7 @@ const LauncherScreen = ({ navigation }: Props) => {
             />
           )}
 
-          <RunningCard running={runningItems} />
+          {controlsOpen && !searchOpen ? null : <RunningCard running={runningItems} />}
         </View>
       )}
       {offline && !stateView ? (
