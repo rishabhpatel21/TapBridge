@@ -8,21 +8,28 @@ import { fontFamily, typography } from '../theme/typography';
 const REASSURANCES = ['No account', 'Stays on Wi-Fi', 'Encrypted'];
 const PC_TILES = 6;
 const PHONE_TILES = 6;
+const MONITOR_WIDTH = 176;
+const MONITOR_HEIGHT = 112;
+const PHONE_WIDTH = 92;
+const PHONE_HEIGHT = 168;
+const LINK_SIZE = 40;
 
 type Props = {
   onPair: () => void;
-  onManual: () => void;
+  onHelp: () => void;
 };
 
-const Tiles = ({ count, size, tileStyle }: { count: number; size: number; tileStyle: object }) => (
+type TilesProps = { count: number; width: number; height: number; tileStyle: object };
+
+const Tiles = ({ count, width, height, tileStyle }: TilesProps) => (
   <>
     {Array.from({ length: count }, (_, index) => (
-      <View key={index} style={[tileStyle, { width: size, height: size * 0.78 }]} />
+      <View key={index} style={[tileStyle, { width, height }]} />
     ))}
   </>
 );
 
-export const WelcomeHero = ({ onPair, onManual }: Props) => {
+export const WelcomeHero = ({ onPair, onHelp }: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
@@ -33,17 +40,22 @@ export const WelcomeHero = ({ onPair, onManual }: Props) => {
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <View style={styles.monitor}>
-          <View style={styles.tileGrid}>
-            <Tiles count={PC_TILES} size={34} tileStyle={styles.tile} />
+        <View style={styles.monitorColumn}>
+          <View style={styles.monitor}>
+            <View style={styles.monitorGrid}>
+              <Tiles count={PC_TILES} width={40} height={36} tileStyle={styles.tile} />
+            </View>
           </View>
+          <View style={styles.standNeck} />
+          <View style={styles.standBase} />
         </View>
         <View style={styles.link}>
           <Ionicons name="flash" size={16} color={colors.accent} />
         </View>
         <View style={styles.phone}>
-          <View style={styles.tileGrid}>
-            <Tiles count={PHONE_TILES} size={26} tileStyle={styles.tile} />
+          <View style={styles.notch} />
+          <View style={styles.phoneGrid}>
+            <Tiles count={PHONE_TILES} width={32} height={36} tileStyle={styles.tile} />
           </View>
         </View>
       </View>
@@ -63,8 +75,8 @@ export const WelcomeHero = ({ onPair, onManual }: Props) => {
       <Pressable onPress={onPair} style={styles.primary} accessibilityRole="button">
         <Text style={styles.primaryText}>Pair with your PC</Text>
       </Pressable>
-      <Pressable onPress={onManual} style={styles.link2}>
-        <Text style={styles.linkText}>Pair manually instead</Text>
+      <Pressable onPress={onHelp} style={styles.link2} accessibilityRole="button">
+        <Text style={styles.linkText}>How does pairing work?</Text>
       </Pressable>
     </View>
   );
@@ -86,37 +98,67 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) => {
       justifyContent: 'center',
       marginBottom: spacing.lg
     },
+    monitorColumn: { alignItems: 'center' },
     monitor: {
-      width: 160,
-      padding: spacing.sm,
+      width: MONITOR_WIDTH,
+      height: MONITOR_HEIGHT,
+      padding: spacing.md,
       borderRadius: radius.md,
       borderWidth: 1,
       borderColor: colors.outlineStrong,
       backgroundColor: colors.panel
     },
-    phone: {
-      width: 92,
-      padding: spacing.xs,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.panel
-    },
-    tileGrid: {
+    monitorGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: spacing.xs,
-      justifyContent: 'center'
+      justifyContent: 'center',
+      columnGap: 10,
+      rowGap: 8
+    },
+    standNeck: {
+      width: 28,
+      height: 6,
+      backgroundColor: colors.outlineStrong
+    },
+    standBase: {
+      width: 72,
+      height: 5,
+      borderRadius: 3,
+      backgroundColor: colors.outlineStrong
+    },
+    phone: {
+      width: PHONE_WIDTH,
+      height: PHONE_HEIGHT,
+      alignItems: 'center',
+      paddingVertical: spacing.xs,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.outlineStrong,
+      backgroundColor: colors.panel
+    },
+    notch: {
+      width: 28,
+      height: 4,
+      borderRadius: 2,
+      marginBottom: spacing.sm,
+      backgroundColor: colors.outlineStrong
+    },
+    phoneGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'center',
+      columnGap: 6,
+      rowGap: 8
     },
     tile: {
       ...tile,
       backgroundColor: colors.accent
     },
     link: {
-      height: 34,
-      width: 34,
-      borderRadius: 17,
-      marginHorizontal: -10,
+      height: LINK_SIZE,
+      width: LINK_SIZE,
+      borderRadius: LINK_SIZE / 2,
       zIndex: 1,
       alignItems: 'center',
       justifyContent: 'center',

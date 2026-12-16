@@ -6,6 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import { RootStackParamList } from '../../App';
 import { ManualPairModal } from '../components/ManualPairModal';
+import { PairingHelpSheet } from '../components/PairingHelpSheet';
 import { PairingProgressModal } from '../components/PairingProgressModal';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
@@ -54,6 +55,7 @@ export default function ConnectionScreen() {
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [securityTarget, setSecurityTarget] = useState<SavedPcRecord | null>(null);
 
   useEffect(() => {
@@ -194,7 +196,7 @@ export default function ConnectionScreen() {
           )}
 
           {isFirstRun ? (
-            <WelcomeHero onPair={() => setScannerOpen(true)} onManual={() => setManualOpen(true)} />
+            <WelcomeHero onPair={() => setScannerOpen(true)} onHelp={() => setHelpOpen(true)} />
           ) : (
             <LinearGradient colors={[colors.panel, colors.glass]} style={styles.heroCard}>
               <View style={styles.heroTop}>
@@ -361,6 +363,7 @@ export default function ConnectionScreen() {
         onManualFallback={() => setManualOpen(true)}
       />
 
+      <PairingHelpSheet visible={helpOpen} onClose={() => setHelpOpen(false)} />
       <ManualPairModal
         visible={manualOpen}
         onClose={() => setManualOpen(false)}
