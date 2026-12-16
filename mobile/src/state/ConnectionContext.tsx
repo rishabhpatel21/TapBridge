@@ -21,6 +21,12 @@ import {
   SecureSocketErrorCode
 } from '../types/pairing';
 import { AppEntry, ClientMessage, ServerMessage } from '../types/ws';
+import {
+  ControlsState,
+  INITIAL_CONTROLS_STATE,
+  reduceControlsMessage
+} from '../services/controlsState';
+import type { SystemAction } from '../services/systemActions';
 
 type ConnectionContextValue = {
   ip: string;
@@ -48,6 +54,10 @@ type ConnectionContextValue = {
   renamePc: (pcId: string, pcName: string) => Promise<void>;
   dismissLegacyNotice: () => void;
   send: (message: ClientMessage) => boolean;
+  controls: ControlsState;
+  requestControls: () => void;
+  sendSystemAction: (action: SystemAction) => boolean;
+  setVolumeLevel: (level: number) => boolean;
   apps: AppEntry[];
   appsLoading: boolean;
   iconsLoading: boolean;
@@ -105,6 +115,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   const [iconsTotal, setIconsTotal] = useState(0);
   const [appsError, setAppsError] = useState<string | undefined>(undefined);
 
+  const [controls, setControls] = useState<ControlsState>(INITIAL_CONTROLS_STATE);
+
   const [pairingStep, setPairingStep] = useState<PairingProgressStep>('idle');
   const [pairingMessage, setPairingMessage] = useState<string | null>(null);
   const [pairingTargetName, setPairingTargetName] = useState<string | null>(null);
@@ -141,6 +153,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     setIconsTotal(0);
     setAppsError(undefined);
     setLastLaunchStatus(null);
+    setControls(INITIAL_CONTROLS_STATE);
   }, [clearAppsTimeouts]);
 
   useEffect(() => {
@@ -166,6 +179,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
 
   const handleServerMessage = useCallback(
     (msg: ServerMessage) => {
+      setControls((prev) => reduceControlsMessage(prev, msg));
+
       if (msg.type === 'apps') {
         if (appsTimeoutRef.current) {
           clearTimeout(appsTimeoutRef.current);
@@ -346,6 +361,22 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     [send, status]
   );
 
+  const requestControls = useCallback(() => {
+    if (status !== 'connected') return;
+    send({ type: 'list_system_actions' });
+    send({ type: 'volume.get' });
+  }, [send, status]);
+
+  const sendSystemAction = useCallback(
+    (action: SystemAction) => send({ type: 'system_action', payload: { action } }),
+    [send]
+  );
+
+  const setVolumeLevel = useCallback(
+    (level: number) => send({ type: 'volume.set', payload: { level: Math.round(level) } }),
+    [send]
+  );
+
   const connect = useCallback(() => {
     setIsRevoked(false);
     wsConnect();
@@ -478,6 +509,10 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       renamePc,
       dismissLegacyNotice,
       send,
+      controls,
+      requestControls,
+      sendSystemAction,
+      setVolumeLevel,
       apps,
       appsLoading,
       iconsLoading,
@@ -510,6 +545,10 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       renamePc,
       dismissLegacyNotice,
       send,
+      controls,
+      requestControls,
+      sendSystemAction,
+      setVolumeLevel,
       apps,
       appsLoading,
       iconsLoading,
