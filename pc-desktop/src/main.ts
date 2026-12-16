@@ -608,7 +608,10 @@ app.whenReady().then(() => {
         ? {
             isEnabled: () => app.getLoginItemSettings().openAtLogin,
             setEnabled: (enabled) =>
-              app.setLoginItemSettings({ openAtLogin: enabled, args: enabled ? [HIDDEN_LAUNCH_FLAG] : [] })
+              app.setLoginItemSettings({
+                openAtLogin: enabled,
+                args: enabled ? [HIDDEN_LAUNCH_FLAG] : []
+              })
           }
         : undefined
     });
