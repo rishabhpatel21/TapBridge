@@ -566,6 +566,7 @@ test('shouldResumeOnForeground only fires on a background-to-active change while
   assert.equal(shouldResumeOnForeground({ ...base, appState: 'background' }), false);
   assert.equal(shouldResumeOnForeground({ ...base, wantsConnection: false }), false);
   assert.equal(shouldResumeOnForeground({ ...base, authenticated: true }), false);
+});
 
 const makeItem = (id: string, category?: LauncherItem['category']): LauncherItem => ({
   id,
