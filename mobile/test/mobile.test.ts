@@ -20,6 +20,12 @@ import {
 import type { NativeTlsWsEvents } from '../modules/tapbridge-tls-ws/src';
 import { PairingProgressStep, PairingQrPayload, SecureSocketError } from '../src/types/pairing';
 
+import { filterByCategory, itemCategory, mergeCategoryOrder, searchItems } from '../src/services/launcherCategories';
+import { buildAppRows, filterApps } from '../src/services/appPickerList';
+import { formatFingerprint } from '../src/services/fingerprint';
+import { formatRelativeTime } from '../src/services/relativeTime';
+import type { LauncherItem } from '../src/types/launcher';
+
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 const makeMemoryAsyncStorage = (): AsyncStorageBackend & { dump: () => Map<string, string> } => {
@@ -534,4 +540,75 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
   } finally {
     setNativeTlsWsModuleForTest(null);
   }
+});
+
+const makeItem = (id: string, category?: LauncherItem['category']): LauncherItem => ({
+  id,
+  name: id,
+  kind: 'app',
+  target: id,
+  icon: { set: 'Ionicons', name: 'apps', color: '#fff' },
+  category
+});
+
+test('items without a category belong to Work', () => {
+  assert.equal(itemCategory(makeItem('a')), 'work');
+  assert.equal(itemCategory({ ...makeItem('a'), category: 'bogus' as never }), 'work');
+  assert.deepEqual(filterByCategory([makeItem('a'), makeItem('b', 'games')], 'work').map((i) => i.id), ['a']);
+});
+
+test('reordering one category keeps other categories in place', () => {
+  const all = [makeItem('w1', 'work'), makeItem('g1', 'games'), makeItem('w2', 'work'), makeItem('m1', 'media')];
+  const merged = mergeCategoryOrder(all, [all[2], all[0]], 'work');
+  assert.deepEqual(merged.map((i) => i.id), ['w2', 'g1', 'w1', 'm1']);
+});
+
+test('search matches name or target across categories and ignores case', () => {
+  const all = [
+    { ...makeItem('Chrome', 'work'), target: '/usr/bin/chrome' },
+    { ...makeItem('Spotify', 'media'), target: 'spotify' }
+  ];
+  assert.deepEqual(searchItems(all, ' SPOT ').map((i) => i.id), ['Spotify']);
+  assert.deepEqual(searchItems(all, 'bin/chr').map((i) => i.id), ['Chrome']);
+  assert.equal(searchItems(all, '   ').length, 2);
+  assert.equal(searchItems(all, 'zzz').length, 0);
+});
+
+const pickerApps = [
+  { id: 'z', name: 'Zoom', target: 'zoom' },
+  { id: 'a', name: 'arc', target: '/opt/arc' },
+  { id: '1', name: '1Password', target: 'op' },
+  { id: 'c', name: 'Chrome', target: 'chrome' }
+];
+
+test('app picker groups apps alphabetically with a hash group last', () => {
+  const rows = buildAppRows(pickerApps);
+  assert.deepEqual(
+    rows.map((r) => (r.kind === 'header' ? r.letter : r.app.id)),
+    ['A', 'a', 'C', 'c', 'Z', 'z', '#', '1']
+  );
+});
+
+test('app picker filters by query, running and added state', () => {
+  const added = new Set(['c']);
+  const running = new Set(['z', 'c']);
+  assert.deepEqual(filterApps(pickerApps, 'ARC', 'all', added, running).map((a) => a.id), ['a']);
+  assert.deepEqual(filterApps(pickerApps, '', 'running', added, running).map((a) => a.id), ['z', 'c']);
+  assert.deepEqual(filterApps(pickerApps, '', 'added', added, running).map((a) => a.id), ['c']);
+  assert.deepEqual(filterApps(pickerApps, '', 'new', added, running).map((a) => a.id), ['z', 'a', '1']);
+});
+
+test('formatFingerprint shortens a fingerprint for display', () => {
+  assert.equal(formatFingerprint('a4:9f:12:7c:88:1d:00:ff'), 'A4 9F 12 7C · 88 1D');
+  assert.equal(formatFingerprint('a49f'), 'A4 9F');
+  assert.equal(formatFingerprint(undefined), 'Not available');
+});
+
+test('formatRelativeTime describes elapsed time', () => {
+  const now = 1_000_000_000;
+  assert.equal(formatRelativeTime(now - 10_000, now), 'just now');
+  assert.equal(formatRelativeTime(now - 2 * 60_000, now), '2 minutes ago');
+  assert.equal(formatRelativeTime(now - 60 * 60_000, now), '1 hour ago');
+  assert.equal(formatRelativeTime(now - 3 * 86_400_000, now), '3 days ago');
+  assert.equal(formatRelativeTime(null, now), 'a while ago');
 });
