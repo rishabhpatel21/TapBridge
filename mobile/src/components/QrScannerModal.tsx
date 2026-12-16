@@ -17,6 +17,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { computeScrimRects } from '../utils/scanFrame';
+import { ScanLine } from './ScanLine';
 
 const STEPS = [
   'Open TapBridge on your PC',
@@ -121,6 +122,7 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
 
         {permission?.granted ? (
           <View pointerEvents="none" style={styles.frame}>
+            <ScanLine size={FRAME_SIZE} />
             <View style={[styles.corner, styles.cornerTL]} />
             <View style={[styles.corner, styles.cornerTR]} />
             <View style={[styles.corner, styles.cornerBL]} />
