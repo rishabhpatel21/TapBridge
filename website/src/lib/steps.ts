@@ -1,7 +1,7 @@
 /** Share of each step's scroll range that the phone rests before it starts to turn. */
-export const HOLD_RATIO = 0.55;
+export const HOLD_RATIO = 0.4;
 /** Scroll distance per step, as a fraction of the viewport height. */
-export const STEP_SCROLL_VH = 0.55;
+export const STEP_SCROLL_VH = 0.75;
 const FULL_TURN_DEG = 360;
 /** Where inside a step a dash click lands, so the phone is at rest. */
 const REST_OFFSET = 0.2;
@@ -104,7 +104,7 @@ export function restProgress(index: number, count: number): number {
 }
 
 /** Time for the phone to cover about two thirds of the way to where the scroll bar is. */
-const SMOOTHING_TIME_CONSTANT_MS = 150;
+const SMOOTHING_TIME_CONSTANT_MS = 220;
 /** Below this gap the smoothed value snaps to the target and animation stops. */
 export const SETTLE_EPSILON = 0.0004;
 

@@ -4,7 +4,7 @@
  * motion, the stage is dropped and the steps are listed one after another.
  */
 .root {
-  --step-scroll: 55svh;
+  --step-scroll: 75svh;
   position: relative;
   height: calc(var(--step-units) * var(--step-scroll) + 100svh);
 }
