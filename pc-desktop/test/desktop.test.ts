@@ -187,3 +187,16 @@ test('tray media helpers pick one player and never show both play and pause', ()
   assert.equal(media.describeTrack(players[0]), 'Song \u00b7 Band');
   assert.equal(media.describeTrack(players[1]), '');
 });
+
+test('renderer shows the pairing code only in its own card and never the fingerprint', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'renderer.js'), 'utf8');
+  const card = html.match(/<div class="code-card"[\s\S]*?<\/div>\s*<\/div>/)?.[0] ?? '';
+  assert.ok(card.includes('id="pair-code"'));
+  assert.equal(card.includes('pair-fingerprint'), false);
+  // Line endings differ between platforms, so match any whitespace.
+  assert.ok(
+    /pairing\.state === 'qr_generated' &&\s+typeof pairing\.pairingCode === 'string'/.test(js)
+  );
+  assert.ok(js.includes('/^[A-Z0-9]{8}$/.test(pairing.pairingCode)'));
+});

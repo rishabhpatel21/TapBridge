@@ -500,6 +500,25 @@
       .statusbar .status-secure.insecure {
         color: var(--danger);
       }
+      .code-card {
+        text-align: center;
+        margin: 4px 0 14px;
+      }
+      .code-card[hidden] {
+        display: none;
+      }
+      .code-value {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 30px;
+        font-weight: 700;
+        letter-spacing: 0.18em;
+        margin: 6px 0;
+        user-select: all;
+      }
+      .code-address {
+        font-size: 12.5px;
+        color: var(--muted);
+      }
       .security-details {
         margin-top: 14px;
         font-size: 12.5px;
@@ -1324,6 +1343,14 @@
                     Click Generate QR to start a temporary pairing session.
                   </div>
                   <img id="pair-qr-img" alt="Pairing QR" />
+                </div>
+
+                <div class="code-card" id="pair-code-card" hidden>
+                  <div class="meta-label">Can't scan? Type this on your phone</div>
+                  <div class="code-value" id="pair-code" aria-live="polite">-</div>
+                  <div class="code-address">
+                    PC address <span id="pair-code-address">-</span>
+                  </div>
                 </div>
 
                 <div class="countdown-bar">

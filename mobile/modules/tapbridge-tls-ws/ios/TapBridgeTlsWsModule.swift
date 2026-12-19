@@ -87,6 +87,77 @@ private func constantTimeEquals(_ lhs: Data, _ rhs: Data) -> Bool {
   return diff == 0
 }
 
+/// Reads the server's SPKI SHA-256 pin from a TLS handshake. The authentication challenge is
+/// cancelled as soon as the pin is read, so no request is ever sent over this connection. The
+/// pairing connection that follows is pinned to the result.
+private final class CertificateProbe: NSObject, URLSessionDelegate {
+  private let onResult: (_ spkiPin: String?, _ errorCode: String?, _ message: String?) -> Void
+  private let lock = NSLock()
+  private var finished = false
+  private var session: URLSession?
+
+  init(onResult: @escaping (String?, String?, String?) -> Void) {
+    self.onResult = onResult
+  }
+
+  func start(host: String, port: Int, timeoutSeconds: TimeInterval) {
+    var components = URLComponents()
+    components.scheme = "https"
+    components.host = host
+    components.port = port
+    components.path = "/"
+    guard let url = components.url else {
+      finish(spkiPin: nil, errorCode: "TLS_UNSUPPORTED", message: "Invalid PC address")
+      return
+    }
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.timeoutIntervalForRequest = timeoutSeconds
+    configuration.waitsForConnectivity = false
+    let probeSession = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    lock.lock()
+    session = probeSession
+    lock.unlock()
+    probeSession.dataTask(with: url).resume()
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    didReceive challenge: URLAuthenticationChallenge,
+    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+  ) {
+    guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+          let serverTrust = challenge.protectionSpace.serverTrust,
+          let leaf = (SecTrustCopyCertificateChain(serverTrust) as? [SecCertificate])?.first,
+          let spkiDer = extractSpkiDer(from: SecCertificateCopyData(leaf) as Data) else {
+      finish(spkiPin: nil, errorCode: "CERTIFICATE_INVALID", message: "PC did not present a usable certificate")
+      completionHandler(.cancelAuthenticationChallenge, nil)
+      return
+    }
+    finish(spkiPin: sha256Data(spkiDer).base64EncodedString(), errorCode: nil, message: nil)
+    completionHandler(.cancelAuthenticationChallenge, nil)
+  }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    if error != nil {
+      finish(spkiPin: nil, errorCode: "TLS_HANDSHAKE_FAILED", message: "Could not reach the PC securely.")
+    }
+  }
+
+  private func finish(spkiPin: String?, errorCode: String?, message: String?) {
+    lock.lock()
+    if finished {
+      lock.unlock()
+      return
+    }
+    finished = true
+    let active = session
+    session = nil
+    lock.unlock()
+    active?.invalidateAndCancel()
+    onResult(spkiPin, errorCode, message)
+  }
+}
+
 private final class PinnedWebSocketConnection: NSObject, URLSessionWebSocketDelegate, URLSessionTaskDelegate {
   let connectionId: String
   let expectedPin: Data
@@ -332,11 +403,12 @@ private final class PinnedWebSocketConnection: NSObject, URLSessionWebSocketDele
 public final class TapBridgeTlsWsModule: Module {
   private let lock = NSLock()
   private var connections: [String: PinnedWebSocketConnection] = [:]
+  private var probes: [String: CertificateProbe] = [:]
 
   public func definition() -> ModuleDefinition {
     Name("TapBridgeTlsWs")
 
-    Events("onOpen", "onMessage", "onError", "onClose")
+    Events("onOpen", "onMessage", "onError", "onClose", "onCertificateProbe")
 
     Function("connect") { (connectionId: String, url: String, expectedSpkiPin: String, timeoutMs: Int) in
       self.closeInternal(connectionId, code: 1000, reason: "replaced")
@@ -372,6 +444,31 @@ public final class TapBridgeTlsWsModule: Module {
 
       let safeTimeout = Double(min(max(timeoutMs, 2000), 60000)) / 1000.0
       conn.start(url: parsed, timeoutSeconds: safeTimeout)
+    }
+
+    Function("probeCertificate") { (probeId: String, host: String, port: Int, timeoutMs: Int) in
+      let trimmedHost = host.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
+      guard !trimmedHost.isEmpty, (1...65535).contains(port) else {
+        self.sendEvent("onCertificateProbe", [
+          "probeId": probeId, "errorCode": "TLS_UNSUPPORTED", "message": "Invalid PC address"
+        ])
+        return
+      }
+      let safeTimeout = TimeInterval(min(max(timeoutMs, 2000), 60000)) / 1000
+      let probe = CertificateProbe { spkiPin, errorCode, message in
+        self.lock.lock()
+        self.probes.removeValue(forKey: probeId)
+        self.lock.unlock()
+        var event: [String: Any] = ["probeId": probeId]
+        if let spkiPin { event["spkiPin"] = spkiPin }
+        if let errorCode { event["errorCode"] = errorCode }
+        if let message { event["message"] = message }
+        self.sendEvent("onCertificateProbe", event)
+      }
+      self.lock.lock()
+      self.probes[probeId] = probe
+      self.lock.unlock()
+      probe.start(host: trimmedHost, port: port, timeoutSeconds: safeTimeout)
     }
 
     Function("send") { (connectionId: String, message: String) -> Bool in

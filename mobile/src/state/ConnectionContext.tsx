@@ -47,7 +47,7 @@ type ConnectionContextValue = {
   connect: () => void;
   connectToPc: (pcId: string) => Promise<void>;
   disconnect: () => void;
-  pairNewPc: (qr: PairingQrPayload) => Promise<SavedPcRecord | null>;
+  pairNewPc: (qr: PairingQrPayload, code?: string) => Promise<SavedPcRecord | null>;
   cancelPairing: () => void;
   dismissPairing: () => void;
   forgetPc: (pcId: string) => Promise<void>;
@@ -412,7 +412,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   }, [wsDisconnect, resetAppsState]);
 
   const pairNewPc = useCallback(
-    async (qr: PairingQrPayload): Promise<SavedPcRecord | null> => {
+    async (qr: PairingQrPayload, code?: string): Promise<SavedPcRecord | null> => {
       pairingHandleRef.current?.cancel();
       setIsRevoked(false);
       setPairingTargetName(qr.pcName);
@@ -422,6 +422,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       const { deviceName, devicePlatform } = resolveDeviceInfo();
       const handle = startPairingWithPc({
         qr,
+        code,
         deviceName,
         devicePlatform,
         onStep: (step, message) => {

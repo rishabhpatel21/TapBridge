@@ -154,3 +154,53 @@ export const hmacSha256Hex = (keyStr: string, msgStr: string): string => {
   }
   return hex;
 };
+
+const BLOCK_SIZE = 64;
+
+/** HMAC-SHA256 over raw bytes, as used inside PBKDF2. */
+export const hmacSha256Bytes = (keyBytes: Uint8Array, msg: Uint8Array): Uint8Array => {
+  const key = keyBytes.length > BLOCK_SIZE ? sha256Bytes(keyBytes) : keyBytes;
+  const iPad = new Uint8Array(BLOCK_SIZE + msg.length);
+  const oPad = new Uint8Array(BLOCK_SIZE + 32);
+  for (let i = 0; i < BLOCK_SIZE; i += 1) {
+    const k = i < key.length ? key[i] : 0;
+    iPad[i] = k ^ 0x36;
+    oPad[i] = k ^ 0x5c;
+  }
+  iPad.set(msg, BLOCK_SIZE);
+  oPad.set(sha256Bytes(iPad), BLOCK_SIZE);
+  return sha256Bytes(oPad);
+};
+
+/** PBKDF2-HMAC-SHA256 producing a single 32-byte block, matching Node's pbkdf2Sync(..., 32). */
+export const pbkdf2Sha256Block = (
+  password: Uint8Array,
+  salt: Uint8Array,
+  iterations: number
+): Uint8Array => {
+  const first = new Uint8Array(salt.length + 4);
+  first.set(salt);
+  first[salt.length + 3] = 1; // block index 1, big endian
+  let u = hmacSha256Bytes(password, first);
+  const result = Uint8Array.from(u);
+  for (let i = 1; i < iterations; i += 1) {
+    u = hmacSha256Bytes(password, u);
+    for (let j = 0; j < 32; j += 1) result[j] ^= u[j];
+  }
+  return result;
+};
+
+export const bytesToHex = (bytes: Uint8Array): string => {
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 1) hex += bytes[i].toString(16).padStart(2, '0');
+  return hex;
+};
+
+export const hexToBytes = (hex: string): Uint8Array | null => {
+  if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex)) return null;
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+};
+
+export const utf8Bytes = (value: string): Uint8Array => utf8ToBytes(value);

@@ -164,6 +164,10 @@ export type ServerMessage =
       };
     }
   | {
+      type: 'pairing.code_params';
+      payload: { sessionId: string; salt: string; iterations: number };
+    }
+  | {
       type: 'pairing.complete';
       payload: {
         sessionId: string;

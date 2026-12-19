@@ -6,6 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import { RootStackParamList } from '../../App';
 import { ManualPairModal } from '../components/ManualPairModal';
+import { CodePairModal } from '../components/CodePairModal';
 import { PairingHelpSheet } from '../components/PairingHelpSheet';
 import { PairingProgressModal } from '../components/PairingProgressModal';
 import { QrScannerModal } from '../components/QrScannerModal';
@@ -56,6 +57,7 @@ export default function ConnectionScreen() {
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [securityTarget, setSecurityTarget] = useState<SavedPcRecord | null>(null);
 
@@ -74,10 +76,11 @@ export default function ConnectionScreen() {
     ]).start();
   }, [fade, lift]);
 
-  const startPairing = (payload: PairingQrPayload) => {
+  const startPairing = (payload: PairingQrPayload, code?: string) => {
     setScannerOpen(false);
     setManualOpen(false);
-    void pairNewPc(payload);
+    setCodeOpen(false);
+    void pairNewPc(payload, code);
   };
 
   const pillLabel =
@@ -217,9 +220,9 @@ export default function ConnectionScreen() {
                   <Ionicons name="scan-outline" size={18} color={colors.onAccent} />
                   <Text style={styles.primaryBtnText}>Scan Pairing QR</Text>
                 </Pressable>
-                <Pressable style={styles.secondaryBtn} onPress={() => setManualOpen(true)}>
+                <Pressable style={styles.secondaryBtn} onPress={() => setCodeOpen(true)}>
                   <Ionicons name="keypad-outline" size={18} color={colors.textPrimary} />
-                  <Text style={styles.secondaryBtnText}>Manual Pair</Text>
+                  <Text style={styles.secondaryBtnText}>Pair with code</Text>
                 </Pressable>
               </View>
             </LinearGradient>
@@ -349,10 +352,16 @@ export default function ConnectionScreen() {
         visible={scannerOpen}
         onClose={() => setScannerOpen(false)}
         onScanned={startPairing}
-        onManualFallback={() => setManualOpen(true)}
+        onManualFallback={() => setCodeOpen(true)}
       />
 
       <PairingHelpSheet visible={helpOpen} onClose={() => setHelpOpen(false)} />
+      <CodePairModal
+        visible={codeOpen}
+        onClose={() => setCodeOpen(false)}
+        onSubmit={startPairing}
+        onAdvanced={() => setManualOpen(true)}
+      />
       <ManualPairModal
         visible={manualOpen}
         onClose={() => setManualOpen(false)}

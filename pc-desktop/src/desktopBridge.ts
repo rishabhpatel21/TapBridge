@@ -10,6 +10,7 @@ export type PairingSnapshot = {
   state: string;
   sessionId?: string;
   qrPayload?: string;
+  pairingCode?: string;
   qrDataUrl?: string;
   expiresAt?: number;
   pcId?: string;
