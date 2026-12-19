@@ -11,11 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LauncherCategory, LauncherItem, LauncherKind, IconSpec } from '../types/launcher';
-import {
-  DEFAULT_CATEGORY,
-  itemCategory,
-  LAUNCHER_CATEGORIES
-} from '../services/launcherCategories';
+import { DEFAULT_CATEGORY, itemCategory } from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -25,6 +21,7 @@ import { createId } from '../utils/id';
 import { buildWebsiteIcon } from '../utils/website';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { AppPickerModal } from './AppPickerModal';
+import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 
 const SHEET_MAX_HEIGHT = '92%';
 
@@ -53,12 +50,13 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
 
   const { status, apps, appsLoading, iconsLoading, iconsTotal, appsError, requestApps } =
     useConnectionContext();
+  const { groups } = useLauncherItemsContext();
 
   useEffect(() => {
     if (initialItem) {
       setName(initialItem.name);
       setKind(initialItem.kind);
-      setCategory(itemCategory(initialItem));
+      setCategory(itemCategory(initialItem, groups));
       setTarget(initialItem.target);
       setIcon(initialItem.icon ?? defaultIcon);
       if ('uri' in initialItem.icon && initialItem.icon.auto) {
@@ -170,7 +168,7 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
             <View style={styles.formRow}>
               <Text style={styles.label}>Tab</Text>
               <View style={styles.segmented}>
-                {LAUNCHER_CATEGORIES.map(({ id, label }) => (
+                {groups.map(({ id, name: label }) => (
                   <Pressable
                     key={id}
                     style={[styles.segment, category === id && styles.segmentActive]}
@@ -351,6 +349,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     segmented: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       backgroundColor: colors.glass,
       borderRadius: radius.lg,
       borderWidth: 1,
@@ -358,7 +357,8 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       overflow: 'hidden'
     },
     segment: {
-      flex: 1,
+      flexGrow: 1,
+      flexBasis: '30%',
       paddingVertical: 10,
       alignItems: 'center'
     },

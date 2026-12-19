@@ -14,6 +14,7 @@ import { ControlsPanel } from '../components/ControlsPanel';
 import { RunningCard } from '../components/RunningCard';
 import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
+import { ManageGroupsModal } from '../components/ManageGroupsModal';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
@@ -21,7 +22,6 @@ import { IconSpec, LauncherCategory, LauncherItem } from '../types/launcher';
 import {
   DEFAULT_CATEGORY,
   filterByCategory,
-  LAUNCHER_CATEGORIES,
   mergeCategoryOrder,
   searchItems
 } from '../services/launcherCategories';
@@ -38,8 +38,19 @@ const defaultAutoIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5
 type Props = NativeStackScreenProps<RootStackParamList, 'Launcher'>;
 
 const LauncherScreen = ({ navigation }: Props) => {
-  const { items, loading, upsertItem, updateItem, removeItem, reorderItems } =
-    useLauncherItemsContext();
+  const {
+    items,
+    loading,
+    upsertItem,
+    updateItem,
+    removeItem,
+    reorderItems,
+    groups,
+    addGroup,
+    renameGroup,
+    removeGroup,
+    moveGroup
+  } = useLauncherItemsContext();
   const {
     status,
     connectionPhase,
@@ -71,15 +82,20 @@ const LauncherScreen = ({ navigation }: Props) => {
   const knownAppsRef = useRef<Set<string> | null>(null);
   const [knownLoaded, setKnownLoaded] = useState(false);
 
-  const [activeCategory, setActiveCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
+  const [selectedCategory, setActiveCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
+  const [showGroups, setShowGroups] = useState(false);
+  // The selected group may have just been deleted; fall back to the first one.
+  const activeCategory = groups.some((group) => group.id === selectedCategory)
+    ? selectedCategory
+    : (groups[0]?.id ?? DEFAULT_CATEGORY);
   const [searchOpen, setSearchOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(false);
   const searching = searchOpen && query.trim().length > 0;
   const gridData = useMemo(
-    () => (searching ? searchItems(items, query) : filterByCategory(items, activeCategory)),
-    [items, activeCategory, searching, query]
+    () => (searching ? searchItems(items, query) : filterByCategory(items, activeCategory, groups)),
+    [items, activeCategory, searching, query, groups]
   );
   const closeSearch = () => {
     setSearchOpen(false);
@@ -345,31 +361,47 @@ const LauncherScreen = ({ navigation }: Props) => {
             </View>
           ) : (
             <View style={styles.tabs}>
-              {LAUNCHER_CATEGORIES.map(({ id, label }) => {
-                const active = !controlsOpen && id === activeCategory;
-                return (
-                  <Pressable
-                    key={id}
-                    onPress={() => {
-                      setEditing(false);
-                      setControlsOpen(false);
-                      setActiveCategory(id);
-                    }}
-                    style={[styles.tab, active && styles.tabActive]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                  >
-                    <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
-                  </Pressable>
-                );
-              })}
-              <Pressable
-                onPress={() => setControlsOpen(true)}
-                style={[styles.tab, controlsOpen && styles.tabActive]}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: controlsOpen }}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.tabsContent}
               >
-                <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>Controls</Text>
+                {groups.map(({ id, name: label }) => {
+                  const active = !controlsOpen && id === activeCategory;
+                  return (
+                    <Pressable
+                      key={id}
+                      onPress={() => {
+                        setEditing(false);
+                        setControlsOpen(false);
+                        setActiveCategory(id);
+                      }}
+                      style={[styles.tab, active && styles.tabActive]}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  onPress={() => setControlsOpen(true)}
+                  style={[styles.tab, controlsOpen && styles.tabActive]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: controlsOpen }}
+                >
+                  <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>
+                    Controls
+                  </Text>
+                </Pressable>
+              </ScrollView>
+              <Pressable
+                onPress={() => setShowGroups(true)}
+                style={styles.manageGroups}
+                accessibilityRole="button"
+                accessibilityLabel="Manage groups"
+              >
+                <Ionicons name="options-outline" size={18} color={colors.textPrimary} />
               </Pressable>
             </View>
           )}
@@ -417,7 +449,7 @@ const LauncherScreen = ({ navigation }: Props) => {
                   items={gridData}
                   editing={editing && !searching}
                   onReorder={(next) =>
-                    reorderItems(mergeCategoryOrder(items, next, activeCategory))
+                    reorderItems(mergeCategoryOrder(items, next, activeCategory, groups))
                   }
                   renderItem={(item) => (
                     <LauncherTile
@@ -512,6 +544,16 @@ const LauncherScreen = ({ navigation }: Props) => {
         }}
       />
 
+      <ManageGroupsModal
+        visible={showGroups}
+        groups={groups}
+        items={items}
+        onClose={() => setShowGroups(false)}
+        onAdd={addGroup}
+        onRename={renameGroup}
+        onRemove={removeGroup}
+        onMove={moveGroup}
+      />
       <SecuritySettingsModal
         visible={showSecurityModal}
         pc={activePc}
@@ -630,8 +672,18 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderColor: colors.outline,
       backgroundColor: colors.glass
     },
+    tabsContent: {
+      flexGrow: 1
+    },
+    manageGroups: {
+      width: 32,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
     tab: {
-      flex: 1,
+      flexGrow: 1,
+      minWidth: 72,
+      paddingHorizontal: spacing.sm,
       alignItems: 'center',
       paddingVertical: spacing.xs,
       borderRadius: radius.pill
