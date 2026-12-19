@@ -19,6 +19,7 @@ import {
   generateSelfSignedTlsIdentity,
   loadOrCreateTlsIdentity
 } from '../src/tlsIdentity';
+import { computeCodeProof } from '../src/codePairing';
 import { ServerConfig, ServerMessage } from '../src/types';
 
 const makeTestConfig = (overrides: Partial<ServerConfig> = {}): ServerConfig => ({
@@ -1001,4 +1002,85 @@ test('Instrumented TLS server blocks SPKI mismatch, rogue trusted cert, SAN mism
     assert.equal(res.code, 'CERT_NOT_YET_VALID');
     assert.deepEqual(getCounters(), { upgrades: 0, wsConnections: 0, receivedMessages: 0 });
   });
+});
+
+test('Pairing with a typed code over wss:// ends in owner approval and a device credential', async () => {
+  const server = createTapBridgeServer({
+    config: makeTestConfig(),
+    host: '127.0.0.1',
+    port: 0,
+    ephemeralSecrets: true,
+    disableAutoRefresh: true,
+    quiet: true,
+    discoverAppsFn: async () => []
+  });
+  try {
+    await new Promise<void>((resolve) => {
+      if (server.wss.address()) resolve();
+      else server.wss.once('listening', () => resolve());
+    });
+    const addr = server.wss.address();
+    assert.ok(addr && typeof addr === 'object');
+    const url = `wss://127.0.0.1:${addr.port}`;
+    const fingerprint = server.tlsIdentity.certFingerprint;
+
+    // No code is showing yet, so a phone gets a plain refusal.
+    const early = await connectPinnedWss(url, server.tlsIdentity.certPem, fingerprint);
+    early.ws.send(JSON.stringify({ type: 'pairing.code_start' }));
+    const refused = await waitForMessageType(early.ws, early.messages, 'error');
+    assert.equal(refused.payload.code, 'no_code_session');
+    early.ws.close();
+
+    server.handleControlRequest({ requestId: 'c1', action: 'pairing.start' });
+    const code = server.pairingManager.getStatus().pairingCode!;
+    assert.match(code, /^[A-Z0-9]{8}$/);
+
+    const conn = await connectPinnedWss(url, server.tlsIdentity.certPem, fingerprint);
+    conn.ws.send(JSON.stringify({ type: 'pairing.code_start' }));
+    const params = await waitForMessageType(conn.ws, conn.messages, 'pairing.code_params');
+
+    // A request carrying a proof for the wrong code is refused.
+    const deviceFingerprint = 'client-fp-code-1';
+    const send = (usedCode: string) =>
+      conn.ws.send(
+        JSON.stringify({
+          type: 'pairing.code_request',
+          payload: {
+            protocolVersion: PROTOCOL_VERSION,
+            sessionId: params.payload.sessionId,
+            proof: computeCodeProof({
+              code: usedCode,
+              saltHex: params.payload.salt,
+              iterations: params.payload.iterations,
+              spkiPin: server.tlsIdentity.spkiPin,
+              sessionId: params.payload.sessionId,
+              deviceFingerprint
+            }),
+            deviceName: 'Pixel 9 Pro',
+            devicePlatform: 'android',
+            deviceFingerprint
+          }
+        })
+      );
+    send(code === 'AAAAAAAA' ? 'CCCCCCCC' : 'AAAAAAAA');
+    const wrong = await waitForMessageType(conn.ws, conn.messages, 'error');
+    assert.equal(wrong.payload.code, 'invalid_code');
+
+    send(code);
+    const pending = await waitForMessageType(conn.ws, conn.messages, 'pairing.status');
+    assert.equal(pending.payload.state, 'pending_approval');
+
+    const approved = server.handleControlRequest({
+      requestId: 'c2',
+      action: 'pairing.approve',
+      sessionId: params.payload.sessionId
+    });
+    assert.equal(approved.ok, true);
+    const complete = await waitForMessageType(conn.ws, conn.messages, 'pairing.complete');
+    assert.equal(complete.payload.spkiPin, server.tlsIdentity.spkiPin);
+    assert.ok(complete.payload.credential.length > 20);
+    conn.ws.close();
+  } finally {
+    await server.close();
+  }
 });

@@ -28,13 +28,25 @@ declare module 'node:assert/strict' {
   export default assert;
 }
 
+declare class Buffer extends Uint8Array {
+  static from(value: string, encoding?: string): Buffer;
+  toString(encoding?: string): string;
+}
+
 declare module 'node:crypto' {
   const crypto: {
+    pbkdf2Sync: (
+      password: string,
+      salt: Uint8Array,
+      iterations: number,
+      keylen: number,
+      digest: string
+    ) => Buffer;
     createHmac: (
       alg: string,
-      key: string | Buffer
+      key: string | Uint8Array
     ) => {
-      update: (data: string | Buffer) => { digest: (enc: 'hex') => string };
+      update: (data: string | Uint8Array) => { digest: (enc: 'hex') => string };
     };
   };
   export default crypto;

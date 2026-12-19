@@ -520,6 +520,7 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
   let removedCount = 0;
 
   setNativeTlsWsModuleForTest({
+    probeCertificate: () => {},
     connect: (connectionId: string) => {
       queueMicrotask(() => {
         for (const fn of listeners.get('onError') ?? []) {
@@ -705,4 +706,152 @@ test('describePcTrust gives a plain label without exposing pin or address', () =
     label: 'Not encrypted (dev)',
     tone: 'warning'
   });
+});
+
+const codeModeQr = (): PairingQrPayload =>
+  sampleQr({
+    pcId: '',
+    pcName: 'your PC',
+    spkiPin: '',
+    certFingerprint: '',
+    sessionId: '',
+    challenge: ''
+  });
+
+test('pairing with a code probes the PC pin, pins to it and sends a proof bound to it', async () => {
+  const credStore = createSecureCredentialStore(makeMemorySecureStore());
+  const pcStore = createSavedPcsStore(makeMemoryAsyncStorage(), credStore);
+  const socket = new MockSecureSocket();
+  const steps: PairingProgressStep[] = [];
+  const probed: string[] = [];
+
+  const handle = startPairingWithPc(
+    {
+      qr: codeModeQr(),
+      code: 'K7M39QXP',
+      deviceName: 'Pixel',
+      devicePlatform: 'android',
+      onStep: (s) => steps.push(s)
+    },
+    {
+      probePin: async (host, port) => {
+        probed.push(`${host}:${port}`);
+        return { ok: true, spkiPin: SAMPLE_SPKI_PIN };
+      },
+      createSocket: (opts) => {
+        assert.equal(opts.expectedPin, SAMPLE_SPKI_PIN);
+        return socket;
+      },
+      credStore,
+      pcStore
+    }
+  );
+
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(probed, ['192.168.1.42:5050']);
+  socket.emitOpen();
+  socket.emitMessage({
+    type: 'connection.status',
+    payload: {
+      state: 'connected',
+      pcId: 'pc-learned',
+      pcName: 'Studio Desktop',
+      certFingerprint: 'AA:BB',
+      spkiPin: SAMPLE_SPKI_PIN,
+      pinFormat: 'spki-sha256',
+      protocolVersion: 3,
+      transport: 'wss'
+    }
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(JSON.parse(socket.sent[0]).type, 'pairing.code_start');
+
+  socket.emitMessage({
+    type: 'pairing.code_params',
+    payload: { sessionId: 'sess-code', salt: '00112233445566778899aabbccddeeff', iterations: 20 }
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const request = JSON.parse(socket.sent[1]);
+  assert.equal(request.type, 'pairing.code_request');
+  assert.equal(request.payload.sessionId, 'sess-code');
+  const key = crypto.pbkdf2Sync(
+    'K7M39QXP',
+    Buffer.from('00112233445566778899aabbccddeeff', 'hex'),
+    20,
+    32,
+    'sha256'
+  );
+  const expected = crypto
+    .createHmac('sha256', key)
+    .update(
+      ['tapbridge-code-v1', SAMPLE_SPKI_PIN, 'sess-code', request.payload.deviceFingerprint].join(
+        '|'
+      )
+    )
+    .digest('hex');
+  assert.equal(request.payload.proof, expected);
+  assert.equal(JSON.stringify(request).includes('K7M39QXP'), false, 'the code is never sent');
+
+  socket.emitMessage({
+    type: 'pairing.complete',
+    payload: {
+      sessionId: 'sess-code',
+      deviceId: 'dev-1',
+      credential: 'secret-credential-xyz',
+      pcId: 'pc-learned',
+      pcName: 'Studio Desktop',
+      certFingerprint: 'AA:BB',
+      spkiPin: SAMPLE_SPKI_PIN,
+      pinFormat: 'spki-sha256',
+      protocolVersion: 3
+    }
+  });
+  const result = await handle.promise;
+  assert.equal(result.ok, true);
+  const saved = await pcStore.loadSavedPcs();
+  assert.equal(saved[0]?.pcId, 'pc-learned');
+});
+
+test('pairing with a code fails closed when the pin cannot be read or the PC answers with another pin', async () => {
+  {
+    const handle = startPairingWithPc(
+      { qr: codeModeQr(), code: 'K7M39QXP', deviceName: 'P', devicePlatform: 'android' },
+      {
+        probePin: async () => ({ ok: false, message: 'no native module' }),
+        createSocket: () => {
+          throw new Error('must not connect without a pin');
+        }
+      }
+    );
+    const result = await handle.promise;
+    assert.equal(result.ok, false);
+  }
+  {
+    const socket = new MockSecureSocket();
+    const handle = startPairingWithPc(
+      { qr: codeModeQr(), code: 'K7M39QXP', deviceName: 'P', devicePlatform: 'android' },
+      {
+        probePin: async () => ({ ok: true, spkiPin: SAMPLE_SPKI_PIN }),
+        createSocket: () => socket
+      }
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    socket.emitOpen();
+    socket.emitMessage({
+      type: 'connection.status',
+      payload: {
+        state: 'connected',
+        pcId: 'pc-x',
+        pcName: 'X',
+        certFingerprint: 'AA',
+        spkiPin: 'Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYg==',
+        pinFormat: 'spki-sha256',
+        protocolVersion: 3,
+        transport: 'wss'
+      }
+    });
+    const result = await handle.promise;
+    assert.equal(result.ok, false);
+    assert.equal(socket.sent.length, 0);
+  }
 });

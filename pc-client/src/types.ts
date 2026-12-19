@@ -65,6 +65,18 @@ export type ClientMessage =
         deviceFingerprint: string;
       };
     }
+  | { type: 'pairing.code_start' }
+  | {
+      type: 'pairing.code_request';
+      payload: {
+        protocolVersion: number;
+        sessionId: string;
+        proof: string;
+        deviceName: string;
+        devicePlatform: DevicePlatform;
+        deviceFingerprint: string;
+      };
+    }
   | {
       type: 'auth.response';
       payload: {
@@ -143,6 +155,10 @@ export type ServerMessage =
         state: string;
         message?: string;
       };
+    }
+  | {
+      type: 'pairing.code_params';
+      payload: { sessionId: string; salt: string; iterations: number };
     }
   | {
       type: 'pairing.complete';
