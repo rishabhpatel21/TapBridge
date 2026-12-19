@@ -20,7 +20,7 @@ import {
   SavedPcRecord,
   SecureSocketErrorCode
 } from '../types/pairing';
-import { AppEntry, ClientMessage, ServerMessage } from '../types/ws';
+import { AppEntry, ClientMessage, MediaCommand, ServerMessage } from '../types/ws';
 import {
   ControlsState,
   INITIAL_CONTROLS_STATE,
@@ -58,6 +58,8 @@ type ConnectionContextValue = {
   requestControls: () => void;
   sendSystemAction: (action: SystemAction) => boolean;
   setVolumeLevel: (level: number) => boolean;
+  requestMediaPlayers: () => boolean;
+  controlMediaPlayer: (playerId: string, command: MediaCommand) => boolean;
   apps: AppEntry[];
   appsLoading: boolean;
   iconsLoading: boolean;
@@ -365,6 +367,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     if (status !== 'connected') return;
     send({ type: 'list_system_actions' });
     send({ type: 'volume.get' });
+    send({ type: 'media.list' });
   }, [send, status]);
 
   const sendSystemAction = useCallback(
@@ -374,6 +377,14 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
 
   const setVolumeLevel = useCallback(
     (level: number) => send({ type: 'volume.set', payload: { level: Math.round(level) } }),
+    [send]
+  );
+
+  const requestMediaPlayers = useCallback(() => send({ type: 'media.list' }), [send]);
+
+  const controlMediaPlayer = useCallback(
+    (playerId: string, command: MediaCommand) =>
+      send({ type: 'media.control', payload: { playerId, command } }),
     [send]
   );
 
@@ -513,6 +524,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       requestControls,
       sendSystemAction,
       setVolumeLevel,
+      requestMediaPlayers,
+      controlMediaPlayer,
       apps,
       appsLoading,
       iconsLoading,
@@ -549,6 +562,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       requestControls,
       sendSystemAction,
       setVolumeLevel,
+      requestMediaPlayers,
+      controlMediaPlayer,
       apps,
       appsLoading,
       iconsLoading,

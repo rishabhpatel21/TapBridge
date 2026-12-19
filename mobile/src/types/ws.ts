@@ -44,6 +44,27 @@ export type VolumeSetMessage = {
   payload: { level: number };
 };
 
+export type MediaPlayState = 'playing' | 'paused' | 'stopped' | 'unknown';
+
+export type MediaPlayer = {
+  id: string;
+  app: string;
+  title: string;
+  artist: string;
+  state: MediaPlayState;
+};
+
+export type MediaCommand = 'play_pause' | 'play' | 'pause' | 'next' | 'previous';
+
+export type MediaListMessage = {
+  type: 'media.list';
+};
+
+export type MediaControlMessage = {
+  type: 'media.control';
+  payload: { playerId: string; command: MediaCommand };
+};
+
 export type PingMessage = {
   type: 'ping';
 };
@@ -86,6 +107,8 @@ export type ClientMessage =
   | SystemActionMessage
   | VolumeGetMessage
   | VolumeSetMessage
+  | MediaListMessage
+  | MediaControlMessage
   | PairingRequestMessage
   | AuthResponseMessage;
 
@@ -169,5 +192,6 @@ export type ServerMessage =
   | { type: 'running'; payload: { ids: string[] } }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
+  | { type: 'media.players'; payload: { players: MediaPlayer[] } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };

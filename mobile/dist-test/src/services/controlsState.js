@@ -2,12 +2,19 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.isGroupEnabled = exports.reduceControlsMessage = exports.INITIAL_CONTROLS_STATE = void 0;
 const systemActions_1 = require("./systemActions");
-exports.INITIAL_CONTROLS_STATE = { enabled: null, volume: null, error: null };
+const mediaPlayers_1 = require("./mediaPlayers");
+exports.INITIAL_CONTROLS_STATE = {
+    enabled: null,
+    volume: null,
+    players: null,
+    error: null
+};
 const CONTROL_ERROR_CODES = [
     'action_disabled',
     'action_cooldown',
     'action_failed',
-    'unsupported_platform'
+    'unsupported_platform',
+    'player_not_found'
 ];
 const clampLevel = (level) => Math.min(100, Math.max(0, Math.round(level)));
 const parseReading = (payload) => ({
@@ -23,6 +30,9 @@ const reduceControlsMessage = (state, msg) => {
     }
     if (msg.type === 'volume.level') {
         return { ...state, volume: parseReading(msg.payload), error: null };
+    }
+    if (msg.type === 'media.players') {
+        return { ...state, players: (0, mediaPlayers_1.parsePlayers)(msg.payload.players), error: null };
     }
     if (msg.type === 'error' && msg.payload.code && CONTROL_ERROR_CODES.includes(msg.payload.code)) {
         return { ...state, error: msg.payload.message };

@@ -6,6 +6,12 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { isGroupEnabled } from '../services/controlsState';
+import {
+  currentPlayer,
+  describeTrack,
+  nextCommandFor,
+  playPauseIcon
+} from '../services/mediaPlayers';
 import type { ControlGroup } from '../services/controlsState';
 import type { SystemAction } from '../services/systemActions';
 import { PowerConfirmSheet } from './PowerConfirmSheet';
@@ -14,6 +20,7 @@ import { VolumeSlider } from './VolumeSlider';
 type PowerAction = 'system.lock' | 'system.sleep';
 
 const LANDSCAPE_MIN_WIDTH = 640;
+const MEDIA_POLL_INTERVAL_MS = 3000;
 
 const GROUP_OFF_COPY: Record<ControlGroup, string> = {
   media: 'Media controls are turned off on this PC.',
@@ -26,8 +33,16 @@ export const ControlsPanel = () => {
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width } = useWindowDimensions();
   const landscape = width >= LANDSCAPE_MIN_WIDTH;
-  const { controls, requestControls, sendSystemAction, setVolumeLevel, activePc, status } =
-    useConnectionContext();
+  const {
+    controls,
+    requestControls,
+    requestMediaPlayers,
+    controlMediaPlayer,
+    sendSystemAction,
+    setVolumeLevel,
+    activePc,
+    status
+  } = useConnectionContext();
   const [pendingPower, setPendingPower] = useState<PowerAction | null>(null);
 
   useEffect(() => {
@@ -35,6 +50,12 @@ export const ControlsPanel = () => {
   }, [status, requestControls]);
 
   const mediaOn = isGroupEnabled(controls.enabled, 'media');
+
+  useEffect(() => {
+    if (status !== 'connected' || !mediaOn) return undefined;
+    const timer = setInterval(requestMediaPlayers, MEDIA_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [status, mediaOn, requestMediaPlayers]);
   const volumeOn = isGroupEnabled(controls.enabled, 'volume');
   const powerOn = isGroupEnabled(controls.enabled, 'power');
   const level = controls.volume?.level ?? null;
@@ -49,13 +70,30 @@ export const ControlsPanel = () => {
     sendSystemAction(action);
   };
 
+  const players = controls.players ?? [];
+  const main = currentPlayer(controls.players);
+  const mainCommand = (command: 'previous' | 'next' | 'play_pause') => () => {
+    if (main) controlMediaPlayer(main.id, command);
+    else sendSystemAction(`media.${command}` as SystemAction);
+  };
+
   const media = (
     <View style={[styles.card, !mediaOn && styles.dim]}>
       <Text style={styles.section}>PLAYS ON YOUR PC</Text>
+      {main ? (
+        <View>
+          <Text style={styles.playerApp}>{main.app}</Text>
+          {describeTrack(main) ? (
+            <Text style={styles.playerTrack} numberOfLines={1}>
+              {describeTrack(main)}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       <View style={styles.mediaRow}>
         <Pressable
           style={styles.roundButton}
-          onPress={press('media.previous')}
+          onPress={mainCommand('previous')}
           disabled={!mediaOn}
           accessibilityRole="button"
           accessibilityLabel="Previous track"
@@ -64,17 +102,16 @@ export const ControlsPanel = () => {
         </Pressable>
         <Pressable
           style={[styles.roundButton, styles.playButton]}
-          onPress={press('media.play_pause')}
+          onPress={mainCommand('play_pause')}
           disabled={!mediaOn}
           accessibilityRole="button"
-          accessibilityLabel="Play or pause"
+          accessibilityLabel={playPauseIcon(main) === 'pause' ? 'Pause' : 'Play'}
         >
-          <Ionicons name="play" size={20} color={colors.onAccent} />
-          <Ionicons name="pause" size={20} color={colors.onAccent} />
+          <Ionicons name={playPauseIcon(main)} size={24} color={colors.onAccent} />
         </Pressable>
         <Pressable
           style={styles.roundButton}
-          onPress={press('media.next')}
+          onPress={mainCommand('next')}
           disabled={!mediaOn}
           accessibilityRole="button"
           accessibilityLabel="Next track"
@@ -82,6 +119,28 @@ export const ControlsPanel = () => {
           <Ionicons name="play-skip-forward" size={22} color={colors.textPrimary} />
         </Pressable>
       </View>
+      {mediaOn && players.length > 1
+        ? players.map((player) => (
+            <View key={player.id} style={styles.playerRow}>
+              <View style={styles.playerText}>
+                <Text style={styles.playerApp} numberOfLines={1}>
+                  {player.app}
+                </Text>
+                <Text style={styles.playerTrack} numberOfLines={1}>
+                  {describeTrack(player) || player.state}
+                </Text>
+              </View>
+              <Pressable
+                style={styles.smallButton}
+                onPress={() => controlMediaPlayer(player.id, nextCommandFor(player))}
+                accessibilityRole="button"
+                accessibilityLabel={`${nextCommandFor(player) === 'pause' ? 'Pause' : 'Play'} ${player.app}`}
+              >
+                <Ionicons name={playPauseIcon(player)} size={18} color={colors.textPrimary} />
+              </Pressable>
+            </View>
+          ))
+        : null}
       {mediaOn ? null : <Text style={styles.notice}>{GROUP_OFF_COPY.media}</Text>}
     </View>
   );
@@ -219,10 +278,23 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     playButton: {
       width: 80,
-      flexDirection: 'row',
       borderRadius: 28,
       backgroundColor: colors.accent,
       borderColor: colors.accent
+    },
+    playerApp: { ...typography.label, color: colors.textPrimary },
+    playerTrack: { ...typography.caption, color: colors.textSecondary },
+    playerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    playerText: { flex: 1 },
+    smallButton: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.bgElevated,
+      borderWidth: 1,
+      borderColor: colors.outline
     },
     volumeHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     volumeLabel: { ...typography.label, color: colors.textPrimary, flex: 1 },
