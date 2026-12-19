@@ -408,3 +408,89 @@ test('media control is refused when the owner turned the media group off', async
     await finish(ctx);
   }
 });
+
+test('control channel media and volume actions validate input and skip the phone switches', async () => {
+  const calls: string[] = [];
+  const media: MediaControl = {
+    list: async () => ({
+      ok: true,
+      value: [{ id: 'a', app: 'Spotify', title: 'T', artist: 'A', state: 'playing' }]
+    }),
+    control: async (id, command) => {
+      calls.push(`${id}:${command}`);
+      return { ok: true, value: null };
+    }
+  };
+  const volume: Fake = {
+    get: async () => ({ ok: true, reading: { level: 30, muted: false } }),
+    set: async (level) => {
+      calls.push(`volume:${level}`);
+      return { ok: true, reading: { level, muted: false } };
+    }
+  };
+  const server = createTapBridgeServer({
+    // Phone-facing groups are off, the owner's tray must still work.
+    config: {
+      port: 0,
+      insecureDevTransport: true,
+      launchers: [],
+      systemActions: { media: false, volume: false, power: false }
+    },
+    host: '127.0.0.1',
+    port: 0,
+    ephemeralSecrets: true,
+    disableAutoRefresh: true,
+    quiet: true,
+    discoverAppsFn: async () => [],
+    volumeControl: volume,
+    mediaControl: media
+  });
+  try {
+    const listed = await server.handleControlRequestAsync({ requestId: '1', action: 'media.list' });
+    assert.equal(listed.ok, true);
+    const done = await server.handleControlRequestAsync({
+      requestId: '2',
+      action: 'media.control',
+      playerId: 'a',
+      command: 'next'
+    });
+    assert.equal(done.ok, true);
+    assert.deepEqual(calls, ['a:next']);
+
+    for (const bad of [
+      { playerId: 'a'.repeat(5000), command: 'next' },
+      { playerId: 'a', command: 'explode' },
+      { playerId: '', command: 'next' }
+    ]) {
+      const res = await server.handleControlRequestAsync({
+        requestId: '3',
+        action: 'media.control',
+        ...bad
+      } as never);
+      assert.equal(res.ok, false);
+    }
+    assert.deepEqual(calls, ['a:next']);
+
+    const set = await server.handleControlRequestAsync({
+      requestId: '4',
+      action: 'volume.set',
+      level: 40
+    });
+    assert.deepEqual(set.data, { level: 40, muted: false });
+    for (const level of [101, -1, 1.5, '5']) {
+      const res = await server.handleControlRequestAsync({
+        requestId: '5',
+        action: 'volume.set',
+        level
+      } as never);
+      assert.equal(res.ok, false, String(level));
+    }
+    assert.deepEqual(calls, ['a:next', 'volume:40']);
+    const read = await server.handleControlRequestAsync({ requestId: '6', action: 'volume.get' });
+    assert.deepEqual(read.data, { level: 30, muted: false });
+    const state = await server.handleControlRequestAsync({ requestId: '7', action: 'state.get' });
+    assert.equal(state.ok, true);
+  } finally {
+    await server.close();
+  }
+});

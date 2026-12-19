@@ -51,6 +51,31 @@ const validateSystemActionsInput = (value: unknown): Record<string, boolean> => 
   return result;
 };
 
+const MEDIA_COMMANDS = ['play_pause', 'play', 'pause', 'next', 'previous'] as const;
+const MAX_PLAYER_ID_LENGTH = 256;
+
+/** A player id as the PC reported it: a non-empty string of bounded length. */
+export const validatePlayerId = (value: unknown): string => {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_PLAYER_ID_LENGTH) {
+    throw new Error('Invalid media player');
+  }
+  return value;
+};
+
+export const validateMediaCommand = (value: unknown): (typeof MEDIA_COMMANDS)[number] => {
+  if (typeof value !== 'string' || !(MEDIA_COMMANDS as readonly string[]).includes(value)) {
+    throw new Error('Invalid media command');
+  }
+  return value as (typeof MEDIA_COMMANDS)[number];
+};
+
+export const validateVolumeLevel = (value: unknown): number => {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 100) {
+    throw new Error('Invalid volume level');
+  }
+  return value;
+};
+
 const errorMessage = (err: unknown, fallback: string): string =>
   err instanceof Error ? err.message : fallback;
 
@@ -96,6 +121,33 @@ export const createIpcHandlers = (deps: IpcHandlerDeps): Record<string, IpcHandl
       if (typeof pinned !== 'boolean') return { ok: false, error: 'Invalid pin value' };
       deps.setTrayPinned(pinned);
       return { ok: true };
+    },
+
+    'tapbridge:media-list': () => deps.sendControlRequest({ action: 'media.list' }),
+
+    'tapbridge:media-control': async (playerId?: unknown, command?: unknown) => {
+      try {
+        return await deps.sendControlRequest({
+          action: 'media.control',
+          playerId: validatePlayerId(playerId),
+          command: validateMediaCommand(command)
+        });
+      } catch (err) {
+        return { ok: false, error: errorMessage(err, 'Invalid media request') };
+      }
+    },
+
+    'tapbridge:volume-get': () => deps.sendControlRequest({ action: 'volume.get' }),
+
+    'tapbridge:volume-set': async (level?: unknown) => {
+      try {
+        return await deps.sendControlRequest({
+          action: 'volume.set',
+          level: validateVolumeLevel(level)
+        });
+      } catch (err) {
+        return { ok: false, error: errorMessage(err, 'Invalid volume level') };
+      }
     },
 
     'tapbridge:get-state': async () => {

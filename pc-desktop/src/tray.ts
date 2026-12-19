@@ -4,7 +4,7 @@ import path from 'path';
 import { computePopoverPosition, isClickThatClosedPopover } from './trayPosition';
 
 const POPOVER_WIDTH = 320;
-const POPOVER_HEIGHT = 500;
+const POPOVER_HEIGHT = 580;
 
 export type TrayOptions = {
   preloadPath: string;

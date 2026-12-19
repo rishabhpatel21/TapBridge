@@ -131,6 +131,83 @@
         font-size: 12px;
         margin-top: 8px;
       }
+      .media[hidden] {
+        display: none;
+      }
+      .media {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        border-radius: 14px;
+        background: var(--glass);
+        border: 1px solid var(--border);
+      }
+      .media-app {
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .media-track {
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-height: 18px;
+      }
+      .media-controls {
+        display: flex;
+        justify-content: center;
+        gap: 12px;
+      }
+      button.round {
+        flex: none;
+        width: 38px;
+        height: 38px;
+        padding: 0;
+        font-size: 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      button.round.main {
+        width: 48px;
+        height: 48px;
+        background: var(--accent);
+        color: var(--on-accent);
+        border-color: transparent;
+      }
+      .media-switch {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .media-switch button {
+        flex: none;
+        padding: 4px 10px;
+        font-size: 11.5px;
+      }
+      .media-switch button[aria-pressed='true'] {
+        background: var(--accent);
+        color: var(--on-accent);
+        border-color: transparent;
+      }
+      .volume {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .volume input {
+        flex: 1;
+        accent-color: var(--accent-2);
+      }
+      .volume #tray-volume-value {
+        width: 34px;
+        text-align: right;
+      }
       .devices {
         display: flex;
         flex-direction: column;
@@ -218,6 +295,26 @@
       </button>
     </div>
 
+    <section class="media" id="tray-media" hidden aria-label="Now playing">
+      <div class="media-app" id="tray-media-app"></div>
+      <div class="media-track" id="tray-media-track"></div>
+      <div class="media-controls">
+        <button class="round" id="tray-prev" type="button" aria-label="Previous track">
+          &#9198;
+        </button>
+        <button class="round main" id="tray-playpause" type="button" aria-label="Play">
+          &#9654;
+        </button>
+        <button class="round" id="tray-next" type="button" aria-label="Next track">&#9197;</button>
+      </div>
+      <div class="media-switch" id="tray-media-switch" hidden></div>
+      <label class="volume">
+        <span>Volume</span>
+        <input id="tray-volume" type="range" min="0" max="100" step="1" value="0" />
+        <span id="tray-volume-value">-</span>
+      </label>
+    </section>
+
     <div id="tray-qr-area"></div>
 
     <div class="devices" id="tray-devices"></div>
@@ -227,6 +324,7 @@
       <button id="tray-pause">Pause pairing</button>
     </div>
 
+    <script src="./trayMedia.js"></script>
     <script src="./tray.js"></script>
   </body>
 </html>
