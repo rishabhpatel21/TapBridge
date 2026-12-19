@@ -185,7 +185,7 @@ class TapBridgeTlsWsModule : Module() {
         .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
         .sslSocketFactory(sslContext.socketFactory, pinnedTrustManager)
         .hostnameVerifier(HostnameVerifier { hostname, session ->
-          val verified = OkHostnameVerifier.INSTANCE.verify(hostname, session)
+          val verified = OkHostnameVerifier.verify(hostname, session)
           if (!verified) {
             holderRef[0]?.terminalErrorCode = "HOSTNAME_MISMATCH"
           }
