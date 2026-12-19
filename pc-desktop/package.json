@@ -47,6 +47,14 @@
         "to": "server/dist"
       },
       {
+        "from": "../pc-client/node_modules",
+        "to": "server/node_modules",
+        "filter": [
+          "ws/**/*",
+          "qrcode-terminal/**/*"
+        ]
+      },
+      {
         "from": "../pc-client/config.json",
         "to": "server/config.json"
       }
