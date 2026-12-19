@@ -665,16 +665,30 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 
       const message = validation.message;
 
-      if (message.type === 'pairing.request') {
+      if (message.type === 'pairing.code_start') {
         if (!pairingEnabled) {
           sendError(socket, 'Pairing is currently disabled on this PC', 'pairing_disabled');
           return;
         }
-        const res = pairingManager.submitRequest({
-          ...message.payload,
-          socket,
-          remoteIp
-        });
+        const params = pairingManager.getCodeParams();
+        if (!params) {
+          sendError(socket, 'No pairing code is showing on this PC', 'no_code_session');
+          if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Pairing policy violation');
+          return;
+        }
+        sendMessage(socket, { type: 'pairing.code_params', payload: params });
+        return;
+      }
+
+      if (message.type === 'pairing.request' || message.type === 'pairing.code_request') {
+        if (!pairingEnabled) {
+          sendError(socket, 'Pairing is currently disabled on this PC', 'pairing_disabled');
+          return;
+        }
+        const res =
+          message.type === 'pairing.code_request'
+            ? pairingManager.submitCodeRequest({ ...message.payload, socket, remoteIp })
+            : pairingManager.submitRequest({ ...message.payload, socket, remoteIp });
         if (!res.ok) {
           pushActivity('security', `Rejected pairing request (${res.code})`);
           emitDesktopState();

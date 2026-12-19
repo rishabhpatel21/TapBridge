@@ -53,6 +53,44 @@ export const parseClientMessage = (
     };
   }
 
+  if (type === 'pairing.code_start') {
+    return { ok: true, message: { type: 'pairing.code_start' } };
+  }
+
+  if (type === 'pairing.code_request') {
+    if (!isObject(value.payload)) {
+      return { ok: false, error: 'Invalid pairing.code_request payload' };
+    }
+    const p = value.payload;
+    if (
+      typeof p.protocolVersion !== 'number' ||
+      !Number.isInteger(p.protocolVersion) ||
+      !isNonEmptyString(p.sessionId, 128) ||
+      typeof p.proof !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(p.proof) ||
+      !isNonEmptyString(p.deviceName, 120) ||
+      !isNonEmptyString(p.deviceFingerprint, 256)
+    ) {
+      return { ok: false, error: 'Invalid pairing.code_request fields' };
+    }
+    const platform =
+      p.devicePlatform === 'android' || p.devicePlatform === 'ios' ? p.devicePlatform : 'unknown';
+    return {
+      ok: true,
+      message: {
+        type: 'pairing.code_request',
+        payload: {
+          protocolVersion: p.protocolVersion,
+          sessionId: p.sessionId,
+          proof: p.proof,
+          deviceName: p.deviceName,
+          devicePlatform: platform,
+          deviceFingerprint: p.deviceFingerprint
+        }
+      }
+    };
+  }
+
   if (type === 'auth.response') {
     if (!isObject(value.payload)) {
       return { ok: false, error: 'Invalid auth.response payload' };
