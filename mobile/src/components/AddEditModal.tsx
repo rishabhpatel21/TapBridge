@@ -23,6 +23,8 @@ import { Icon } from './Icon';
 import { IconPicker } from './IconPicker';
 import { createId } from '../utils/id';
 import { buildWebsiteIcon } from '../utils/website';
+import { POPULAR_SITES } from '../services/popularSites';
+import { normalizeWebsiteTarget } from '../services/websiteTarget';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { AppPickerModal } from './AppPickerModal';
 
@@ -48,6 +50,7 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
   const [showIconPicker, setShowIconPicker] = useState(false);
   const [showAppPicker, setShowAppPicker] = useState(false);
   const [iconTouched, setIconTouched] = useState(false);
+  const [targetError, setTargetError] = useState<string | null>(null);
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
@@ -74,13 +77,22 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
       setIcon(defaultIcon);
       setIconTouched(false);
     }
+    setTargetError(null);
   }, [initialItem, visible]);
 
   const title = useMemo(() => (initialItem ? 'Edit tile' : 'New shortcut'), [initialItem]);
 
   const handleSave = () => {
     const trimmedName = name.trim() || 'Untitled';
-    const trimmedTarget = target.trim();
+    let trimmedTarget = target.trim();
+    if (kind === 'website') {
+      const checked = normalizeWebsiteTarget(trimmedTarget);
+      if (!checked.ok) {
+        setTargetError(checked.error);
+        return;
+      }
+      trimmedTarget = checked.url;
+    }
     let nextIcon = icon;
     if (kind === 'website' && !iconTouched) {
       nextIcon = buildWebsiteIcon(trimmedTarget) ?? defaultWebsiteIcon;
@@ -95,6 +107,13 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
     };
     onSave(item);
     onClose();
+  };
+
+  const handlePickSite = (site: { name: string; url: string }) => {
+    setTarget(site.url);
+    setTargetError(null);
+    if (!name.trim()) setName(site.name);
+    if (!iconTouched) setIcon(buildWebsiteIcon(site.url) ?? defaultWebsiteIcon);
   };
 
   const handleSelectApp = (app: {
@@ -238,15 +257,43 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
               </View>
             ) : null}
 
+            {kind === 'website' && !initialItem ? (
+              <View style={styles.formRow}>
+                <Text style={styles.label}>Popular sites</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  {POPULAR_SITES.map((site) => (
+                    <Pressable
+                      key={site.id}
+                      style={[styles.siteChip, target === site.url && styles.segmentActive]}
+                      onPress={() => handlePickSite(site)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Use ${site.name}`}
+                    >
+                      <Text style={styles.segmentText}>{site.name}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
+            ) : null}
+
             <View style={styles.formRow}>
-              <Text style={styles.label}>{kind === 'app' ? 'Command / Path' : 'URL'}</Text>
+              <Text style={styles.label}>
+                {kind === 'app' ? 'Command / Path' : 'Website address'}
+              </Text>
               <TextInput
                 value={target}
-                onChangeText={setTarget}
-                placeholder={kind === 'app' ? 'C:/Program Files/App/app.exe' : 'https://'}
+                onChangeText={(value) => {
+                  setTarget(value);
+                  setTargetError(null);
+                }}
+                placeholder={kind === 'app' ? 'C:/Program Files/App/app.exe' : 'example.com'}
                 placeholderTextColor={colors.textSecondary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType={kind === 'website' ? 'url' : 'default'}
                 style={styles.input}
               />
+              {targetError ? <Text style={styles.errorText}>{targetError}</Text> : null}
             </View>
 
             <View style={styles.formRow}>
@@ -399,6 +446,19 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     iconText: {
       ...typography.body,
       color: colors.textPrimary
+    },
+    siteChip: {
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.md,
+      marginRight: spacing.sm,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+      borderColor: colors.outline,
+      backgroundColor: colors.glass
+    },
+    errorText: {
+      ...typography.caption,
+      color: colors.danger
     },
     helper: {
       ...typography.caption,
