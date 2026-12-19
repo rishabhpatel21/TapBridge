@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   DesktopStatePayload,
   PairingActionGuard,
@@ -141,4 +143,16 @@ test('PairingActionGuard allows a retry after the previous action failed', async
   );
   const retry = await guard.runOnce('0123456789abcdef0123456789abcdef', async () => 'ok');
   assert.equal(retry, 'ok');
+});
+
+test('renderer keeps address and fingerprint inside collapsed Security details', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+  const detailsBlocks = html.match(/<details class="security-details">[\s\S]*?<\/details>/g) ?? [];
+  const inDetails = detailsBlocks.join('\n');
+  for (const id of ['pair-endpoint', 'pair-fingerprint', 'settings-cert-fp']) {
+    assert.ok(inDetails.includes(`id="${id}"`), `${id} must be inside Security details`);
+    assert.equal(html.split(`id="${id}"`).length, 2, `${id} appears once`);
+  }
+  assert.equal(html.includes('id="status-endpoint"'), false);
+  assert.equal(/<details class="security-details" open/.test(html), false);
 });
