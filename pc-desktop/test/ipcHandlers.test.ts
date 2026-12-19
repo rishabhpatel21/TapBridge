@@ -25,6 +25,7 @@ const setup = (overrides: Partial<IpcHandlerDeps> = {}) => {
     restarts: 0,
     pushed: 0,
     shown: 0,
+    pinned: [] as boolean[],
     lastState: null as DesktopStatePayload | null
   };
   let override = false;
@@ -41,6 +42,9 @@ const setup = (overrides: Partial<IpcHandlerDeps> = {}) => {
     buildFallbackState: makeState,
     pushStateToRenderer: () => {
       calls.pushed += 1;
+    },
+    setTrayPinned: (pinned) => {
+      calls.pinned.push(pinned);
     },
     showMainWindow: () => {
       calls.shown += 1;
@@ -315,4 +319,15 @@ test('settings-update rejects unknown or non-boolean phone action switches', asy
     assert.equal(res.ok, false);
   }
   assert.equal(requests.length, 0);
+});
+
+test('tray pin accepts only a boolean', async () => {
+  const { handlers, calls } = setup();
+  assert.deepEqual(await handlers['tapbridge:tray-set-pinned'](true), { ok: true });
+  assert.deepEqual(await handlers['tapbridge:tray-set-pinned'](false), { ok: true });
+  for (const bad of ['true', 1, null, undefined, {}, []]) {
+    const res = (await handlers['tapbridge:tray-set-pinned'](bad)) as { ok: boolean };
+    assert.equal(res.ok, false, String(bad));
+  }
+  assert.deepEqual(calls.pinned, [true, false]);
 });

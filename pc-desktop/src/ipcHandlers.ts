@@ -18,6 +18,7 @@ export type IpcHandlerDeps = {
   buildFallbackState: (status: DesktopStatePayload['serverStatus']) => DesktopStatePayload;
   pushStateToRenderer: (state: DesktopStatePayload) => void;
   showMainWindow: () => void;
+  setTrayPinned: (pinned: boolean) => void;
   isPackaged: () => boolean;
   getInsecureDevOverride: () => boolean;
   setInsecureDevOverride: (value: boolean) => void;
@@ -88,6 +89,12 @@ export const createIpcHandlers = (deps: IpcHandlerDeps): Record<string, IpcHandl
   return {
     'tapbridge:open-main': () => {
       deps.showMainWindow();
+      return { ok: true };
+    },
+
+    'tapbridge:tray-set-pinned': (pinned?: unknown) => {
+      if (typeof pinned !== 'boolean') return { ok: false, error: 'Invalid pin value' };
+      deps.setTrayPinned(pinned);
       return { ok: true };
     },
 

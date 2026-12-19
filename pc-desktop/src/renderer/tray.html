@@ -66,6 +66,22 @@
         align-items: center;
         gap: 10px;
       }
+      .pin {
+        margin-left: auto;
+        width: auto;
+        padding: 4px 10px;
+        font-size: 12px;
+        border-radius: 999px;
+        border: 1px solid var(--border-strong);
+        background: var(--glass);
+        color: var(--text);
+        cursor: pointer;
+      }
+      .pin[aria-pressed='true'] {
+        background: var(--accent);
+        color: var(--on-accent);
+        border-color: var(--accent);
+      }
       .dot {
         width: 9px;
         height: 9px;
@@ -191,6 +207,15 @@
         <div class="title" id="tray-title">TapBridge is starting</div>
         <div class="sub" id="tray-sub">-</div>
       </div>
+      <button
+        class="pin"
+        id="tray-pin"
+        type="button"
+        aria-pressed="false"
+        title="Keep this panel open"
+      >
+        Pin
+      </button>
     </div>
 
     <div id="tray-qr-area"></div>

@@ -83,6 +83,18 @@ el('tray-pause').addEventListener('click', async () => {
   await window.tapbridge.updateSettings({ pairingEnabled: !enabled });
 });
 
+let pinned = false;
+el('tray-pin').addEventListener('click', async () => {
+  const next = !pinned;
+  const res = await window.tapbridge.setTrayPinned(next);
+  if (!res || !res.ok) return;
+  pinned = next;
+  const pin = el('tray-pin');
+  pin.setAttribute('aria-pressed', String(pinned));
+  pin.textContent = pinned ? 'Pinned' : 'Pin';
+  pin.title = pinned ? 'Let this panel close when you click away' : 'Keep this panel open';
+});
+
 window.tapbridge.onState(render);
 window.tapbridge.getState().then((res) => {
   if (res && res.state) render(res.state);
