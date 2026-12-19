@@ -500,8 +500,15 @@
       .statusbar .status-secure.insecure {
         color: var(--danger);
       }
-      .statusbar .status-endpoint {
-        font-family: var(--font-mono), monospace;
+      .security-details {
+        margin-top: 14px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .security-details summary {
+        cursor: pointer;
+        user-select: none;
+        margin-bottom: 8px;
       }
 
       .qr-box {
@@ -1206,9 +1213,12 @@
             <span style="color: var(--muted)">Server</span>
             <span class="pill" id="sidebar-server-pill">starting</span>
           </div>
-          <div style="display: flex; justify-content: space-between; align-items: center">
+          <div
+            id="sidebar-transport-row"
+            style="display: none; justify-content: space-between; align-items: center"
+          >
             <span style="color: var(--muted)">Transport</span>
-            <span class="pill" id="sidebar-transport-pill">wss</span>
+            <span class="pill danger" id="sidebar-transport-pill">ws (dev)</span>
           </div>
           <button
             class="btn"
@@ -1331,15 +1341,21 @@
                     <div class="meta-label">PC Name</div>
                     <div class="meta-value" id="pair-pc-name">-</div>
                   </div>
-                  <div class="meta-item">
-                    <div class="meta-label">LAN Endpoint</div>
-                    <div class="meta-value" id="pair-endpoint">-</div>
-                  </div>
-                  <div class="meta-item" style="grid-column: 1 / -1">
-                    <div class="meta-label">Certificate Fingerprint (SHA-256)</div>
-                    <div class="meta-value" id="pair-fingerprint">-</div>
-                  </div>
                 </div>
+
+                <details class="security-details">
+                  <summary>Security details</summary>
+                  <div class="meta-grid">
+                    <div class="meta-item">
+                      <div class="meta-label">Address</div>
+                      <div class="meta-value" id="pair-endpoint">-</div>
+                    </div>
+                    <div class="meta-item" style="grid-column: 1 / -1">
+                      <div class="meta-label">Certificate fingerprint (SHA-256)</div>
+                      <div class="meta-value" id="pair-fingerprint">-</div>
+                    </div>
+                  </div>
+                </details>
 
                 <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap">
                   <button class="btn primary" id="btn-generate-qr">Generate QR</button>
@@ -1377,8 +1393,8 @@
           <section class="view" id="view-settings">
             <div class="card" style="margin-bottom: 16px">
               <div class="card-header">
-                <h2 class="card-title">PC Identity &amp; Transport Security</h2>
-                <span class="pill ok" id="settings-transport-badge">WSS Encrypted</span>
+                <h2 class="card-title">This PC</h2>
+                <span class="pill ok" id="settings-transport-badge">Encrypted</span>
               </div>
               <div class="meta-grid">
                 <div class="meta-item">
@@ -1389,11 +1405,16 @@
                   <div class="meta-label">Secret Vault Backend</div>
                   <div class="meta-value" id="settings-vault-backend">-</div>
                 </div>
-                <div class="meta-item" style="grid-column: 1 / -1">
-                  <div class="meta-label">TLS Certificate Fingerprint (SHA-256)</div>
-                  <div class="meta-value" id="settings-cert-fp">-</div>
-                </div>
               </div>
+              <details class="security-details">
+                <summary>Security details</summary>
+                <div class="meta-grid">
+                  <div class="meta-item" style="grid-column: 1 / -1">
+                    <div class="meta-label">TLS certificate fingerprint (SHA-256)</div>
+                    <div class="meta-value" id="settings-cert-fp">-</div>
+                  </div>
+                </div>
+              </details>
             </div>
 
             <div class="card" style="margin-bottom: 16px">
@@ -1495,9 +1516,8 @@
             ><span class="status-dot" id="status-dot"></span
             ><span id="status-server">Starting</span></span
           >
-          <span class="status-endpoint" id="status-endpoint">-</span>
           <span id="status-phones">0 phones online</span>
-          <span class="status-secure" id="status-secure">Encrypted · pinned TLS</span>
+          <span class="status-secure" id="status-secure">Secure connection</span>
         </footer>
       </div>
     </div>

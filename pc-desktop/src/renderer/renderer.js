@@ -404,8 +404,8 @@ const renderState = (state) => {
 
   const trPill = el('sidebar-transport-pill');
   const isDevInsecure = settings.transportMode === 'ws-dev';
-  trPill.textContent = isDevInsecure ? 'ws (dev)' : 'wss';
-  trPill.className = `pill ${isDevInsecure ? 'danger' : 'ok'}`;
+  trPill.textContent = 'ws (dev)';
+  el('sidebar-transport-row').style.display = isDevInsecure ? 'flex' : 'none';
   el('dev-warning-banner').classList.toggle('visible', isDevInsecure);
 
   // Status bar
@@ -413,12 +413,10 @@ const renderState = (state) => {
   statusDot.className = `status-dot ${state.serverStatus === 'running' ? 'ok' : state.serverStatus === 'error' ? 'danger' : ''}`;
   el('status-server').textContent =
     state.serverStatus === 'running' ? 'Server running' : `Server ${state.serverStatus}`;
-  el('status-endpoint').textContent =
-    `${isDevInsecure ? 'ws' : 'wss'}://${(settings.ips && settings.ips[0]) || '127.0.0.1'}:${settings.port}`;
   el('status-phones').textContent =
     `${connectedIds.length} ${connectedIds.length === 1 ? 'phone' : 'phones'} online`;
   const secureEl = el('status-secure');
-  secureEl.textContent = isDevInsecure ? 'Unencrypted · dev mode' : 'Encrypted · pinned TLS';
+  secureEl.textContent = isDevInsecure ? 'Unencrypted · dev mode' : 'Secure connection';
   secureEl.classList.toggle('insecure', isDevInsecure);
   const errBanner = el('server-error-banner');
   const errText = el('server-error-text');
@@ -656,7 +654,7 @@ const renderState = (state) => {
   el('settings-vault-backend').textContent = settings.secretStorageBackend;
   el('settings-cert-fp').textContent = settings.certFingerprint;
   const sBadge = el('settings-transport-badge');
-  sBadge.textContent = isDevInsecure ? 'DEV INSECURE (ws://)' : 'WSS Encrypted';
+  sBadge.textContent = isDevInsecure ? 'Dev mode: not encrypted' : 'Encrypted';
   sBadge.className = `pill ${isDevInsecure ? 'danger' : 'ok'}`;
   el('setting-pairing-enabled').checked = Boolean(settings.pairingEnabled);
   const actions = settings.systemActions || { media: true, volume: true, power: false };
