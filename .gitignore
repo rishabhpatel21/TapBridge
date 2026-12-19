@@ -170,3 +170,8 @@ Pods/
 .DS_Store
 Thumbs.db
 .idea/
+
+# Native module build output (Gradle / Kotlin)
+**/android/build/
+**/android/app/build/
+.kotlin/
