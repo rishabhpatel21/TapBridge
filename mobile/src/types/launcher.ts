@@ -1,6 +1,9 @@
 export type LauncherKind = 'app' | 'website';
 
-export type LauncherCategory = 'work' | 'games' | 'media';
+/** Id of the group a tile belongs to. Groups are user-defined; see services/launcherGroups.ts. */
+export type LauncherCategory = string;
+
+export type LauncherGroup = { id: string; name: string };
 
 export type IconSet = 'Ionicons' | 'MaterialCommunityIcons' | 'FontAwesome5';
 

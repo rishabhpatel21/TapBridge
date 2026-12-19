@@ -5,6 +5,7 @@ import {
   Image,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,6 +18,8 @@ import { AppEntry } from '../types/ws';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
+import type { LauncherGroup } from '../types/launcher';
+import { groupName } from '../services/appPickerGroups';
 import {
   APP_FILTERS,
   AppFilter,
@@ -34,6 +37,13 @@ type Props = {
   error?: string;
   addedIds?: string[];
   runningIds?: string[];
+  /** When given, the picker shows a group chooser and a Remove button on added apps. */
+  groups?: LauncherGroup[];
+  targetGroupId?: string;
+  onTargetGroupChange?: (id: string) => void;
+  /** Group each added app currently shows in (app id -> group id). */
+  addedGroupIds?: Record<string, string>;
+  onRemove?: (app: AppEntry) => void;
   // When false the picker stays open after Add, so several apps can be added.
   closeOnSelect?: boolean;
   onCreateCustom?: () => void;
@@ -54,6 +64,11 @@ export const AppPickerModal = ({
   error,
   addedIds = EMPTY_IDS,
   runningIds = EMPTY_IDS,
+  groups,
+  targetGroupId,
+  onTargetGroupChange,
+  addedGroupIds,
+  onRemove,
   closeOnSelect = true,
   onCreateCustom,
   onClose,
@@ -102,20 +117,41 @@ export const AppPickerModal = ({
       return <Text style={styles.sectionLetter}>{item.letter}</Text>;
     }
     const isAdded = added.has(item.app.id);
+    const canRemove = isAdded && Boolean(onRemove);
+    const addedGroup = isAdded && groups ? groupName(groups, addedGroupIds?.[item.app.id]) : '';
     return (
       <View style={styles.row}>
         <View style={styles.iconWrap}>{renderIcon(item.app)}</View>
-        <Text style={styles.rowTitle} numberOfLines={1}>
-          {item.app.name}
-        </Text>
+        <View style={styles.rowText}>
+          <Text style={styles.rowTitle} numberOfLines={1}>
+            {item.app.name}
+          </Text>
+          {addedGroup ? (
+            <Text style={styles.rowGroup} numberOfLines={1}>
+              In {addedGroup}
+            </Text>
+          ) : null}
+        </View>
         <Pressable
-          onPress={() => onSelect(item.app)}
-          disabled={isAdded}
-          accessibilityLabel={`${isAdded ? 'Added' : 'Add'} ${item.app.name}`}
-          style={[styles.pill, isAdded ? styles.pillAdded : styles.pillAdd]}
+          onPress={() => (canRemove ? onRemove?.(item.app) : onSelect(item.app))}
+          disabled={isAdded && !canRemove}
+          accessibilityLabel={`${canRemove ? 'Remove' : isAdded ? 'Added' : 'Add'} ${item.app.name}`}
+          style={[
+            styles.pill,
+            canRemove ? styles.pillRemove : isAdded ? styles.pillAdded : styles.pillAdd
+          ]}
         >
-          <Text style={[styles.pillText, isAdded ? styles.pillTextAdded : styles.pillTextAdd]}>
-            {isAdded ? 'Added' : 'Add'}
+          <Text
+            style={[
+              styles.pillText,
+              canRemove
+                ? styles.pillTextRemove
+                : isAdded
+                  ? styles.pillTextAdded
+                  : styles.pillTextAdd
+            ]}
+          >
+            {canRemove ? 'Remove' : isAdded ? 'Added' : 'Add'}
           </Text>
         </Pressable>
       </View>
@@ -183,6 +219,31 @@ export const AppPickerModal = ({
             </Pressable>
           ))}
         </View>
+
+        {groups && groups.length > 0 ? (
+          <View style={styles.groupBar}>
+            <Text style={styles.groupLabel}>Add to</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              {groups.map((group) => {
+                const selected = group.id === targetGroupId;
+                return (
+                  <Pressable
+                    key={group.id}
+                    onPress={() => onTargetGroupChange?.(group.id)}
+                    style={[styles.chip, styles.groupChip, selected && styles.chipActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`Add new apps to ${group.name}`}
+                  >
+                    <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                      {group.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
 
         {!showList ? (
           <View style={styles.center}>
@@ -371,7 +432,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     rowTitle: {
       ...typography.subtitle,
-      flex: 1,
       color: colors.textPrimary
     },
     pill: {
@@ -386,6 +446,36 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     pillAdded: {
       backgroundColor: colors.glassStrong
+    },
+    pillRemove: {
+      backgroundColor: 'transparent',
+      borderWidth: 1,
+      borderColor: colors.danger
+    },
+    pillTextRemove: {
+      color: colors.danger
+    },
+    rowText: {
+      flex: 1
+    },
+    rowGroup: {
+      ...typography.caption,
+      color: colors.textSecondary
+    },
+    groupBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.sm
+    },
+    groupLabel: {
+      ...typography.caption,
+      color: colors.textSecondary,
+      textTransform: 'uppercase'
+    },
+    groupChip: {
+      marginRight: spacing.xs
     },
     pillText: {
       ...typography.label

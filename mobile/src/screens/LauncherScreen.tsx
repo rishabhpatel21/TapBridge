@@ -1,17 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import {
-  Animated,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type StyleProp,
-  type ViewStyle
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import DraggableFlatList, { ScaleDecorator } from 'react-native-draggable-flatlist';
+import { ReorderableGrid } from '../components/ReorderableGrid';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../App';
 import { AddEditModal } from '../components/AddEditModal';
@@ -23,6 +14,8 @@ import { ControlsPanel } from '../components/ControlsPanel';
 import { RunningCard } from '../components/RunningCard';
 import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
+import { groupIdsByItem, resolveTargetGroup } from '../services/appPickerGroups';
+import { ManageGroupsModal } from '../components/ManageGroupsModal';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
@@ -30,7 +23,6 @@ import { IconSpec, LauncherCategory, LauncherItem } from '../types/launcher';
 import {
   DEFAULT_CATEGORY,
   filterByCategory,
-  LAUNCHER_CATEGORIES,
   mergeCategoryOrder,
   searchItems
 } from '../services/launcherCategories';
@@ -39,7 +31,6 @@ import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { Ionicons } from '@expo/vector-icons';
 
-const NUM_COLUMNS = 4;
 const RUNNING_POLL_MS = 10_000;
 const KNOWN_APPS_KEY = 'tapbridge_known_apps_v1';
 const AUTO_ADD_APPS = true;
@@ -47,47 +38,20 @@ const defaultAutoIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Launcher'>;
 
-type AnimatedTileProps = {
-  delay: number;
-  style?: StyleProp<ViewStyle>;
-  children: React.ReactNode;
-};
-
-const AnimatedTile = ({ delay, style, children }: AnimatedTileProps) => {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(12)).current;
-
-  useEffect(() => {
-    const animation = Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 200,
-        delay,
-        useNativeDriver: true
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 200,
-        delay,
-        useNativeDriver: true
-      })
-    ]);
-
-    animation.start();
-
-    return () => animation.stop();
-  }, [delay, opacity, translateY]);
-
-  return (
-    <Animated.View style={[style, { opacity, transform: [{ translateY }] }]}>
-      {children}
-    </Animated.View>
-  );
-};
-
 const LauncherScreen = ({ navigation }: Props) => {
-  const { items, loading, upsertItem, updateItem, removeItem, reorderItems } =
-    useLauncherItemsContext();
+  const {
+    items,
+    loading,
+    upsertItem,
+    updateItem,
+    removeItem,
+    reorderItems,
+    groups,
+    addGroup,
+    renameGroup,
+    removeGroup,
+    moveGroup
+  } = useLauncherItemsContext();
   const {
     status,
     connectionPhase,
@@ -119,14 +83,21 @@ const LauncherScreen = ({ navigation }: Props) => {
   const knownAppsRef = useRef<Set<string> | null>(null);
   const [knownLoaded, setKnownLoaded] = useState(false);
 
-  const [activeCategory, setActiveCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
+  const [selectedCategory, setActiveCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
+  const [showGroups, setShowGroups] = useState(false);
+  const [pickerGroupId, setPickerGroupId] = useState<string | null>(null);
+  // The selected group may have just been deleted; fall back to the first one.
+  const activeCategory = groups.some((group) => group.id === selectedCategory)
+    ? selectedCategory
+    : (groups[0]?.id ?? DEFAULT_CATEGORY);
   const [searchOpen, setSearchOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState(false);
   const searching = searchOpen && query.trim().length > 0;
   const gridData = useMemo(
-    () => (searching ? searchItems(items, query) : filterByCategory(items, activeCategory)),
-    [items, activeCategory, searching, query]
+    () => (searching ? searchItems(items, query) : filterByCategory(items, activeCategory, groups)),
+    [items, activeCategory, searching, query, groups]
   );
   const closeSearch = () => {
     setSearchOpen(false);
@@ -245,6 +216,7 @@ const LauncherScreen = ({ navigation }: Props) => {
       navigation.replace('Connection');
       return;
     }
+    setPickerGroupId(null);
     setShowPicker(true);
     if (apps.length === 0) requestApps(false, true);
   };
@@ -256,6 +228,8 @@ const LauncherScreen = ({ navigation }: Props) => {
   };
 
   const addedIds = useMemo(() => items.map((item) => item.id), [items]);
+  const addedGroupIds = useMemo(() => groupIdsByItem(items, groups), [items, groups]);
+  const targetGroupId = resolveTargetGroup(groups, pickerGroupId ?? activeCategory);
 
   const openEdit = (item: LauncherItem) => {
     setEditingItem(item);
@@ -392,30 +366,47 @@ const LauncherScreen = ({ navigation }: Props) => {
             </View>
           ) : (
             <View style={styles.tabs}>
-              {LAUNCHER_CATEGORIES.map(({ id, label }) => {
-                const active = !controlsOpen && id === activeCategory;
-                return (
-                  <Pressable
-                    key={id}
-                    onPress={() => {
-                      setControlsOpen(false);
-                      setActiveCategory(id);
-                    }}
-                    style={[styles.tab, active && styles.tabActive]}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                  >
-                    <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
-                  </Pressable>
-                );
-              })}
-              <Pressable
-                onPress={() => setControlsOpen(true)}
-                style={[styles.tab, controlsOpen && styles.tabActive]}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: controlsOpen }}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.tabsContent}
               >
-                <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>Controls</Text>
+                {groups.map(({ id, name: label }) => {
+                  const active = !controlsOpen && id === activeCategory;
+                  return (
+                    <Pressable
+                      key={id}
+                      onPress={() => {
+                        setEditing(false);
+                        setControlsOpen(false);
+                        setActiveCategory(id);
+                      }}
+                      style={[styles.tab, active && styles.tabActive]}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  onPress={() => setControlsOpen(true)}
+                  style={[styles.tab, controlsOpen && styles.tabActive]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: controlsOpen }}
+                >
+                  <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>
+                    Controls
+                  </Text>
+                </Pressable>
+              </ScrollView>
+              <Pressable
+                onPress={() => setShowGroups(true)}
+                style={styles.manageGroups}
+                accessibilityRole="button"
+                accessibilityLabel="Manage groups"
+              >
+                <Ionicons name="options-outline" size={18} color={colors.textPrimary} />
               </Pressable>
             </View>
           )}
@@ -429,33 +420,25 @@ const LauncherScreen = ({ navigation }: Props) => {
               footnote="This usually takes a few seconds"
             />
           ) : (
-            <DraggableFlatList
-              data={gridData}
-              keyExtractor={(item) => item.id}
-              numColumns={NUM_COLUMNS}
-              onDragEnd={({ data }) => {
-                if (searching) return;
-                reorderItems(mergeCategoryOrder(items, data, activeCategory));
-              }}
+            <ScrollView
               contentContainerStyle={styles.list}
-              columnWrapperStyle={styles.row}
-              renderItem={({ item, getIndex, drag }) => {
-                const index = getIndex() ?? 0;
-                return (
-                  <ScaleDecorator>
-                    <AnimatedTile delay={index * 40} style={styles.tileWrap}>
-                      <LauncherTile
-                        item={item}
-                        index={index}
-                        onPress={() => handleLaunch(item)}
-                        onLongPress={() => openEdit(item)}
-                        onDrag={drag}
-                      />
-                    </AnimatedTile>
-                  </ScaleDecorator>
-                );
-              }}
-              ListEmptyComponent={() => (
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {editing ? (
+                <View style={styles.editBar}>
+                  <Text style={styles.editHint}>Drag to rearrange · tap a tile to edit</Text>
+                  <Pressable
+                    onPress={() => setEditing(false)}
+                    style={styles.doneButton}
+                    accessibilityRole="button"
+                    accessibilityLabel="Done editing"
+                  >
+                    <Text style={styles.doneText}>Done</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {gridData.length === 0 ? (
                 <View style={styles.emptyState}>
                   <Text style={styles.emptyTitle}>
                     {searching ? 'No matches' : 'Nothing in this tab yet'}
@@ -466,8 +449,28 @@ const LauncherScreen = ({ navigation }: Props) => {
                       : 'Use Add apps to create a shortcut, or move one here from Edit.'}
                   </Text>
                 </View>
+              ) : (
+                <ReorderableGrid
+                  items={gridData}
+                  editing={editing && !searching}
+                  onReorder={(next) =>
+                    reorderItems(mergeCategoryOrder(items, next, activeCategory, groups))
+                  }
+                  renderItem={(item) => (
+                    <LauncherTile
+                      item={item}
+                      index={0}
+                      editing={editing && !searching}
+                      onPress={() => (editing ? openEdit(item) : handleLaunch(item))}
+                      onLongPress={() => {
+                        if (!searching) setEditing(true);
+                      }}
+                      onRemove={() => removeItem(item.id)}
+                    />
+                  )}
+                />
               )}
-            />
+            </ScrollView>
           )}
 
           {controlsOpen && !searchOpen ? null : <RunningCard running={runningItems} />}
@@ -514,6 +517,11 @@ const LauncherScreen = ({ navigation }: Props) => {
         addedIds={addedIds}
         runningIds={runningIds}
         closeOnSelect={false}
+        groups={groups}
+        targetGroupId={targetGroupId}
+        onTargetGroupChange={setPickerGroupId}
+        addedGroupIds={addedGroupIds}
+        onRemove={(app) => removeItem(app.id)}
         onCreateCustom={openCustom}
         onClose={() => setShowPicker(false)}
         onRefresh={() => requestApps(true, true)}
@@ -524,7 +532,7 @@ const LauncherScreen = ({ navigation }: Props) => {
             kind: 'app',
             target: app.target,
             icon: app.icon?.dataUri ? { type: 'image', uri: app.icon.dataUri } : defaultAutoIcon,
-            category: activeCategory
+            category: targetGroupId
           })
         }
       />
@@ -546,6 +554,16 @@ const LauncherScreen = ({ navigation }: Props) => {
         }}
       />
 
+      <ManageGroupsModal
+        visible={showGroups}
+        groups={groups}
+        items={items}
+        onClose={() => setShowGroups(false)}
+        onAdd={addGroup}
+        onRename={renameGroup}
+        onRemove={removeGroup}
+        onMove={moveGroup}
+      />
       <SecuritySettingsModal
         visible={showSecurityModal}
         pc={activePc}
@@ -664,8 +682,18 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderColor: colors.outline,
       backgroundColor: colors.glass
     },
+    tabsContent: {
+      flexGrow: 1
+    },
+    manageGroups: {
+      width: 32,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
     tab: {
-      flex: 1,
+      flexGrow: 1,
+      minWidth: 72,
+      paddingHorizontal: spacing.sm,
       alignItems: 'center',
       paddingVertical: spacing.xs,
       borderRadius: radius.pill
@@ -738,12 +766,25 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: spacing.md,
       paddingBottom: 110
     },
-    row: {
-      gap: spacing.sm
-    },
-    tileWrap: {
-      flex: 1,
+    editBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
       marginBottom: spacing.sm
+    },
+    editHint: {
+      ...typography.caption,
+      color: colors.textSecondary
+    },
+    doneButton: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accent
+    },
+    doneText: {
+      ...typography.label,
+      color: colors.onAccent
     },
     emptyState: {
       padding: spacing.xl,

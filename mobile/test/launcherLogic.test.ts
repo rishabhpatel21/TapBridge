@@ -42,7 +42,7 @@ test('parseStoredItems drops bad and duplicate entries but keeps good ones', () 
     item('a'),
     { ...item('b'), kind: 'shell' },
     { ...item('c'), icon: 'nope' },
-    { ...item('d'), category: 'secret' },
+    { ...item('d'), category: 42 },
     { ...item('e'), icon: { set: 'Evil', name: 'x', color: '#000' } },
     item('a', 'duplicate'),
     item('f')

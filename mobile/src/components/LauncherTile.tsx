@@ -10,7 +10,6 @@ import { softShadow } from '../theme/shadow';
 import { Ionicons } from '@expo/vector-icons';
 import { buildWebsiteIcon } from '../utils/website';
 
-const TILE_ASPECT_RATIO = 76 / 94; // matches the Figma Mint tile
 const TILE_RADIUS = 14; // px
 const PRESS_RING_GAP = 4; // px between the tile edge and the ring
 const PRESS_RING_WIDTH = 2; // px
@@ -24,10 +23,12 @@ type Props = {
   index: number;
   onPress: () => void;
   onLongPress: () => void;
-  onDrag?: () => void;
+  /** Edit mode: tiles show a remove badge and can be dragged. */
+  editing?: boolean;
+  onRemove?: () => void;
 };
 
-export const LauncherTile = ({ item, onPress, onLongPress, onDrag }: Props) => {
+export const LauncherTile = ({ item, onPress, onLongPress, editing, onRemove }: Props) => {
   const scale = useSharedValue(1);
   const ringOpacity = useSharedValue(0);
   const { colors } = useTheme();
@@ -71,12 +72,18 @@ export const LauncherTile = ({ item, onPress, onLongPress, onDrag }: Props) => {
       <View style={styles.iconWrap}>
         <Icon icon={displayIcon} size={24} />
       </View>
-      <Text numberOfLines={1} style={styles.label}>
+      <Text numberOfLines={2} style={styles.label}>
         {item.name}
       </Text>
-      {onDrag ? (
-        <Pressable onLongPress={onDrag} style={styles.dragHandle}>
-          <Ionicons name="reorder-three" size={18} color={colors.textSecondary} />
+      {editing && onRemove ? (
+        <Pressable
+          onPress={onRemove}
+          hitSlop={8}
+          style={styles.removeBadge}
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${item.name}`}
+        >
+          <Ionicons name="remove" size={14} color={colors.onAccent} />
         </Pressable>
       ) : null}
     </AnimatedPressable>
@@ -87,7 +94,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     tile: {
       flex: 1,
-      aspectRatio: TILE_ASPECT_RATIO,
       borderRadius: TILE_RADIUS,
       backgroundColor: colors.panel,
       borderWidth: 1,
@@ -122,10 +128,15 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       color: colors.textPrimary,
       textAlign: 'center'
     },
-    dragHandle: {
+    removeBadge: {
       position: 'absolute',
-      right: 2,
-      top: 2,
-      padding: 4
+      top: -6,
+      left: -6,
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      backgroundColor: colors.danger,
+      alignItems: 'center',
+      justifyContent: 'center'
     }
   });
