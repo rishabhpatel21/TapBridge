@@ -295,3 +295,35 @@ test('a PC that cannot change volume answers with an error, not a level', async 
     await finish(ctx);
   }
 });
+
+test('a failing volume command reports why it failed', async () => {
+  const failures: unknown[] = [];
+  const timeout = Object.assign(new Error('Command failed'), { killed: true, code: null });
+  const exec = fakeExec([], () => timeout);
+  const result = await setVolume(40, {
+    platform: 'win32',
+    execFileFn: exec,
+    onFailure: (f) => failures.push(f)
+  });
+  assert.equal(result.ok, false);
+  assert.equal(failures.length, 1);
+  assert.deepEqual(failures[0], {
+    operation: 'set',
+    file: 'powershell.exe',
+    timedOut: true,
+    exitCode: null,
+    detail: 'Command failed'
+  });
+});
+
+test('a failing volume read reports the failure too', async () => {
+  const failures: Array<{ operation: string }> = [];
+  const exec = fakeExec([], () => new Error('boom'));
+  const result = await readVolume({
+    platform: 'linux',
+    execFileFn: exec,
+    onFailure: (f) => failures.push(f)
+  });
+  assert.equal(result.ok, false);
+  assert.equal(failures[0]?.operation, 'get');
+});
