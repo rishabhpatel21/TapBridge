@@ -1,37 +1,35 @@
-import type { LauncherCategory, LauncherItem } from '../types/launcher';
+import type { LauncherCategory, LauncherGroup, LauncherItem } from '../types/launcher';
+import { DEFAULT_GROUPS, groupIdForItem } from './launcherGroups';
 
-export const LAUNCHER_CATEGORIES: { id: LauncherCategory; label: string }[] = [
-  { id: 'work', label: 'Work' },
-  { id: 'games', label: 'Games' },
-  { id: 'media', label: 'Media' }
-];
+export const DEFAULT_CATEGORY: LauncherCategory = DEFAULT_GROUPS[0].id;
 
-export const DEFAULT_CATEGORY: LauncherCategory = 'work';
-
-const isCategory = (value: unknown): value is LauncherCategory =>
-  LAUNCHER_CATEGORIES.some((category) => category.id === value);
-
-// Items saved before categories existed have no value; they live under Work.
-export const itemCategory = (item: LauncherItem): LauncherCategory =>
-  isCategory(item.category) ? item.category : DEFAULT_CATEGORY;
+// Items saved before groups existed have no value; unknown groups fall back to the first group.
+export const itemCategory = (
+  item: LauncherItem,
+  groups: readonly LauncherGroup[] = DEFAULT_GROUPS
+): LauncherCategory => groupIdForItem(item, groups);
 
 export const filterByCategory = (
   items: LauncherItem[],
-  category: LauncherCategory
-): LauncherItem[] => items.filter((item) => itemCategory(item) === category);
+  category: LauncherCategory,
+  groups: readonly LauncherGroup[] = DEFAULT_GROUPS
+): LauncherItem[] => items.filter((item) => itemCategory(item, groups) === category);
 
-// A drag reorders only the visible category. Put the reordered items back
-// into the slots that category occupied so other categories keep their place.
+// A drag reorders only the visible group. Put the reordered items back
+// into the slots that group occupied so other groups keep their place.
 export const mergeCategoryOrder = (
   all: LauncherItem[],
   reordered: LauncherItem[],
-  category: LauncherCategory
+  category: LauncherCategory,
+  groups: readonly LauncherGroup[] = DEFAULT_GROUPS
 ): LauncherItem[] => {
   const queue = [...reordered];
-  return all.map((item) => (itemCategory(item) === category ? (queue.shift() ?? item) : item));
+  return all.map((item) =>
+    itemCategory(item, groups) === category ? (queue.shift() ?? item) : item
+  );
 };
 
-// Case-insensitive match on name or target, across every category.
+// Case-insensitive match on name or target, across every group.
 export const searchItems = (items: LauncherItem[], query: string): LauncherItem[] => {
   const needle = query.trim().toLowerCase();
   if (needle.length === 0) return items;

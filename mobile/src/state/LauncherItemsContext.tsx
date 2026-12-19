@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useMemo } from 'react';
-import { LauncherItem } from '../types/launcher';
+import React, { createContext, useCallback, useContext, useMemo } from 'react';
+import { LauncherGroup, LauncherItem } from '../types/launcher';
 import { useLauncherItems } from '../hooks/useLauncherItems';
+import { useLauncherGroups } from '../hooks/useLauncherGroups';
+import { GroupResult, reassignItemsFromGroup } from '../services/launcherGroups';
 
 type LauncherItemsContextValue = {
   items: LauncherItem[];
@@ -10,15 +12,40 @@ type LauncherItemsContextValue = {
   updateItem: (item: LauncherItem) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
   reorderItems: (items: LauncherItem[]) => Promise<void>;
+  groups: LauncherGroup[];
+  addGroup: (name: string) => Promise<GroupResult>;
+  renameGroup: (id: string, name: string) => Promise<GroupResult>;
+  /** Removes a group; its tiles move to the first remaining group. */
+  removeGroup: (id: string) => Promise<GroupResult>;
+  moveGroup: (from: number, to: number) => Promise<void>;
 };
 
 const LauncherItemsContext = createContext<LauncherItemsContextValue | undefined>(undefined);
 
 export const LauncherItemsProvider = ({ children }: { children: React.ReactNode }) => {
   const value = useLauncherItems();
+  const groupState = useLauncherGroups();
+  const { groups, addGroup, renameGroup, removeGroup, moveGroup } = groupState;
+  const { items, reorderItems } = value;
+
+  const removeGroupAndMoveItems = useCallback(
+    async (id: string): Promise<GroupResult> => {
+      const result = await removeGroup(id);
+      if (result.ok) {
+        await reorderItems(reassignItemsFromGroup(items, id, result.groups[0].id));
+      }
+      return result;
+    },
+    [removeGroup, reorderItems, items]
+  );
 
   const memo = useMemo(
     () => ({
+      groups,
+      addGroup,
+      renameGroup,
+      removeGroup: removeGroupAndMoveItems,
+      moveGroup,
       items: value.items,
       loading: value.loading,
       addItem: value.addItem,
@@ -27,7 +54,7 @@ export const LauncherItemsProvider = ({ children }: { children: React.ReactNode 
       removeItem: value.removeItem,
       reorderItems: value.reorderItems
     }),
-    [value]
+    [value, groups, addGroup, renameGroup, removeGroupAndMoveItems, moveGroup]
   );
 
   return <LauncherItemsContext.Provider value={memo}>{children}</LauncherItemsContext.Provider>;

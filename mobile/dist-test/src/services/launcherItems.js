@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.removeLauncherItem = exports.updateLauncherItem = exports.upsertLauncherItem = exports.parseStoredItems = exports.isLauncherItem = void 0;
 const ICON_SETS = ['Ionicons', 'MaterialCommunityIcons', 'FontAwesome5'];
-const CATEGORIES = ['work', 'games', 'media'];
+const MAX_CATEGORY_LENGTH = 64;
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isIcon = (value) => {
     if (!isObject(value))
@@ -22,7 +22,9 @@ const isLauncherItem = (value) => isObject(value) &&
     typeof value.target === 'string' &&
     isIcon(value.icon) &&
     (value.category === undefined ||
-        (typeof value.category === 'string' && CATEGORIES.includes(value.category)));
+        (typeof value.category === 'string' &&
+            value.category.length > 0 &&
+            value.category.length <= MAX_CATEGORY_LENGTH));
 exports.isLauncherItem = isLauncherItem;
 /**
  * Parses the saved tile list. Returns null when the stored value is not a JSON array,
