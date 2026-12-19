@@ -6,6 +6,7 @@ import { levelFromPosition, shouldSendVolume } from '../services/volumeSlider';
 const TRACK_HEIGHT = 6;
 const KNOB_SIZE = 24;
 const KEYBOARD_STEP = 5;
+const MIN_MEASURED_WIDTH = 1;
 
 type Props = {
   /** Current level from the PC, 0 to 100. */
@@ -31,6 +32,8 @@ export const VolumeSlider = ({ value, disabled, onChange, onCommit }: Props) => 
   handlers.current = { onChange, onCommit };
 
   const moveTo = (pageX: number, final: boolean) => {
+    // Until the track has been measured the position means nothing; sending it would set 0%.
+    if (!(trackWidth.current > MIN_MEASURED_WIDTH)) return;
     const level = levelFromPosition(pageX - trackLeft.current, trackWidth.current);
     latest.current = level;
     setDragLevel(level);
@@ -51,7 +54,7 @@ export const VolumeSlider = ({ value, disabled, onChange, onCommit }: Props) => 
           const pageX = event.nativeEvent.pageX;
           trackRef.current?.measureInWindow((x, _y, width) => {
             trackLeft.current = x;
-            trackWidth.current = width;
+            if (width > MIN_MEASURED_WIDTH) trackWidth.current = width;
             moveTo(pageX, false);
           });
         },

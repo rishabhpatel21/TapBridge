@@ -7,7 +7,9 @@ import { execFile } from 'child_process';
  */
 export const MIN_VOLUME_LEVEL = 0;
 export const MAX_VOLUME_LEVEL = 100;
-export const VOLUME_COMMAND_TIMEOUT_MS = 5_000;
+// PowerShell compiles the audio helper on every call, which can take several seconds on a cold
+// start, so the limit must be generous or the first slider moves fail silently.
+export const VOLUME_COMMAND_TIMEOUT_MS = 20_000;
 
 export type VolumeReading = { level: number | null; muted: boolean | null };
 
@@ -151,10 +153,38 @@ export const parseReading = (platform: NodeJS.Platform, outputs: string[]): Volu
   return parseCsvReading(outputs[0] ?? '');
 };
 
+export type VolumeFailure = {
+  operation: 'get' | 'set';
+  file: string;
+  timedOut: boolean;
+  exitCode: string | number | null;
+  detail: string;
+};
+
 export type VolumeDeps = {
   platform?: NodeJS.Platform;
   execFileFn?: typeof execFile;
   timeoutMs?: number;
+  /** Called with why a volume command failed, so the PC log can show the real cause. */
+  onFailure?: (failure: VolumeFailure) => void;
+};
+
+const MAX_DETAIL_LENGTH = 300;
+
+const describeFailure = (
+  operation: 'get' | 'set',
+  command: VolumeCommand,
+  error: unknown
+): VolumeFailure => {
+  const err = error as { killed?: boolean; signal?: string; code?: string | number; stderr?: unknown; message?: string };
+  const stderr = typeof err.stderr === 'string' ? err.stderr.trim() : '';
+  return {
+    operation,
+    file: command.file,
+    timedOut: err.killed === true || err.signal === 'SIGTERM',
+    exitCode: err.code ?? null,
+    detail: (stderr || err.message || 'unknown error').slice(0, MAX_DETAIL_LENGTH)
+  };
 };
 
 const runForOutput = (command: VolumeCommand, deps: VolumeDeps): Promise<string> => {
@@ -164,9 +194,9 @@ const runForOutput = (command: VolumeCommand, deps: VolumeDeps): Promise<string>
       command.file,
       command.args,
       { timeout: deps.timeoutMs ?? VOLUME_COMMAND_TIMEOUT_MS, windowsHide: true },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
         if (error) {
-          reject(error);
+          reject(Object.assign(error, { stderr: String(stderr ?? '') }));
           return;
         }
         resolve(String(stdout));
@@ -192,7 +222,14 @@ export const readVolume = async (deps: VolumeDeps = {}): Promise<VolumeResult> =
   if (!commands) return UNSUPPORTED;
   try {
     const outputs: string[] = [];
-    for (const command of commands) outputs.push(await runForOutput(command, deps));
+    for (const command of commands) {
+      try {
+        outputs.push(await runForOutput(command, deps));
+      } catch (error) {
+        deps.onFailure?.(describeFailure('get', command, error));
+        throw error;
+      }
+    }
     return { ok: true, reading: parseReading(platform, outputs) };
   } catch {
     return FAILED;
@@ -205,7 +242,8 @@ export const setVolume = async (level: number, deps: VolumeDeps = {}): Promise<V
   if (!command) return UNSUPPORTED;
   try {
     await runForOutput(command, deps);
-  } catch {
+  } catch (error) {
+    deps.onFailure?.(describeFailure('set', command, error));
     return FAILED;
   }
   return readVolume(deps);
