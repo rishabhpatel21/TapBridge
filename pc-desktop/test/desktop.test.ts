@@ -163,8 +163,9 @@ test('renderer shows the pairing code only in its own card and never the fingerp
   const card = html.match(/<div class="code-card"[\s\S]*?<\/div>\s*<\/div>/)?.[0] ?? '';
   assert.ok(card.includes('id="pair-code"'));
   assert.equal(card.includes('pair-fingerprint'), false);
+  // Line endings differ between platforms, so match any whitespace.
   assert.ok(
-    js.includes("pairing.state === 'qr_generated' &&\n    typeof pairing.pairingCode === 'string'")
+    /pairing\.state === 'qr_generated' &&\s+typeof pairing\.pairingCode === 'string'/.test(js)
   );
   assert.ok(js.includes('/^[A-Z0-9]{8}$/.test(pairing.pairingCode)'));
 });
