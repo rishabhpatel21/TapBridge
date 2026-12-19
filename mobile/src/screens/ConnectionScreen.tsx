@@ -17,6 +17,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
 import { formatPairedAt } from '../services/relativeTime';
+import { describePcTrust } from '../services/pcTrust';
 import { PairingQrPayload, SavedPcRecord } from '../types/pairing';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList, 'Connection'>;
@@ -206,8 +207,7 @@ export default function ConnectionScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.heroTitle}>Pair with a PC</Text>
                   <Text style={styles.heroSub}>
-                    Scan the temporary QR code in TapBridge Desktop, verify its certificate
-                    fingerprint, and approve on your PC.
+                    Scan the QR code shown in TapBridge Desktop, then approve this phone on your PC.
                   </Text>
                 </View>
               </View>
@@ -236,9 +236,7 @@ export default function ConnectionScreen() {
                   <Text style={styles.launcherBannerTitle}>
                     Authenticated with {activePc.pcName}
                   </Text>
-                  <Text style={styles.launcherBannerSub}>
-                    Tap to open your PC Launcher Grid ({activePc.useTls ? 'TLS' : 'Dev WS'})
-                  </Text>
+                  <Text style={styles.launcherBannerSub}>Tap to open your launcher</Text>
                 </View>
               </View>
               <Ionicons name="arrow-forward-circle" size={26} color={colors.accent} />
@@ -273,6 +271,9 @@ export default function ConnectionScreen() {
                 const isActive = activePc?.pcId === pc.pcId;
                 const isPcConnected = isActive && status === 'connected';
                 const isPcConnecting = isActive && status === 'connecting';
+                const trust = describePcTrust(pc);
+                const trustColor = colors[trust.tone];
+                const trustLabel = trust.label;
 
                 return (
                   <View key={pc.pcId} style={[styles.pcCard, isActive && styles.pcCardActive]}>
@@ -288,39 +289,27 @@ export default function ConnectionScreen() {
                         <Text style={styles.pcName} numberOfLines={1}>
                           {pc.pcName}
                         </Text>
-                        <Text style={styles.pcEndpoint} numberOfLines={1}>
-                          {pc.useTls ? 'wss://' : 'ws://'}
-                          {pc.ip}:{pc.port}
-                        </Text>
                         <Text style={styles.pcSub} numberOfLines={1}>
                           Last connected: {formatPairedAt(pc.lastConnectedAt)}
                         </Text>
                       </View>
-                      <Pressable style={styles.infoIconBtn} onPress={() => setSecurityTarget(pc)}>
+                      <Pressable
+                        style={styles.infoIconBtn}
+                        onPress={() => setSecurityTarget(pc)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Security details"
+                      >
                         <Ionicons name="shield-checkmark-outline" size={18} color={colors.accent} />
                       </Pressable>
                     </View>
 
                     <View style={styles.pcCardBottom}>
                       <View style={styles.badgeRow}>
-                        <View
-                          style={[
-                            styles.badge,
-                            { borderColor: pc.useTls ? colors.success : colors.warning }
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.badgeText,
-                              { color: pc.useTls ? colors.success : colors.warning }
-                            ]}
-                          >
-                            {pc.useTls ? 'TLS' : 'DEV WS'}
+                        <View style={[styles.badge, { borderColor: trustColor }]}>
+                          <Text style={[styles.badgeText, { color: trustColor }]}>
+                            {trustLabel}
                           </Text>
                         </View>
-                        <Text style={styles.fpText}>
-                          {pc.spkiPin ? `PIN ${pc.spkiPin.slice(0, 12)}…` : 'RE-PAIR REQ'}
-                        </Text>
                       </View>
 
                       <View style={styles.pcActions}>
@@ -429,12 +418,15 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: spacing.sm
+      flexWrap: 'wrap',
+      rowGap: spacing.sm,
+      columnGap: spacing.sm
     },
     brandRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm
+      gap: spacing.sm,
+      flexShrink: 1
     },
     brandMark: {
       width: 38,
@@ -455,7 +447,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     topRight: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.xs
+      gap: spacing.xs,
+      marginLeft: 'auto',
+      flexShrink: 0
     },
     themeToggle: {
       height: 36,
@@ -682,10 +676,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       ...typography.subtitle,
       color: colors.textPrimary
     },
-    pcEndpoint: {
-      ...typography.caption,
-      color: colors.textSecondary
-    },
     pcSub: {
       ...typography.caption,
       color: colors.textSecondary
@@ -723,11 +713,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     badgeText: {
       ...typography.caption
-    },
-    fpText: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      fontFamily: fontFamily.mono
     },
     pcActions: {
       flexDirection: 'row',

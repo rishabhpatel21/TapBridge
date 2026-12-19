@@ -7,6 +7,7 @@ const node_test_1 = __importDefault(require("node:test"));
 const strict_1 = __importDefault(require("node:assert/strict"));
 const node_crypto_1 = __importDefault(require("node:crypto"));
 const qrParser_1 = require("../src/services/qrParser");
+const pcTrust_1 = require("../src/services/pcTrust");
 const cryptoHmac_1 = require("../src/services/cryptoHmac");
 const secureCredentialStore_1 = require("../src/services/secureCredentialStore");
 const savedPcsStore_1 = require("../src/services/savedPcsStore");
@@ -554,4 +555,18 @@ const pickerApps = [
     strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 60 * 60_000, now), '1 hour ago');
     strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(now - 3 * 86_400_000, now), '3 days ago');
     strict_1.default.equal((0, relativeTime_1.formatRelativeTime)(null, now), 'a while ago');
+});
+(0, node_test_1.default)('describePcTrust gives a plain label without exposing pin or address', () => {
+    strict_1.default.deepEqual((0, pcTrust_1.describePcTrust)({ useTls: true, spkiPin: 'abc' }), {
+        label: 'Secure',
+        tone: 'success'
+    });
+    strict_1.default.deepEqual((0, pcTrust_1.describePcTrust)({ useTls: true, spkiPin: '' }), {
+        label: 'Re-pair needed',
+        tone: 'danger'
+    });
+    strict_1.default.deepEqual((0, pcTrust_1.describePcTrust)({ useTls: false, spkiPin: 'abc' }), {
+        label: 'Not encrypted (dev)',
+        tone: 'warning'
+    });
 });

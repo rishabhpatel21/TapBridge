@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parsePairingQr } from '../src/services/qrParser';
+import { describePcTrust } from '../src/services/pcTrust';
 import { hmacSha256Hex } from '../src/services/cryptoHmac';
 import {
   createSecureCredentialStore,
@@ -689,4 +690,19 @@ test('formatRelativeTime describes elapsed time', () => {
   assert.equal(formatRelativeTime(now - 60 * 60_000, now), '1 hour ago');
   assert.equal(formatRelativeTime(now - 3 * 86_400_000, now), '3 days ago');
   assert.equal(formatRelativeTime(null, now), 'a while ago');
+});
+
+test('describePcTrust gives a plain label without exposing pin or address', () => {
+  assert.deepEqual(describePcTrust({ useTls: true, spkiPin: 'abc' }), {
+    label: 'Secure',
+    tone: 'success'
+  });
+  assert.deepEqual(describePcTrust({ useTls: true, spkiPin: '' }), {
+    label: 'Re-pair needed',
+    tone: 'danger'
+  });
+  assert.deepEqual(describePcTrust({ useTls: false, spkiPin: 'abc' }), {
+    label: 'Not encrypted (dev)',
+    tone: 'warning'
+  });
 });
