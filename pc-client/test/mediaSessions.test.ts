@@ -1,0 +1,218 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { execFile } from 'child_process';
+import {
+  COMMAND_ENV,
+  MAX_PLAYERS,
+  PLAYER_ID_ENV,
+  buildControlCommand,
+  buildListCommand,
+  controlPlayer,
+  friendlyAppName,
+  isMediaCommand,
+  isValidPlayerId,
+  listPlayers,
+  normalizePlayers,
+  parsePlayerLines,
+  parsePlayersJson,
+  pickCurrentPlayer
+} from '../src/mediaSessions';
+import { parseClientMessage } from '../src/protocol';
+
+type Call = { file: string; args: string[]; env?: NodeJS.ProcessEnv };
+
+const fakeExec = (calls: Call[], respond: (call: Call) => string | Error) =>
+  ((
+    file: string,
+    args: string[],
+    opts: { env?: NodeJS.ProcessEnv },
+    cb: (e: Error | null, out: string, err: string) => void
+  ) => {
+    const call = { file, args, env: opts.env };
+    calls.push(call);
+    const result = respond(call);
+    setImmediate(() =>
+      result instanceof Error ? cb(result, '', result.message) : cb(null, result, '')
+    );
+  }) as unknown as typeof execFile;
+
+const SPOTIFY = { id: 'Spotify.exe', app: '', title: 'Song', artist: 'Band', state: 'Playing' };
+const CHROME = { id: 'chrome.exe', app: '', title: 'A video', artist: 'Channel', state: 'Paused' };
+
+test('friendly names come from process and package ids', () => {
+  assert.equal(friendlyAppName('Spotify.exe'), 'Spotify');
+  assert.equal(friendlyAppName('SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify'), 'Spotify');
+  assert.equal(friendlyAppName('org.mpris.MediaPlayer2.vlc'), 'Vlc');
+  assert.equal(friendlyAppName(''), 'Player');
+});
+
+test('players are normalized, de-duplicated and capped', () => {
+  const rows = [
+    SPOTIFY,
+    { ...SPOTIFY, title: 'dup' },
+    { id: '', title: 'no id' },
+    { id: 'x'.repeat(500) },
+    null,
+    'text',
+    { id: 'vlc', title: ' a   b ', state: 'weird' }
+  ];
+  const players = normalizePlayers(rows);
+  assert.deepEqual(
+    players.map((p) => p.id),
+    ['Spotify.exe', 'vlc']
+  );
+  assert.equal(players[0].state, 'playing');
+  assert.equal(players[0].app, 'Spotify');
+  assert.equal(players[1].title, 'a b');
+  assert.equal(players[1].state, 'unknown');
+  const many = normalizePlayers(Array.from({ length: 40 }, (_, i) => ({ id: `p${i}` })));
+  assert.equal(many.length, MAX_PLAYERS);
+  assert.deepEqual(normalizePlayers('nope'), []);
+});
+
+test('JSON from the Windows script parses as an array or a single object', () => {
+  assert.equal(parsePlayersJson(JSON.stringify([SPOTIFY, CHROME])).length, 2);
+  assert.equal(parsePlayersJson(JSON.stringify(SPOTIFY)).length, 1);
+  assert.deepEqual(parsePlayersJson('[]'), []);
+  assert.deepEqual(parsePlayersJson('not json'), []);
+  assert.deepEqual(parsePlayersJson('  '), []);
+});
+
+test('playerctl lines parse one player each and skip junk lines', () => {
+  const out = `${JSON.stringify({ id: 'spotify', title: 'T', artist: 'A', state: 'Playing' })}\n{bad\n`;
+  const players = parsePlayerLines(out);
+  assert.equal(players.length, 1);
+  assert.equal(players[0].state, 'playing');
+});
+
+test('the current player is the one playing, else the first', () => {
+  const [a, b] = normalizePlayers([CHROME, SPOTIFY]);
+  assert.equal(pickCurrentPlayer([a, b])?.id, 'Spotify.exe');
+  assert.equal(pickCurrentPlayer([a])?.id, 'chrome.exe');
+  assert.equal(pickCurrentPlayer([]), null);
+});
+
+test('only known commands and sane ids are accepted', () => {
+  for (const ok of ['play_pause', 'play', 'pause', 'next', 'previous']) {
+    assert.equal(isMediaCommand(ok), true, ok);
+  }
+  for (const bad of ['stop', 'volume', '', null, 5, 'next; calc']) {
+    assert.equal(isMediaCommand(bad), false, String(bad));
+  }
+  assert.equal(isValidPlayerId('Spotify.exe'), true);
+  assert.equal(isValidPlayerId(''), false);
+  assert.equal(isValidPlayerId('x'.repeat(201)), false);
+  assert.equal(isValidPlayerId(7), false);
+});
+
+test('the player id never appears in the Windows script text', () => {
+  const evil = "x'; Remove-Item C:\\ -Recurse; '";
+  const spec = buildControlCommand('win32', evil, 'next');
+  assert.ok(spec);
+  const script = Buffer.from(spec.args[spec.args.length - 1], 'base64').toString('utf16le');
+  assert.equal(script.includes('Remove-Item'), false);
+  assert.equal(spec.env?.[PLAYER_ID_ENV], evil);
+  assert.equal(spec.env?.[COMMAND_ENV], 'next');
+});
+
+test('Linux control passes the player as a separate argument', () => {
+  assert.deepEqual(buildControlCommand('linux', 'spotify', 'play_pause'), {
+    file: 'playerctl',
+    args: ['--player', 'spotify', 'play-pause']
+  });
+  assert.equal(buildControlCommand('darwin', 'x', 'next'), null);
+  assert.equal(buildListCommand('darwin'), null);
+  assert.equal(buildControlCommand('linux', '', 'next'), null);
+});
+
+test('listing returns players from the Windows command', async () => {
+  const calls: Call[] = [];
+  const result = await listPlayers({
+    platform: 'win32',
+    execFileFn: fakeExec(calls, () => JSON.stringify([SPOTIFY, CHROME]))
+  });
+  assert.ok(result.ok);
+  assert.equal(result.ok && result.value.length, 2);
+  assert.equal(calls[0].file, 'powershell.exe');
+});
+
+test('listing is unsupported on macOS and reports failures', async () => {
+  const unsupported = await listPlayers({ platform: 'darwin' });
+  assert.equal(unsupported.ok, false);
+  const failures: string[] = [];
+  const failed = await listPlayers({
+    platform: 'win32',
+    execFileFn: fakeExec([], () => new Error('boom')),
+    onFailure: (f) => failures.push(f.operation)
+  });
+  assert.equal(failed.ok, false);
+  assert.deepEqual(failures, ['list']);
+});
+
+test('playerctl with no players is an empty list, not an error', async () => {
+  const result = await listPlayers({
+    platform: 'linux',
+    execFileFn: fakeExec([], () => new Error('No players found'))
+  });
+  assert.deepEqual(result, { ok: true, value: [] });
+});
+
+test('control refuses an id the PC did not report and never runs a command for it', async () => {
+  const calls: Call[] = [];
+  const result = await controlPlayer('ghost.exe', 'next', {
+    platform: 'win32',
+    execFileFn: fakeExec(calls, () => JSON.stringify([SPOTIFY]))
+  });
+  assert.equal(result.ok, false);
+  assert.equal(!result.ok && result.code, 'player_not_found');
+  assert.equal(calls.length, 1); // only the list call
+});
+
+test('control runs the command for a listed player', async () => {
+  const calls: Call[] = [];
+  const result = await controlPlayer('Spotify.exe', 'pause', {
+    platform: 'win32',
+    execFileFn: fakeExec(calls, (call) =>
+      call.env?.[PLAYER_ID_ENV] ? 'ok' : JSON.stringify([SPOTIFY])
+    )
+  });
+  assert.deepEqual(result, { ok: true, value: null });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].env?.[COMMAND_ENV], 'pause');
+});
+
+test('control maps the script outcomes to errors', async () => {
+  const run = (answer: string) =>
+    controlPlayer('Spotify.exe', 'next', {
+      platform: 'win32',
+      execFileFn: fakeExec([], (call) =>
+        call.env?.[PLAYER_ID_ENV] ? answer : JSON.stringify([SPOTIFY])
+      )
+    });
+  const gone = await run('not_found');
+  assert.equal(!gone.ok && gone.code, 'player_not_found');
+  const refused = await run('failed');
+  assert.equal(!refused.ok && refused.code, 'action_failed');
+});
+
+test('protocol validates media messages', () => {
+  assert.deepEqual(parseClientMessage({ type: 'media.list' }), {
+    ok: true,
+    message: { type: 'media.list' }
+  });
+  const good = parseClientMessage({
+    type: 'media.control',
+    payload: { playerId: 'Spotify.exe', command: 'next' }
+  });
+  assert.equal(good.ok, true);
+  for (const payload of [
+    undefined,
+    { playerId: '', command: 'next' },
+    { playerId: 'a', command: 'stop' },
+    { playerId: 5, command: 'next' },
+    { playerId: 'a' }
+  ]) {
+    const res = parseClientMessage({ type: 'media.control', payload });
+    assert.equal(res.ok, false, JSON.stringify(payload));
+  }
+});

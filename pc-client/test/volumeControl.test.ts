@@ -16,6 +16,7 @@ import {
   setVolume
 } from '../src/volumeControl';
 import { ServerConfig, ServerMessage } from '../src/types';
+import type { MediaControl } from '../src/mediaSessions';
 
 type ExecCall = { file: string; args: string[] };
 
@@ -152,7 +153,11 @@ type Fake = {
   set(level: number): Promise<VolumeResult>;
 };
 
-const connect = async (systemActions: ServerConfig['systemActions'], fake: Fake) => {
+const connect = async (
+  systemActions: ServerConfig['systemActions'],
+  fake: Fake,
+  media?: MediaControl
+) => {
   const server = createTapBridgeServer({
     config: { port: 0, insecureDevTransport: true, launchers: [], systemActions },
     host: '127.0.0.1',
@@ -161,7 +166,8 @@ const connect = async (systemActions: ServerConfig['systemActions'], fake: Fake)
     disableAutoRefresh: true,
     quiet: true,
     discoverAppsFn: async () => [],
-    volumeControl: fake
+    volumeControl: fake,
+    mediaControl: media
   });
   await new Promise<void>((resolve) => {
     if (server.wss.address()) resolve();
@@ -326,4 +332,79 @@ test('a failing volume read reports the failure too', async () => {
   });
   assert.equal(result.ok, false);
   assert.equal(failures[0]?.operation, 'get');
+});
+
+const fakeMedia = (calls: string[]): MediaControl => ({
+  list: async () => {
+    calls.push('list');
+    return {
+      ok: true,
+      value: [
+        { id: 'Spotify.exe', app: 'Spotify', title: 'Song', artist: 'Band', state: 'playing' }
+      ]
+    };
+  },
+  control: async (playerId, command) => {
+    calls.push(`control:${playerId}:${command}`);
+    return playerId === 'Spotify.exe'
+      ? { ok: true, value: null }
+      : { ok: false, code: 'player_not_found', message: 'That player is no longer running' };
+  }
+});
+
+test('media messages need authentication', async () => {
+  const calls: string[] = [];
+  const ctx = await connect(undefined, okFake([]), fakeMedia(calls));
+  try {
+    const res = await ctx.send({ type: 'media.list' });
+    assert.equal(res.type, 'error');
+    if (res.type === 'error') assert.equal(res.payload.code, 'unauthorized');
+    assert.deepEqual(calls, []);
+  } finally {
+    await finish(ctx);
+  }
+});
+
+test('an authenticated phone can list and control players', async () => {
+  const calls: string[] = [];
+  const ctx = await connect(undefined, okFake([]), fakeMedia(calls));
+  try {
+    await authenticate(ctx);
+    const listed = await ctx.send({ type: 'media.list' });
+    assert.equal(listed.type, 'media.players');
+    if (listed.type === 'media.players') assert.equal(listed.payload.players[0].app, 'Spotify');
+    const controlled = await ctx.send({
+      type: 'media.control',
+      payload: { playerId: 'Spotify.exe', command: 'pause' }
+    });
+    assert.equal(controlled.type, 'media.players');
+    const missing = await ctx.send({
+      type: 'media.control',
+      payload: { playerId: 'ghost', command: 'next' }
+    });
+    assert.equal(missing.type, 'error');
+    if (missing.type === 'error') assert.equal(missing.payload.code, 'player_not_found');
+    const invalid = await ctx.send({
+      type: 'media.control',
+      payload: { playerId: 'Spotify.exe', command: 'format' }
+    });
+    assert.equal(invalid.type, 'error');
+    assert.deepEqual(calls, ['list', 'control:Spotify.exe:pause', 'list', 'control:ghost:next']);
+  } finally {
+    await finish(ctx);
+  }
+});
+
+test('media control is refused when the owner turned the media group off', async () => {
+  const calls: string[] = [];
+  const ctx = await connect({ media: false }, okFake([]), fakeMedia(calls));
+  try {
+    await authenticate(ctx);
+    const res = await ctx.send({ type: 'media.list' });
+    assert.equal(res.type, 'error');
+    if (res.type === 'error') assert.equal(res.payload.code, 'action_disabled');
+    assert.deepEqual(calls, []);
+  } finally {
+    await finish(ctx);
+  }
 });

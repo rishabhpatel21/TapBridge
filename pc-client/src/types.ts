@@ -1,4 +1,5 @@
 import type { SystemAction, SystemActionsConfig } from './systemActions';
+import type { MediaCommand, MediaPlayer } from './mediaSessions';
 import { DevicePlatform, PairedDeviceRecord } from './deviceRegistry';
 import { PublicPairingStatus } from './pairingManager';
 
@@ -86,7 +87,9 @@ export type ClientMessage =
   | { type: 'list_system_actions' }
   | { type: 'system_action'; payload: { action: SystemAction } }
   | { type: 'volume.get' }
-  | { type: 'volume.set'; payload: { level: number } };
+  | { type: 'volume.set'; payload: { level: number } }
+  | { type: 'media.list' }
+  | { type: 'media.control'; payload: { playerId: string; command: MediaCommand } };
 
 export type LaunchOutcome = 'accepted' | 'failed' | 'unknown';
 
@@ -170,6 +173,7 @@ export type ServerMessage =
   | { type: 'running'; payload: { ids: string[] } }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
+  | { type: 'media.players'; payload: { players: MediaPlayer[] } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };
 
