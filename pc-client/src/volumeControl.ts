@@ -176,7 +176,13 @@ const describeFailure = (
   command: VolumeCommand,
   error: unknown
 ): VolumeFailure => {
-  const err = error as { killed?: boolean; signal?: string; code?: string | number; stderr?: unknown; message?: string };
+  const err = error as {
+    killed?: boolean;
+    signal?: string;
+    code?: string | number;
+    stderr?: unknown;
+    message?: string;
+  };
   const stderr = typeof err.stderr === 'string' ? err.stderr.trim() : '';
   return {
     operation,

@@ -450,7 +450,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const runActionFn =
     options.runSystemActionFn ?? ((action: SystemAction) => runSystemAction(action));
   let lastPowerActionAt = 0;
-  const volumeControl = options.volumeControl ??
+  const volumeControl =
+    options.volumeControl ??
     new VolumeController({
       onFailure: (failure) => logger.warn('volume', 'Volume command failed', failure)
     });
