@@ -1,4 +1,7 @@
 const el = (id) => document.getElementById(id);
+const { cleanPlayers, currentPlayer, describeTrack, playPauseGlyph } = window.TrayMedia;
+const MEDIA_POLL_MS = 3000;
+const VOLUME_SEND_MS = 150;
 const MAX_DEVICES = 4;
 const DATA_PNG = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/;
 
@@ -99,3 +102,89 @@ window.tapbridge.onState(render);
 window.tapbridge.getState().then((res) => {
   if (res && res.state) render(res.state);
 });
+
+// ---- Now playing ----
+let players = [];
+let selectedPlayerId = null;
+let volumeBusy = false;
+let lastVolumeSent = 0;
+
+const renderMedia = () => {
+  const card = el('tray-media');
+  const main = currentPlayer(players, selectedPlayerId);
+  card.hidden = players.length === 0 && el('tray-volume').dataset.available !== 'yes';
+  el('tray-media-app').textContent = main ? main.app : 'Nothing playing';
+  el('tray-media-track').textContent = main ? describeTrack(main) || main.state : '';
+  const glyph = playPauseGlyph(main);
+  const playPause = el('tray-playpause');
+  playPause.textContent = glyph;
+  playPause.setAttribute('aria-label', glyph === '\u23f8' ? 'Pause' : 'Play');
+  for (const id of ['tray-prev', 'tray-playpause', 'tray-next']) el(id).disabled = !main;
+
+  const switcher = el('tray-media-switch');
+  switcher.replaceChildren();
+  switcher.hidden = players.length < 2;
+  for (const player of players) {
+    const chip = make('button', '', player.app);
+    chip.type = 'button';
+    chip.setAttribute('aria-pressed', String(main !== null && main.id === player.id));
+    chip.onclick = () => {
+      selectedPlayerId = player.id;
+      renderMedia();
+    };
+    switcher.appendChild(chip);
+  }
+};
+
+const applyPlayers = (res) => {
+  if (!res || !res.ok || !res.data) return;
+  players = cleanPlayers(res.data.players);
+  renderMedia();
+};
+
+const sendMedia = async (command) => {
+  const main = currentPlayer(players, selectedPlayerId);
+  if (!main) return;
+  applyPlayers(await window.tapbridge.controlMedia(main.id, command));
+};
+
+el('tray-prev').addEventListener('click', () => sendMedia('previous'));
+el('tray-playpause').addEventListener('click', () => sendMedia('play_pause'));
+el('tray-next').addEventListener('click', () => sendMedia('next'));
+
+const applyVolume = (res) => {
+  const slider = el('tray-volume');
+  if (!res || !res.ok || !res.data || typeof res.data.level !== 'number') return;
+  slider.dataset.available = 'yes';
+  if (!volumeBusy) slider.value = String(res.data.level);
+  el('tray-volume-value').textContent = `${res.data.level}%`;
+  renderMedia();
+};
+
+el('tray-volume').addEventListener('input', (event) => {
+  volumeBusy = true;
+  const level = Number(event.target.value);
+  el('tray-volume-value').textContent = `${level}%`;
+  const now = Date.now();
+  if (now - lastVolumeSent < VOLUME_SEND_MS) return;
+  lastVolumeSent = now;
+  window.tapbridge.setVolume(level);
+});
+el('tray-volume').addEventListener('change', async (event) => {
+  const level = Number(event.target.value);
+  applyVolume(await window.tapbridge.setVolume(level));
+  volumeBusy = false;
+});
+
+const refreshMedia = async () => {
+  if (document.hidden) return;
+  const [media, volume] = await Promise.all([
+    window.tapbridge.listMedia(),
+    window.tapbridge.getVolume()
+  ]);
+  applyPlayers(media);
+  applyVolume(volume);
+};
+refreshMedia();
+setInterval(refreshMedia, MEDIA_POLL_MS);
+document.addEventListener('visibilitychange', refreshMedia);

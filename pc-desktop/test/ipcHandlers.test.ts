@@ -331,3 +331,43 @@ test('tray pin accepts only a boolean', async () => {
   }
   assert.deepEqual(calls.pinned, [true, false]);
 });
+
+test('media and volume handlers validate everything before reaching the server', async () => {
+  const { handlers, requests } = setup();
+  const control = handlers['tapbridge:media-control'];
+
+  await control('spotify.exe', 'next');
+  assert.deepEqual(requests.pop(), {
+    action: 'media.control',
+    playerId: 'spotify.exe',
+    command: 'next'
+  });
+
+  for (const [id, command] of [
+    ['', 'next'],
+    ['a'.repeat(300), 'next'],
+    [42, 'next'],
+    ['a', 'format_disk'],
+    ['a', undefined],
+    [undefined, 'play']
+  ]) {
+    const res = (await control(id, command)) as { ok: boolean };
+    assert.equal(res.ok, false, `${String(id).slice(0, 10)}/${String(command)}`);
+  }
+  assert.equal(requests.length, 0);
+
+  await handlers['tapbridge:volume-set'](35);
+  assert.deepEqual(requests.pop(), { action: 'volume.set', level: 35 });
+  for (const level of [-1, 101, 1.5, '40', null, undefined, Number.NaN]) {
+    const res = (await handlers['tapbridge:volume-set'](level)) as { ok: boolean };
+    assert.equal(res.ok, false, String(level));
+  }
+  assert.equal(requests.length, 0);
+
+  await handlers['tapbridge:media-list']();
+  await handlers['tapbridge:volume-get']();
+  assert.deepEqual(
+    requests.map((r) => r.action),
+    ['media.list', 'volume.get']
+  );
+});

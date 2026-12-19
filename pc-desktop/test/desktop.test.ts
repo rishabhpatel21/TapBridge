@@ -156,3 +156,34 @@ test('renderer keeps address and fingerprint inside collapsed Security details',
   assert.equal(html.includes('id="status-endpoint"'), false);
   assert.equal(/<details class="security-details" open/.test(html), false);
 });
+
+test('tray media helpers pick one player and never show both play and pause', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const media = require('../src/renderer/trayMedia.js');
+  const players = media.cleanPlayers([
+    { id: 'a', app: 'Spotify', title: 'Song', artist: 'Band', state: 'paused' },
+    { id: 'a', app: 'Duplicate' },
+    { id: 'b', app: 'Chrome', state: 'playing', title: '', artist: '' },
+    null,
+    { id: '', app: 'Empty' },
+    { id: 'c', state: 'strange' }
+  ]);
+  assert.deepEqual(
+    players.map((p: { id: string }) => p.id),
+    ['a', 'b', 'c']
+  );
+  assert.equal(players[2].app, 'Player');
+  assert.equal(players[2].state, 'unknown');
+  assert.equal(media.cleanPlayers('nope').length, 0);
+
+  assert.equal(media.currentPlayer(players, 'a').id, 'a');
+  assert.equal(media.currentPlayer(players, undefined).id, 'b');
+  assert.equal(media.currentPlayer(players, 'gone').id, 'b');
+  assert.equal(media.currentPlayer([], null), null);
+
+  assert.equal(media.playPauseGlyph(null), '\u25b6');
+  assert.equal(media.playPauseGlyph(players[0]), '\u25b6');
+  assert.equal(media.playPauseGlyph(players[1]), '\u23f8');
+  assert.equal(media.describeTrack(players[0]), 'Song \u00b7 Band');
+  assert.equal(media.describeTrack(players[1]), '');
+});

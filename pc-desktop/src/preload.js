@@ -3,6 +3,11 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('tapbridge', {
   openMain: () => ipcRenderer.invoke('tapbridge:open-main'),
   setTrayPinned: (pinned) => ipcRenderer.invoke('tapbridge:tray-set-pinned', pinned),
+  listMedia: () => ipcRenderer.invoke('tapbridge:media-list'),
+  controlMedia: (playerId, command) =>
+    ipcRenderer.invoke('tapbridge:media-control', playerId, command),
+  getVolume: () => ipcRenderer.invoke('tapbridge:volume-get'),
+  setVolume: (level) => ipcRenderer.invoke('tapbridge:volume-set', level),
   getState: () => ipcRenderer.invoke('tapbridge:get-state'),
   onState: (handler) => {
     const listener = (_event, state) => handler(state);
