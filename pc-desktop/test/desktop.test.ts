@@ -156,3 +156,15 @@ test('renderer keeps address and fingerprint inside collapsed Security details',
   assert.equal(html.includes('id="status-endpoint"'), false);
   assert.equal(/<details class="security-details" open/.test(html), false);
 });
+
+test('renderer shows the pairing code only in its own card and never the fingerprint', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'renderer.js'), 'utf8');
+  const card = html.match(/<div class="code-card"[\s\S]*?<\/div>\s*<\/div>/)?.[0] ?? '';
+  assert.ok(card.includes('id="pair-code"'));
+  assert.equal(card.includes('pair-fingerprint'), false);
+  assert.ok(
+    js.includes("pairing.state === 'qr_generated' &&\n    typeof pairing.pairingCode === 'string'")
+  );
+  assert.ok(js.includes('/^[A-Z0-9]{8}$/.test(pairing.pairingCode)'));
+});

@@ -632,6 +632,18 @@ const renderState = (state) => {
     viewDevicesBtn.style.display = pairing.state === 'paired' ? 'inline-flex' : 'none';
   }
 
+  const codeCard = el('pair-code-card');
+  const showCode =
+    pairing.state === 'qr_generated' &&
+    typeof pairing.pairingCode === 'string' &&
+    /^[A-Z0-9]{8}$/.test(pairing.pairingCode);
+  codeCard.hidden = !showCode;
+  el('pair-code').textContent = showCode
+    ? `${pairing.pairingCode.slice(0, 4)}-${pairing.pairingCode.slice(4)}`
+    : '-';
+  el('pair-code-address').textContent =
+    `${(settings.ips && settings.ips[0]) || '127.0.0.1'}:${settings.port}`;
+
   el('btn-generate-qr').textContent =
     pairing.state === 'qr_generated'
       ? 'Regenerate QR'
