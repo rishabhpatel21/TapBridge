@@ -100,7 +100,8 @@ test('loadConfig rejects malformed configs, duplicate IDs, and invalid configure
     );
     const loaded = loadConfig(okPath);
     assert.equal(loaded.allowUnregistered, false);
-    assert.equal(loaded.allowUnregisteredWebsites, false);
+    assert.equal(loaded.allowUnregisteredWebsites, true);
+    assert.equal(loaded.allowPrivateNetworkWebsites, false);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
