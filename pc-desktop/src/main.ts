@@ -418,6 +418,7 @@ const registerIpcHandlers = () => {
     buildFallbackState,
     pushStateToRenderer,
     showMainWindow,
+    setTrayPinned: (pinned) => trayController?.setPinned(pinned),
     isPackaged: () => app.isPackaged,
     getInsecureDevOverride: () => devInsecureOverride,
     setInsecureDevOverride: (value) => {

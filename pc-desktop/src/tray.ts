@@ -1,7 +1,7 @@
 import { BrowserWindow, Menu, Tray, nativeImage, screen } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import path from 'path';
-import { computePopoverPosition } from './trayPosition';
+import { computePopoverPosition, isClickThatClosedPopover } from './trayPosition';
 
 const POPOVER_WIDTH = 320;
 const POPOVER_HEIGHT = 500;
@@ -19,6 +19,8 @@ export type TrayOptions = {
 export type TrayController = {
   sendState: (state: unknown) => void;
   hidePopover: () => void;
+  /** While pinned the panel stays open when focus moves elsewhere. */
+  setPinned: (pinned: boolean) => void;
   destroy: () => void;
 };
 
@@ -30,6 +32,8 @@ export const createTray = (options: TrayOptions): TrayController => {
 
   let popover: BrowserWindow | null = null;
   let lastState: unknown = null;
+  let pinned = false;
+  let closedByBlurAt: number | null = null;
 
   const ensurePopover = (): BrowserWindow => {
     if (popover && !popover.isDestroyed()) return popover;
@@ -53,7 +57,11 @@ export const createTray = (options: TrayOptions): TrayController => {
     });
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (event) => event.preventDefault());
-    win.on('blur', () => win.hide());
+    win.on('blur', () => {
+      if (pinned) return;
+      closedByBlurAt = Date.now();
+      win.hide();
+    });
     win.webContents.on('did-finish-load', () => {
       if (lastState) win.webContents.send('state-update', lastState);
     });
@@ -68,8 +76,14 @@ export const createTray = (options: TrayOptions): TrayController => {
       win.hide();
       return;
     }
+    if (isClickThatClosedPopover(closedByBlurAt, Date.now())) {
+      closedByBlurAt = null;
+      return;
+    }
     const bounds = tray.getBounds();
-    const display = screen.getDisplayNearestPoint({ x: bounds.x, y: bounds.y });
+    // The click just happened on the tray icon, so the cursor is on the right monitor even when
+    // the icon's own bounds are stale (auto-hiding taskbar).
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const position = computePopoverPosition(
       bounds,
       { width: POPOVER_WIDTH, height: POPOVER_HEIGHT },
@@ -109,6 +123,9 @@ export const createTray = (options: TrayOptions): TrayController => {
       if (popover && !popover.isDestroyed()) popover.webContents.send('state-update', state);
     },
     hidePopover: () => popover?.hide(),
+    setPinned: (value) => {
+      pinned = value;
+    },
     destroy: () => {
       if (popover && !popover.isDestroyed()) popover.destroy();
       tray.destroy();

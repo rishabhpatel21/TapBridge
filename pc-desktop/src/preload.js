@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('tapbridge', {
   openMain: () => ipcRenderer.invoke('tapbridge:open-main'),
+  setTrayPinned: (pinned) => ipcRenderer.invoke('tapbridge:tray-set-pinned', pinned),
   getState: () => ipcRenderer.invoke('tapbridge:get-state'),
   onState: (handler) => {
     const listener = (_event, state) => handler(state);
