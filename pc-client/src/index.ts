@@ -53,8 +53,8 @@ import {
 } from './ownerSettings';
 import { createLoggerFromEnv } from './logger';
 import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
-import { VolumeController, VolumeResult } from './volumeControl';
-import { MediaControl, createMediaControl } from './mediaSessions';
+import { VolumeController, VolumeResult, isValidVolumeLevel } from './volumeControl';
+import { MediaControl, createMediaControl, isMediaCommand, isValidPlayerId } from './mediaSessions';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
@@ -1186,6 +1186,50 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     }
   };
 
+  /**
+   * Control actions that wait on the PC (media and volume). The desktop app's tray uses them.
+   * They are for the PC owner, so they skip the phone-facing on/off switches. Arguments are
+   * validated here as well, because this channel is also reachable from tests and tools.
+   */
+  const handleControlRequestAsync = async (
+    req: ControlRequest
+  ): Promise<{ ok: boolean; data?: unknown; error?: string }> => {
+    switch (req.action) {
+      case 'media.list': {
+        const listed = await mediaControl.list();
+        return listed.ok
+          ? { ok: true, data: { players: listed.value } }
+          : { ok: false, error: listed.message };
+      }
+      case 'media.control': {
+        if (!isValidPlayerId(req.playerId) || !isMediaCommand(req.command)) {
+          return { ok: false, error: 'Invalid media request' };
+        }
+        const controlled = await mediaControl.control(req.playerId, req.command);
+        if (!controlled.ok) return { ok: false, error: controlled.message };
+        const listed = await mediaControl.list();
+        return listed.ok
+          ? { ok: true, data: { players: listed.value } }
+          : { ok: false, error: listed.message };
+      }
+      case 'volume.get':
+      case 'volume.set': {
+        if (req.action === 'volume.set' && !isValidVolumeLevel(req.level)) {
+          return { ok: false, error: 'Invalid volume level' };
+        }
+        const result =
+          req.action === 'volume.set'
+            ? await volumeControl.set(req.level)
+            : await volumeControl.get();
+        return result.ok
+          ? { ok: true, data: result.reading }
+          : { ok: false, error: result.message };
+      }
+      default:
+        return handleControlRequest(req);
+    }
+  };
+
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
   if (!options.disableAutoRefresh) {
     void getDiscoveredApps(true).catch((error) => {
@@ -1227,6 +1271,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     pairingManager,
     authMiddleware,
     handleControlRequest,
+    handleControlRequestAsync,
     getDesktopStateSnapshot,
     close
   };
@@ -1240,16 +1285,17 @@ if (require.main === module) {
         if (!msg || typeof msg !== 'object') return;
         const req = msg as ControlRequest;
         if (!req.requestId || !req.action) return;
-        const res = server.handleControlRequest(req);
-        try {
-          process.send?.({
-            type: 'control.response',
-            requestId: req.requestId,
-            ...res
-          });
-        } catch {
-          // ignore IPC error
-        }
+        void server.handleControlRequestAsync(req).then((res) => {
+          try {
+            process.send?.({
+              type: 'control.response',
+              requestId: req.requestId,
+              ...res
+            });
+          } catch {
+            // ignore IPC error
+          }
+        });
       });
     }
     process.on('uncaughtException', (error) => {

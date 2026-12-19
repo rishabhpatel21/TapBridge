@@ -226,7 +226,11 @@ export type ControlRequest =
         systemActions?: SystemActionsConfig;
       };
     }
-  | { requestId: string; action: 'server.shutdown' };
+  | { requestId: string; action: 'server.shutdown' }
+  | { requestId: string; action: 'media.list' }
+  | { requestId: string; action: 'media.control'; playerId: string; command: MediaCommand }
+  | { requestId: string; action: 'volume.get' }
+  | { requestId: string; action: 'volume.set'; level: number };
 
 export type DesktopStateSnapshot = {
   serverStatus: 'starting' | 'running' | 'error' | 'stopped';
