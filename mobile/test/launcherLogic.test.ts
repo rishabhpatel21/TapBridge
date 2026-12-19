@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultItems } from '../src/data/defaultItems';
 import {
   isLauncherItem,
   parseStoredItems,
@@ -20,11 +19,6 @@ const item = (id: string, name = id): LauncherItem => ({
   kind: 'app',
   target: id,
   icon: { set: 'Ionicons', name: 'apps', color: '#fff' }
-});
-
-test('the bundled default tiles are all valid with unique ids', () => {
-  assert.ok(defaultItems.every(isLauncherItem));
-  assert.equal(new Set(defaultItems.map((i) => i.id)).size, defaultItems.length);
 });
 
 test('parseStoredItems round-trips a saved list', () => {

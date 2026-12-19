@@ -5,7 +5,6 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 const node_test_1 = __importDefault(require("node:test"));
 const strict_1 = __importDefault(require("node:assert/strict"));
-const defaultItems_1 = require("../src/data/defaultItems");
 const launcherItems_1 = require("../src/services/launcherItems");
 const pairingSteps_1 = require("../src/services/pairingSteps");
 const relativeTime_1 = require("../src/services/relativeTime");
@@ -16,10 +15,6 @@ const item = (id, name = id) => ({
     kind: 'app',
     target: id,
     icon: { set: 'Ionicons', name: 'apps', color: '#fff' }
-});
-(0, node_test_1.default)('the bundled default tiles are all valid with unique ids', () => {
-    strict_1.default.ok(defaultItems_1.defaultItems.every(launcherItems_1.isLauncherItem));
-    strict_1.default.equal(new Set(defaultItems_1.defaultItems.map((i) => i.id)).size, defaultItems_1.defaultItems.length);
 });
 (0, node_test_1.default)('parseStoredItems round-trips a saved list', () => {
     const saved = [item('a'), { ...item('b'), kind: 'website', category: 'media' }];

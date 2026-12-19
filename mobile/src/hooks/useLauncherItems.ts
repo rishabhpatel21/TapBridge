@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LauncherItem } from '../types/launcher';
-import { defaultItems } from '../data/defaultItems';
 import {
   parseStoredItems,
   removeLauncherItem,
@@ -10,6 +9,8 @@ import {
 } from '../services/launcherItems';
 
 const STORAGE_KEY = 'tapbridge_launcher_items_v1';
+// A fresh install starts empty; the owner adds their own apps and links.
+const EMPTY_ITEMS: LauncherItem[] = [];
 
 export const useLauncherItems = () => {
   const [items, setItems] = useState<LauncherItem[]>([]);
@@ -25,11 +26,11 @@ export const useLauncherItems = () => {
         if (stored) {
           setItems(stored);
         } else {
-          setItems(defaultItems);
-          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(defaultItems));
+          setItems(EMPTY_ITEMS);
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(EMPTY_ITEMS));
         }
       } catch {
-        setItems(defaultItems);
+        setItems(EMPTY_ITEMS);
       } finally {
         if (mounted) setLoading(false);
       }
