@@ -1,0 +1,321 @@
+import { execFile } from 'child_process';
+
+/**
+ * Per-player media control. Lists what is playing on the PC (Spotify, a browser tab on YouTube,
+ * and so on) and lets the phone pause, skip or resume one specific player. The phone only ever
+ * sends a player id and one of a fixed set of commands; the id is checked against the live list
+ * and handed to the OS command as an argument or environment variable, never as script text.
+ */
+export const MEDIA_COMMANDS = ['play_pause', 'play', 'pause', 'next', 'previous'] as const;
+export type MediaCommand = (typeof MEDIA_COMMANDS)[number];
+
+export type MediaPlayState = 'playing' | 'paused' | 'stopped' | 'unknown';
+
+export type MediaPlayer = {
+  id: string;
+  /** Friendly app name, such as "Spotify" or "Chrome". */
+  app: string;
+  title: string;
+  artist: string;
+  state: MediaPlayState;
+};
+
+export type MediaResult<T> =
+  | { ok: true; value: T }
+  | {
+      ok: false;
+      code: 'unsupported_platform' | 'action_failed' | 'player_not_found';
+      message: string;
+    };
+
+export const MEDIA_COMMAND_TIMEOUT_MS = 15_000;
+export const MAX_PLAYERS = 12;
+const MAX_TEXT_LENGTH = 120;
+const MAX_ID_LENGTH = 200;
+/** Env var that carries the chosen player id into the Windows script. */
+export const PLAYER_ID_ENV = 'TAPBRIDGE_PLAYER_ID';
+export const COMMAND_ENV = 'TAPBRIDGE_MEDIA_COMMAND';
+
+export const isMediaCommand = (value: unknown): value is MediaCommand =>
+  typeof value === 'string' && (MEDIA_COMMANDS as readonly string[]).includes(value);
+
+export const isValidPlayerId = (value: unknown): value is string =>
+  typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH;
+
+const clip = (value: unknown): string =>
+  (typeof value === 'string' ? value : '').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT_LENGTH);
+
+/** "Spotify.exe" -> "Spotify"; "org.mpris.MediaPlayer2.spotify" -> "Spotify"; packaged ids too. */
+export const friendlyAppName = (id: string): string => {
+  const last = id.split(/[!\\/]/).pop() ?? id;
+  const base =
+    last
+      .replace(/\.exe$/i, '')
+      .split('.')
+      .pop() ?? last;
+  const cleaned = base.replace(/[_-]+/g, ' ').trim();
+  if (!cleaned) return 'Player';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+};
+
+const toState = (value: unknown): MediaPlayState => {
+  const text = typeof value === 'string' ? value.toLowerCase() : '';
+  if (text === 'playing') return 'playing';
+  if (text === 'paused') return 'paused';
+  if (text === 'stopped' || text === 'closed') return 'stopped';
+  return 'unknown';
+};
+
+/** Turns the raw rows from the OS command into safe, bounded players. Bad rows are dropped. */
+export const normalizePlayers = (rows: unknown): MediaPlayer[] => {
+  if (!Array.isArray(rows)) return [];
+  const seen = new Set<string>();
+  const players: MediaPlayer[] = [];
+  for (const row of rows) {
+    if (typeof row !== 'object' || row === null) continue;
+    const entry = row as Record<string, unknown>;
+    if (!isValidPlayerId(entry.id) || seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    players.push({
+      id: entry.id,
+      app: clip(entry.app) || friendlyAppName(entry.id),
+      title: clip(entry.title),
+      artist: clip(entry.artist),
+      state: toState(entry.state)
+    });
+    if (players.length >= MAX_PLAYERS) break;
+  }
+  return players;
+};
+
+/** Parses command output that is either a JSON array or a single JSON object. */
+export const parsePlayersJson = (output: string): MediaPlayer[] => {
+  const text = output.trim();
+  if (!text) return [];
+  try {
+    const data: unknown = JSON.parse(text);
+    return normalizePlayers(Array.isArray(data) ? data : [data]);
+  } catch {
+    return [];
+  }
+};
+
+/** The player the phone should treat as "current": the first one playing, else the first. */
+export const pickCurrentPlayer = (players: readonly MediaPlayer[]): MediaPlayer | null =>
+  players.find((player) => player.state === 'playing') ?? players[0] ?? null;
+
+// ---------------------------------------------------------------- Windows (SMTC)
+
+const WINDOWS_PRELUDE = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
+  $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
+function Wait-Op($op, $type) {
+  $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
+  $task.Wait(-1) | Out-Null
+  $task.Result
+}
+[void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
+$manager = Wait-Op ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+`;
+
+const WINDOWS_LIST_BODY = `
+$rows = @()
+foreach ($s in $manager.GetSessions()) {
+  $props = Wait-Op ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+  $rows += [pscustomobject]@{
+    id = $s.SourceAppUserModelId
+    app = ''
+    title = $props.Title
+    artist = $props.Artist
+    state = $s.GetPlaybackInfo().PlaybackStatus.ToString()
+  }
+}
+ConvertTo-Json -InputObject @($rows) -Compress
+`;
+
+const WINDOWS_CONTROL_BODY = `
+$wanted = $env:${PLAYER_ID_ENV}
+$command = $env:${COMMAND_ENV}
+$target = $null
+foreach ($s in $manager.GetSessions()) { if ($s.SourceAppUserModelId -ceq $wanted) { $target = $s } }
+if ($null -eq $target) { Write-Output 'not_found'; exit 0 }
+$ok = switch ($command) {
+  'play_pause' { Wait-Op ($target.TryTogglePlayPauseAsync()) ([bool]) }
+  'play' { Wait-Op ($target.TryPlayAsync()) ([bool]) }
+  'pause' { Wait-Op ($target.TryPauseAsync()) ([bool]) }
+  'next' { Wait-Op ($target.TrySkipNextAsync()) ([bool]) }
+  'previous' { Wait-Op ($target.TrySkipPreviousAsync()) ([bool]) }
+}
+if ($ok) { Write-Output 'ok' } else { Write-Output 'failed' }
+`;
+
+export type MediaCommandSpec = { file: string; args: string[]; env?: Record<string, string> };
+
+const encodedPowershell = (body: string, env?: Record<string, string>): MediaCommandSpec => ({
+  file: 'powershell.exe',
+  args: [
+    '-NoProfile',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-EncodedCommand',
+    Buffer.from(WINDOWS_PRELUDE + body, 'utf16le').toString('base64')
+  ],
+  env
+});
+
+export const buildListCommand = (platform: NodeJS.Platform): MediaCommandSpec | null => {
+  if (platform === 'win32') return encodedPowershell(WINDOWS_LIST_BODY);
+  if (platform === 'linux') {
+    return {
+      file: 'playerctl',
+      args: [
+        '--all-players',
+        'metadata',
+        '--format',
+        '{"id":"{{playerName}}","app":"{{playerName}}","title":"{{markup_escape(title)}}","artist":"{{markup_escape(artist)}}","state":"{{status}}"}'
+      ]
+    };
+  }
+  return null;
+};
+
+export const buildControlCommand = (
+  platform: NodeJS.Platform,
+  playerId: string,
+  command: MediaCommand
+): MediaCommandSpec | null => {
+  if (!isValidPlayerId(playerId)) return null;
+  if (platform === 'win32') {
+    return encodedPowershell(WINDOWS_CONTROL_BODY, {
+      [PLAYER_ID_ENV]: playerId,
+      [COMMAND_ENV]: command
+    });
+  }
+  if (platform === 'linux') {
+    const verb = command === 'play_pause' ? 'play-pause' : command;
+    return { file: 'playerctl', args: ['--player', playerId, verb] };
+  }
+  return null;
+};
+
+/** playerctl prints one JSON object per line, one per player. */
+export const parsePlayerLines = (output: string): MediaPlayer[] => {
+  const rows: unknown[] = [];
+  for (const line of output.split('\n')) {
+    const text = line.trim();
+    if (!text) continue;
+    try {
+      rows.push(JSON.parse(text));
+    } catch {
+      // Skip lines that are not JSON (for example a title containing a quote).
+    }
+  }
+  return normalizePlayers(rows);
+};
+
+// ---------------------------------------------------------------- Runner
+
+export type MediaDeps = {
+  platform?: NodeJS.Platform;
+  execFileFn?: typeof execFile;
+  timeoutMs?: number;
+  onFailure?: (info: { operation: 'list' | 'control'; detail: string }) => void;
+};
+
+const UNSUPPORTED = {
+  ok: false,
+  code: 'unsupported_platform',
+  message: 'Per-app media control is not supported on this PC'
+} as const;
+
+const runCommand = (spec: MediaCommandSpec, deps: MediaDeps): Promise<string> => {
+  const run = deps.execFileFn ?? execFile;
+  return new Promise((resolve, reject) => {
+    run(
+      spec.file,
+      spec.args,
+      {
+        timeout: deps.timeoutMs ?? MEDIA_COMMAND_TIMEOUT_MS,
+        windowsHide: true,
+        env: spec.env ? { ...process.env, ...spec.env } : process.env
+      },
+      (error, stdout, stderr) => {
+        if (error) {
+          reject(Object.assign(error, { stderr: String(stderr ?? '') }));
+          return;
+        }
+        resolve(String(stdout));
+      }
+    );
+  });
+};
+
+const failureDetail = (error: unknown): string => {
+  const err = error as { message?: string; stderr?: string };
+  return (err.stderr?.trim() || err.message || 'unknown error').slice(0, 300);
+};
+
+export const listPlayers = async (deps: MediaDeps = {}): Promise<MediaResult<MediaPlayer[]>> => {
+  const platform = deps.platform ?? process.platform;
+  const spec = buildListCommand(platform);
+  if (!spec) return UNSUPPORTED;
+  try {
+    const output = await runCommand(spec, deps);
+    const players = platform === 'linux' ? parsePlayerLines(output) : parsePlayersJson(output);
+    return { ok: true, value: players };
+  } catch (error) {
+    // playerctl exits non-zero when nothing is playing; that is an empty list, not a failure.
+    if (platform === 'linux' && /No players found/i.test(failureDetail(error))) {
+      return { ok: true, value: [] };
+    }
+    deps.onFailure?.({ operation: 'list', detail: failureDetail(error) });
+    return { ok: false, code: 'action_failed', message: 'The PC could not read media players' };
+  }
+};
+
+export const controlPlayer = async (
+  playerId: string,
+  command: MediaCommand,
+  deps: MediaDeps = {}
+): Promise<MediaResult<null>> => {
+  const platform = deps.platform ?? process.platform;
+  if (!buildListCommand(platform)) return UNSUPPORTED;
+  // The id must be one the PC just reported, so nothing else ever reaches the OS command.
+  const listed = await listPlayers(deps);
+  if (!listed.ok) return listed;
+  if (!listed.value.some((player) => player.id === playerId)) {
+    return { ok: false, code: 'player_not_found', message: 'That player is no longer running' };
+  }
+  const spec = buildControlCommand(platform, playerId, command);
+  if (!spec) return UNSUPPORTED;
+  try {
+    const output = (await runCommand(spec, deps)).trim();
+    if (output === 'not_found') {
+      return { ok: false, code: 'player_not_found', message: 'That player is no longer running' };
+    }
+    if (output === 'failed') {
+      return {
+        ok: false,
+        code: 'action_failed',
+        message: 'That player did not accept the command'
+      };
+    }
+    return { ok: true, value: null };
+  } catch (error) {
+    deps.onFailure?.({ operation: 'control', detail: failureDetail(error) });
+    return { ok: false, code: 'action_failed', message: 'The PC could not control that player' };
+  }
+};
+
+export type MediaControl = {
+  list(): Promise<MediaResult<MediaPlayer[]>>;
+  control(playerId: string, command: MediaCommand): Promise<MediaResult<null>>;
+};
+
+export const createMediaControl = (deps: MediaDeps = {}): MediaControl => ({
+  list: () => listPlayers(deps),
+  control: (playerId, command) => controlPlayer(playerId, command, deps)
+});

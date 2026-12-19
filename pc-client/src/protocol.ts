@@ -1,6 +1,7 @@
 import { ClientMessage } from './types';
 import { isSystemAction } from './systemActions';
 import { isValidVolumeLevel } from './volumeControl';
+import { isMediaCommand, isValidPlayerId } from './mediaSessions';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -123,6 +124,27 @@ export const parseClientMessage = (
       return { ok: false, error: 'Invalid volume level' };
     }
     return { ok: true, message: { type: 'volume.set', payload: { level: value.payload.level } } };
+  }
+
+  if (type === 'media.list') {
+    return { ok: true, message: { type: 'media.list' } };
+  }
+
+  if (type === 'media.control') {
+    if (
+      !isObject(value.payload) ||
+      !isValidPlayerId(value.payload.playerId) ||
+      !isMediaCommand(value.payload.command)
+    ) {
+      return { ok: false, error: 'Invalid media command' };
+    }
+    return {
+      ok: true,
+      message: {
+        type: 'media.control',
+        payload: { playerId: value.payload.playerId, command: value.payload.command }
+      }
+    };
   }
 
   if (type === 'launch') {

@@ -54,6 +54,7 @@ import {
 import { createLoggerFromEnv } from './logger';
 import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
 import { VolumeController, VolumeResult } from './volumeControl';
+import { MediaControl, createMediaControl } from './mediaSessions';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
@@ -175,6 +176,7 @@ export type TapBridgeServerOptions = {
   executeLauncherFn?: (launcher: ResolvedLauncher) => Promise<LaunchResult>;
   runSystemActionFn?: (action: SystemAction) => Promise<SystemActionResult>;
   volumeControl?: { get(): Promise<VolumeResult>; set(level: number): Promise<VolumeResult> };
+  mediaControl?: MediaControl;
   host?: string;
   port?: number;
   disableAutoRefresh?: boolean;
@@ -454,6 +456,12 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     options.volumeControl ??
     new VolumeController({
       onFailure: (failure) => logger.warn('volume', 'Volume command failed', failure)
+    });
+
+  const mediaControl =
+    options.mediaControl ??
+    createMediaControl({
+      onFailure: (failure) => logger.warn('media', 'Media command failed', failure)
     });
 
   const APP_CACHE_TTL_MS = 60_000;
@@ -850,6 +858,34 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           return;
         }
         sendMessage(socket, { type: 'volume.level', payload: result.reading });
+        return;
+      }
+
+      if (message.type === 'media.list' || message.type === 'media.control') {
+        if (!isActionEnabled('media.play_pause', systemActionsConfig)) {
+          sendError(socket, 'This action is turned off on the PC', 'action_disabled');
+          return;
+        }
+        if (message.type === 'media.control') {
+          const controlled = await mediaControl.control(
+            message.payload.playerId,
+            message.payload.command
+          );
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
+            return;
+          }
+          if (!controlled.ok) {
+            sendError(socket, controlled.message, controlled.code);
+            return;
+          }
+        }
+        const listed = await mediaControl.list();
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+        if (!listed.ok) {
+          sendError(socket, listed.message, listed.code);
+          return;
+        }
+        sendMessage(socket, { type: 'media.players', payload: { players: listed.value } });
         return;
       }
 
