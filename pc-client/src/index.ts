@@ -134,7 +134,9 @@ export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
   return {
     ...parsed,
     allowUnregistered: false,
-    allowUnregisteredWebsites: parsed.allowUnregisteredWebsites === true,
+    // Ordinary public websites are allowed unless the owner turns them off.
+    // Private-network addresses stay blocked unless allowPrivateNetworkWebsites is set.
+    allowUnregisteredWebsites: parsed.allowUnregisteredWebsites !== false,
     allowPrivateNetworkWebsites: parsed.allowPrivateNetworkWebsites === true
   };
 };
