@@ -14,6 +14,7 @@ import { ControlsPanel } from '../components/ControlsPanel';
 import { RunningCard } from '../components/RunningCard';
 import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
+import { groupIdsByItem, resolveTargetGroup } from '../services/appPickerGroups';
 import { ManageGroupsModal } from '../components/ManageGroupsModal';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
@@ -84,6 +85,7 @@ const LauncherScreen = ({ navigation }: Props) => {
 
   const [selectedCategory, setActiveCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
   const [showGroups, setShowGroups] = useState(false);
+  const [pickerGroupId, setPickerGroupId] = useState<string | null>(null);
   // The selected group may have just been deleted; fall back to the first one.
   const activeCategory = groups.some((group) => group.id === selectedCategory)
     ? selectedCategory
@@ -214,6 +216,7 @@ const LauncherScreen = ({ navigation }: Props) => {
       navigation.replace('Connection');
       return;
     }
+    setPickerGroupId(null);
     setShowPicker(true);
     if (apps.length === 0) requestApps(false, true);
   };
@@ -225,6 +228,8 @@ const LauncherScreen = ({ navigation }: Props) => {
   };
 
   const addedIds = useMemo(() => items.map((item) => item.id), [items]);
+  const addedGroupIds = useMemo(() => groupIdsByItem(items, groups), [items, groups]);
+  const targetGroupId = resolveTargetGroup(groups, pickerGroupId ?? activeCategory);
 
   const openEdit = (item: LauncherItem) => {
     setEditingItem(item);
@@ -512,6 +517,11 @@ const LauncherScreen = ({ navigation }: Props) => {
         addedIds={addedIds}
         runningIds={runningIds}
         closeOnSelect={false}
+        groups={groups}
+        targetGroupId={targetGroupId}
+        onTargetGroupChange={setPickerGroupId}
+        addedGroupIds={addedGroupIds}
+        onRemove={(app) => removeItem(app.id)}
         onCreateCustom={openCustom}
         onClose={() => setShowPicker(false)}
         onRefresh={() => requestApps(true, true)}
@@ -522,7 +532,7 @@ const LauncherScreen = ({ navigation }: Props) => {
             kind: 'app',
             target: app.target,
             icon: app.icon?.dataUri ? { type: 'image', uri: app.icon.dataUri } : defaultAutoIcon,
-            category: activeCategory
+            category: targetGroupId
           })
         }
       />
