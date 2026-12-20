@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,6 +20,7 @@ import { buildWebsiteIcon } from '../utils/website';
 import { POPULAR_SITES } from '../services/popularSites';
 import { normalizeWebsiteTarget } from '../services/websiteTarget';
 import { useConnectionContext } from '../state/ConnectionContext';
+import { AnimatedModal } from './AnimatedModal';
 import { AppPickerModal } from './AppPickerModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 
@@ -149,9 +148,7 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
   }, [kind, target, iconTouched]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide">
-      {/* Padding on both platforms: Android runs edge-to-edge, so the OS no longer resizes the window. */}
-      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
+    <AnimatedModal visible={visible} onClose={onClose} variant="sheet">
         <View style={styles.sheet}>
           <View style={styles.handle} />
           <ScrollView
@@ -314,7 +311,6 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
             ) : null}
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
 
       <IconPicker
         visible={showIconPicker}
@@ -335,17 +331,12 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
         onRefresh={() => requestApps(true, true)}
         onSelect={handleSelectApp}
       />
-    </Modal>
+    </AnimatedModal>
   );
 };
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: {
-      flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.5)',
-      justifyContent: 'flex-end'
-    },
     sheet: {
       backgroundColor: colors.panel,
       borderTopLeftRadius: radius.xxl,

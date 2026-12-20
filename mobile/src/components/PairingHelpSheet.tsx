@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -17,8 +18,7 @@ export const PairingHelpSheet = ({ visible, onClose }: Props) => {
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close help" />
+    <AnimatedModal visible={visible} onClose={onClose} variant="sheet" closeLabel="Close help">
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.md }]}>
         <View style={styles.handle} />
         <Text style={styles.title}>How pairing works</Text>
@@ -35,13 +35,12 @@ export const PairingHelpSheet = ({ visible, onClose }: Props) => {
         </Pressable>
         <Text style={styles.note}>{PAIRING_HELP_NOTE}</Text>
       </View>
-    </Modal>
+    </AnimatedModal>
   );
 };
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.55)' },
     sheet: {
       padding: spacing.lg,
       gap: spacing.sm,

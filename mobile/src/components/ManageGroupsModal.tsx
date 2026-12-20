@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  KeyboardAvoidingView,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { LauncherGroup, LauncherItem } from '../types/launcher';
 import { GroupResult, MAX_GROUPS, MAX_GROUP_NAME_LENGTH } from '../services/launcherGroups';
 import { itemCategory } from '../services/launcherCategories';
+import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -170,8 +169,7 @@ export const ManageGroupsModal = ({
   }, [items, groups]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
+    <AnimatedModal visible={visible} onClose={onClose} variant="sheet">
         <View style={styles.sheet}>
           <View style={styles.handle} />
           <View style={styles.header}>
@@ -226,14 +224,12 @@ export const ManageGroupsModal = ({
             </Text>
           </ScrollView>
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+    </AnimatedModal>
   );
 };
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
     sheet: {
       backgroundColor: colors.panel,
       borderTopLeftRadius: radius.xxl,

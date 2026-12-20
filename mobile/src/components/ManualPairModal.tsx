@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,9 +12,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { isInsecureDevWsAllowed, parsePairingQr } from '../services/qrParser';
 import { PairingQrPayload } from '../types/pairing';
+import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
+
+const BACKDROP = 'rgba(6, 10, 18, 0.55)';
 
 type Props = {
   visible: boolean;
@@ -73,8 +75,7 @@ export const ManualPairModal = ({ visible, onClose, onSubmit }: Props) => {
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+    <AnimatedModal visible={visible} onClose={onClose} variant="center" backdropColor={BACKDROP}>
         <LinearGradient colors={[colors.panel, colors.bgElevated]} style={styles.card}>
           <View style={styles.header}>
             <View style={styles.titleRow}>
@@ -268,19 +269,12 @@ export const ManualPairModal = ({ visible, onClose, onSubmit }: Props) => {
             </Pressable>
           </View>
         </LinearGradient>
-      </View>
-    </Modal>
+    </AnimatedModal>
   );
 };
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: {
-      flex: 1,
-      backgroundColor: 'rgba(6, 10, 18, 0.78)',
-      justifyContent: 'center',
-      padding: spacing.md
-    },
     card: {
       maxHeight: '88%',
       borderRadius: radius.xl,

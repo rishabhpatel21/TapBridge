@@ -1,8 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -13,11 +10,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { formatCodeInput, normalizePairingCode, parsePcAddress } from '../services/codePairing';
 import { PairingQrPayload } from '../types/pairing';
+import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
 const CODE_VALIDITY_MS = 120_000;
+
+const BACKDROP = 'rgba(6, 10, 18, 0.55)';
 
 type Props = {
   visible: boolean;
@@ -67,11 +67,7 @@ export const CodePairModal = ({ visible, onClose, onSubmit, onAdvanced }: Props)
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
+    <AnimatedModal visible={visible} onClose={onClose} variant="center" backdropColor={BACKDROP}>
         <LinearGradient colors={[colors.panel, colors.bgElevated]} style={styles.card}>
           <View style={styles.header}>
             <View style={styles.titleRow}>
@@ -147,19 +143,12 @@ export const CodePairModal = ({ visible, onClose, onSubmit, onAdvanced }: Props)
             <Text style={styles.advancedLink}>Advanced: paste a pairing link</Text>
           </Pressable>
         </LinearGradient>
-      </KeyboardAvoidingView>
-    </Modal>
+    </AnimatedModal>
   );
 };
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: {
-      flex: 1,
-      backgroundColor: 'rgba(6, 10, 18, 0.78)',
-      justifyContent: 'center',
-      padding: spacing.md
-    },
     card: {
       borderRadius: radius.xl,
       padding: spacing.lg,
