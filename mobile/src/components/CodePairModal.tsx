@@ -9,6 +9,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const CODE_VALIDITY_MS = 120_000;
 
 const BACKDROP = 'rgba(6, 10, 18, 0.55)';
@@ -160,18 +161,14 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: radius.pill,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     fieldGroup: { gap: spacing.xs },
     label: { ...typography.label, color: colors.textSecondary },
     input: {
       ...typography.body,
       color: colors.textPrimary,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuInsetStyle(colors),
       borderRadius: radius.md,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm

@@ -265,6 +265,7 @@ export const SecuritySettingsModal = ({
   );
 };
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.bg },
@@ -281,9 +282,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 20,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     title: { ...typography.title, color: colors.textPrimary },
     body: {
@@ -324,9 +323,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     infoCard: {
       alignSelf: 'stretch',
       borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       paddingHorizontal: spacing.md
     },
     summaryRow: {

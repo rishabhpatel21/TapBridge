@@ -8,6 +8,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const ICON_OPTIONS: VectorIconSpec[] = [
   { set: 'Ionicons', name: 'logo-chrome', color: '#f7b500' },
   { set: 'Ionicons', name: 'logo-github', color: '#ffffff' },
@@ -117,9 +118,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       height: 54,
       width: 54,
       borderRadius: 16,
-      backgroundColor: colors.glass,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
+      ...neuRaisedStyle(colors),
       alignItems: 'center',
       justifyContent: 'center'
     }

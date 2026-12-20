@@ -17,6 +17,7 @@ type Props = {
   onDone: () => void;
 };
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const STEP_ORDER: { key: PairingProgressStep; label: string }[] = [
   { key: 'scanning_qr', label: 'Scanning QR' },
   { key: 'validating_pc', label: 'Validating PC information' },
@@ -184,9 +185,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       padding: spacing.sm,
       gap: spacing.sm,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.panel
+      ...neuRaisedStyle(colors)
     },
     pcRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     pcIcon: {

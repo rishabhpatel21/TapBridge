@@ -54,6 +54,7 @@ export const PowerConfirmSheet = ({ action, pcName, onCancel, onConfirm }: Props
   );
 };
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.55)' },
@@ -65,9 +66,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       gap: spacing.sm,
       padding: spacing.lg,
       borderRadius: radius.xl,
-      backgroundColor: colors.panel,
-      borderWidth: 1,
-      borderColor: colors.outline
+      ...neuRaisedStyle(colors)
     },
     icon: {
       height: 44,

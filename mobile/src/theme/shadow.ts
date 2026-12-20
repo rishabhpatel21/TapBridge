@@ -44,3 +44,24 @@ export const softShadow = {
     }
   })
 };
+
+const edgeBorders = (top: string, bottom: string): ViewStyle => ({
+  borderWidth: 1,
+  borderTopColor: top,
+  borderLeftColor: top,
+  borderBottomColor: bottom,
+  borderRightColor: bottom
+});
+
+/** Flat-style raised look for views that cannot be wrapped in NeuView: light top edge, dark shadow. */
+export const neuRaisedStyle = (colors: ThemeColors): ViewStyle => ({
+  backgroundColor: colors.panel,
+  ...edgeBorders(colors.neuHighlight, 'transparent'),
+  ...neuShade(colors)
+});
+
+/** Pressed-in look for inputs, wells and tracks: dark top edge, light bottom edge. */
+export const neuInsetStyle = (colors: ThemeColors): ViewStyle => ({
+  backgroundColor: colors.bg,
+  ...edgeBorders(colors.neuShade, colors.neuHighlight)
+});

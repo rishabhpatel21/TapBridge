@@ -52,6 +52,7 @@ type Props = {
   onSelect: (app: AppEntry) => void;
 };
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const SVG_PREFIX = 'data:image/svg+xml;utf8,';
 const ICON_SIZE = 24;
 const EMPTY_IDS: string[] = [];
@@ -304,9 +305,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 20,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     title: {
       ...typography.title,
@@ -344,9 +343,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: spacing.md,
       height: 46,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass
+      ...neuInsetStyle(colors)
     },
     search: {
       ...typography.body,
@@ -408,9 +405,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       padding: spacing.xs,
       marginBottom: spacing.xs,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.panel
+      ...neuRaisedStyle(colors)
     },
     iconWrap: {
       height: 40,

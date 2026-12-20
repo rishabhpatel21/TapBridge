@@ -410,6 +410,7 @@ export default function ConnectionScreen() {
   );
 }
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     screen: {
@@ -466,9 +467,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 18,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     noticeCard: {
       borderRadius: radius.lg,
@@ -534,9 +533,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: 48,
       height: 48,
       borderRadius: radius.md,
-      backgroundColor: colors.glassStrong,
-      borderWidth: 1,
-      borderColor: colors.outline,
+      ...neuRaisedStyle(colors),
       alignItems: 'center',
       justifyContent: 'center'
     },
@@ -575,9 +572,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
       gap: spacing.xs,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       paddingVertical: spacing.sm + 2
     },
     secondaryBtnText: {
@@ -631,9 +626,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     emptyCard: {
       borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       padding: spacing.xl,
       alignItems: 'center',
       gap: spacing.xs
@@ -653,9 +646,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     pcCard: {
       borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.panel,
+      ...neuRaisedStyle(colors),
       padding: spacing.md,
       gap: spacing.sm
     },
@@ -671,9 +662,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: 42,
       height: 42,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       alignItems: 'center',
       justifyContent: 'center'
     },
@@ -693,9 +682,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: 34,
       height: 34,
       borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       alignItems: 'center',
       justifyContent: 'center'
     },
@@ -739,9 +726,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontFamily: fontFamily.bold
     },
     smallGhostBtn: {
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuInsetStyle(colors),
       paddingHorizontal: spacing.sm,
       paddingVertical: 6,
       borderRadius: radius.sm

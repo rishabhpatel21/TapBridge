@@ -17,6 +17,7 @@ import { AnimatedModal } from './AnimatedModal';
 import { AppPickerModal } from './AppPickerModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const SHEET_MAX_HEIGHT = '92%';
 
 const defaultIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5ff' };
@@ -370,9 +371,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       ...typography.body,
       height: 48,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass,
+      ...neuInsetStyle(colors),
       paddingHorizontal: spacing.md,
       color: colors.textPrimary
     },
@@ -411,9 +410,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       padding: spacing.sm,
       borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       gap: spacing.sm
     },
     iconPreview: {
@@ -434,9 +431,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: spacing.md,
       marginRight: spacing.sm,
       borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     errorText: {
       ...typography.caption,
@@ -458,9 +453,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 18,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.glassStrong,
-      borderWidth: 1,
-      borderColor: colors.outline
+      ...neuRaisedStyle(colors)
     },
     nameInput: {
       flex: 1

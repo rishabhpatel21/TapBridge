@@ -31,6 +31,7 @@ import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { Ionicons } from '@expo/vector-icons';
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const RUNNING_POLL_MS = 10_000;
 const KNOWN_APPS_KEY = 'tapbridge_known_apps_v1';
 const AUTO_ADD_APPS = true;
@@ -627,9 +628,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 18,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     searchButton: {
       height: 44,
@@ -637,9 +636,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 22,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     searchField: {
       flexDirection: 'row',
@@ -650,9 +647,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: spacing.md,
       minHeight: 44,
       borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass
+      ...neuInsetStyle(colors)
     },
     searchInput: {
       flex: 1,
@@ -678,9 +673,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       marginBottom: spacing.md,
       padding: 4,
       borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      ...neuInsetStyle(colors)
     },
     tabsContent: {
       flexGrow: 1
@@ -718,9 +711,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingVertical: spacing.xs,
       minHeight: 44,
       borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     pcDot: {
       width: 8,
