@@ -71,23 +71,56 @@ public class TapBridgeAudio {
 }
 `;
 
-// Stop on the first error so a failed COM call exits non-zero instead of printing a bogus result.
-const windowsScript = (body: string): string =>
-  `$ErrorActionPreference = 'Stop'; Add-Type -TypeDefinition @'${WINDOWS_AUDIO_TYPES}'@; ${body}`;
+const WINDOWS_PRELUDE =
+  "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; ";
 
 const WINDOWS_READ_BODY =
   '"{0},{1}" -f [int][math]::Round([TapBridgeAudio]::GetVolume() * 100), [TapBridgeAudio]::IsMuted()';
 
-const windowsCommand = (body: string): VolumeCommand => ({
+const WINDOWS_COM_ERROR =
+  "[Console]::Error.WriteLine('Windows audio API failed: ' + $_.Exception.Message)";
+
+// Virtual-key codes and the size of one Windows volume key press (2%).
+const VK_VOLUME_DOWN = 0xae;
+const VK_VOLUME_UP = 0xaf;
+const KEY_STEP_PERCENT = 2;
+const KEY_STEPS_FULL_RANGE = 50;
+
+// Fallback that uses the same media-key mechanism as the phone's volume up/down buttons: drive
+// the volume to 0, then step it up. Exact to the nearest 2%.
+const windowsKeysScript = (level: number): string => {
+  const press = (vk: number): string =>
+    `$k::keybd_event(${vk},0,0,[UIntPtr]::Zero); $k::keybd_event(${vk},0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 4`;
+  const steps = Math.round(level / KEY_STEP_PERCENT);
+  return (
+    `$sig='[DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, UIntPtr e);'; ` +
+    `$k=Add-Type -MemberDefinition $sig -Name K -Namespace T -PassThru; ` +
+    `for($i=0;$i -lt ${KEY_STEPS_FULL_RANGE};$i++){ ${press(VK_VOLUME_DOWN)} }; ` +
+    `for($i=0;$i -lt ${steps};$i++){ ${press(VK_VOLUME_UP)} }`
+  );
+};
+
+const windowsCommand = (script: string): VolumeCommand => ({
   file: 'powershell.exe',
   args: [
     '-NoProfile',
+    '-NonInteractive',
     '-ExecutionPolicy',
     'Bypass',
     '-EncodedCommand',
-    Buffer.from(windowsScript(body), 'utf16le').toString('base64')
+    Buffer.from(script, 'utf16le').toString('base64')
   ]
 });
+
+/** Set through the audio API; if that fails, fall back to media keys and say why on stderr. */
+const windowsSetScript = (level: number): string =>
+  `${WINDOWS_PRELUDE}try { Add-Type -TypeDefinition @'${WINDOWS_AUDIO_TYPES}'@; ` +
+  `[TapBridgeAudio]::SetVolume(${level} / 100); ${WINDOWS_READ_BODY} } ` +
+  `catch { ${WINDOWS_COM_ERROR}; ${windowsKeysScript(level)}; "${level}," }`;
+
+const windowsReadScript = (): string =>
+  `${WINDOWS_PRELUDE}try { Add-Type -TypeDefinition @'${WINDOWS_AUDIO_TYPES}'@; ${WINDOWS_READ_BODY} } ` +
+  `catch { ${WINDOWS_COM_ERROR}; exit 1 }`;
 
 const MAC_READ_SCRIPT =
   '(output volume of (get volume settings) as text) & "," & (output muted of (get volume settings) as text)';
@@ -106,7 +139,7 @@ export const buildSetVolumeCommand = (
   }
   if (platform === 'win32') {
     // Set and read back in one PowerShell run: each run compiles the helper, which is slow.
-    return windowsCommand(`[TapBridgeAudio]::SetVolume(${level} / 100); ${WINDOWS_READ_BODY}`);
+    return windowsCommand(windowsSetScript(level));
   }
   return null;
 };
@@ -123,7 +156,7 @@ export const buildReadVolumeCommands = (platform: NodeJS.Platform): VolumeComman
     return [{ file: 'osascript', args: ['-e', MAC_READ_SCRIPT] }];
   }
   if (platform === 'win32') {
-    return [windowsCommand(WINDOWS_READ_BODY)];
+    return [windowsCommand(windowsReadScript())];
   }
   return null;
 };
@@ -170,12 +203,37 @@ export type VolumeFailure = {
   detail: string;
 };
 
+/**
+ * PowerShell reports errors and progress on stderr as CLIXML when run with -EncodedCommand.
+ * Returns just the readable error text, so the log shows the real cause.
+ */
+export const cleanPowerShellStderr = (stderr: string): string => {
+  if (!stderr.startsWith('#< CLIXML')) return stderr.trim();
+  const decode = (text: string): string =>
+    text
+      .replace(/_x([0-9A-Fa-f]{4})_/g, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, '&');
+  const errors = [...stderr.matchAll(/<S S="Error">([\s\S]*?)<\/S>/g)].map((m) => decode(m[1]));
+  // eslint-disable-next-line no-control-regex
+  return errors
+    .join('')
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
 export type VolumeDeps = {
   platform?: NodeJS.Platform;
   execFileFn?: typeof execFile;
   timeoutMs?: number;
   /** Called with why a volume command failed, so the PC log can show the real cause. */
   onFailure?: (failure: VolumeFailure) => void;
+  /** Called with stderr text from a command that still succeeded (for example a fallback path). */
+  onNote?: (note: string) => void;
 };
 
 const MAX_DETAIL_LENGTH = 300;
@@ -198,7 +256,10 @@ const describeFailure = (
     file: command.file,
     timedOut: err.killed === true || err.signal === 'SIGTERM',
     exitCode: err.code ?? null,
-    detail: (stderr || err.message || 'unknown error').slice(0, MAX_DETAIL_LENGTH)
+    detail: (cleanPowerShellStderr(stderr) || err.message || 'unknown error').slice(
+      0,
+      MAX_DETAIL_LENGTH
+    )
   };
 };
 
@@ -214,6 +275,8 @@ const runForOutput = (command: VolumeCommand, deps: VolumeDeps): Promise<string>
           reject(Object.assign(error, { stderr: String(stderr ?? '') }));
           return;
         }
+        const note = cleanPowerShellStderr(String(stderr ?? ''));
+        if (note) deps.onNote?.(note.slice(0, MAX_DETAIL_LENGTH));
         resolve(String(stdout));
       }
     );

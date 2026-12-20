@@ -9,6 +9,7 @@ import {
   VolumeResult,
   buildReadVolumeCommands,
   buildSetVolumeCommand,
+  cleanPowerShellStderr,
   isValidVolumeLevel,
   parseCsvReading,
   parsePactlReading,
@@ -97,6 +98,44 @@ test('on Windows one command sets the level and reports it back', async () => {
   const result = await setVolume(55, { platform: 'win32', execFileFn });
   assert.deepEqual(result, { ok: true, reading: { level: 55, muted: false } });
   assert.equal(calls.length, 1);
+});
+
+test('CLIXML stderr is reduced to the readable error text', () => {
+  const clixml =
+    '#< CLIXML\r\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">' +
+    '<Obj S="progress" RefId="0"><MS><AV>Preparing modules for first use.</AV></MS></Obj>' +
+    '<S S="Error">Exception setting "Volume": &quot;boom&quot;_x000D__x000A_</S></Objs>';
+  assert.equal(cleanPowerShellStderr(clixml), 'Exception setting "Volume": "boom"');
+  assert.equal(cleanPowerShellStderr('  plain text \n'), 'plain text');
+});
+
+test('the Windows set script falls back to media keys and silences progress output', () => {
+  const win = buildSetVolumeCommand(30, 'win32');
+  const script = Buffer.from(win?.args[win.args.length - 1] ?? '', 'base64').toString('utf16le');
+  assert.match(script, /\$ProgressPreference = 'SilentlyContinue'/);
+  assert.match(script, /catch \{/);
+  assert.match(script, /keybd_event\(174/);
+  assert.match(script, /\$i -lt 15;/);
+});
+
+test('notes from a successful command are passed to onNote', async () => {
+  const notes: string[] = [];
+  const execFileFn = ((
+    _f: string,
+    _a: string[],
+    _o: unknown,
+    cb: (e: null, o: string, s: string) => void
+  ) =>
+    setImmediate(() =>
+      cb(null, '30,', 'Windows audio API failed: no device')
+    )) as unknown as typeof execFile;
+  const result = await setVolume(30, {
+    platform: 'win32',
+    execFileFn,
+    onNote: (n) => notes.push(n)
+  });
+  assert.deepEqual(result, { ok: true, reading: { level: 30, muted: null } });
+  assert.deepEqual(notes, ['Windows audio API failed: no device']);
 });
 
 test('a failing command reports action_failed and never throws', async () => {
