@@ -1,12 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LauncherCategory, LauncherItem, LauncherKind, IconSpec } from '../types/launcher';
 import { DEFAULT_CATEGORY, itemCategory } from '../services/launcherCategories';
@@ -149,168 +142,166 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
 
   return (
     <AnimatedModal visible={visible} onClose={onClose} variant="sheet">
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.sheetContent}
-          >
-            <View style={styles.header}>
-              <Text style={styles.title}>{title}</Text>
-              <Pressable onPress={onClose} accessibilityLabel="Close">
-                <Ionicons name="close" size={20} color={colors.textPrimary} />
-              </Pressable>
-            </View>
-
-            <View style={styles.nameRow}>
-              <Pressable
-                style={styles.bigIcon}
-                onPress={() => setShowIconPicker(true)}
-                accessibilityLabel="Choose icon"
-              >
-                <Icon icon={icon} size={28} />
-              </Pressable>
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                placeholder="Brave Browser"
-                placeholderTextColor={colors.textSecondary}
-                style={[styles.input, styles.nameInput]}
-              />
-            </View>
-
-            <View style={styles.formRow}>
-              <Text style={styles.label}>Tab</Text>
-              <View style={styles.segmented}>
-                {groups.map(({ id, name: label }) => (
-                  <Pressable
-                    key={id}
-                    style={[styles.segment, category === id && styles.segmentActive]}
-                    onPress={() => setCategory(id)}
-                  >
-                    <Text style={[styles.segmentText, category === id && styles.segmentTextActive]}>
-                      {label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-
-            <View style={styles.formRow}>
-              <Text style={styles.label}>Type</Text>
-              <View style={styles.segmented}>
-                {(['app', 'website'] as LauncherKind[]).map((value) => (
-                  <Pressable
-                    key={value}
-                    style={[styles.segment, kind === value && styles.segmentActive]}
-                    onPress={() => {
-                      setKind(value);
-                      if (value === 'website' && !iconTouched) {
-                        setIcon(defaultWebsiteIcon);
-                      }
-                      if (value === 'app' && !iconTouched) {
-                        setIcon(defaultIcon);
-                      }
-                    }}
-                  >
-                    <View style={styles.segmentContent}>
-                      <Ionicons
-                        name={value === 'app' ? 'apps' : 'globe-outline'}
-                        size={16}
-                        color={kind === value ? colors.textPrimary : colors.textSecondary}
-                      />
-                      <Text
-                        style={[styles.segmentText, kind === value && styles.segmentTextActive]}
-                      >
-                        {value === 'app' ? 'App' : 'Website'}
-                      </Text>
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-
-            {!initialItem && kind === 'app' ? (
-              <View style={styles.formRow}>
-                <Text style={styles.label}>Installed Apps</Text>
-                {status === 'connected' ? (
-                  <Pressable
-                    style={styles.iconSelect}
-                    onPress={() => {
-                      requestApps(true);
-                      setShowAppPicker(true);
-                    }}
-                  >
-                    <Ionicons name="desktop-outline" size={18} color={colors.textPrimary} />
-                    <Text style={styles.iconText}>Browse on PC</Text>
-                  </Pressable>
-                ) : (
-                  <Text style={styles.helper}>Connect to your PC to browse installed apps.</Text>
-                )}
-              </View>
-            ) : null}
-
-            {kind === 'website' && !initialItem ? (
-              <View style={styles.formRow}>
-                <Text style={styles.label}>Popular sites</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  {POPULAR_SITES.map((site) => (
-                    <Pressable
-                      key={site.id}
-                      style={[styles.siteChip, target === site.url && styles.segmentActive]}
-                      onPress={() => handlePickSite(site)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Use ${site.name}`}
-                    >
-                      <Text style={styles.segmentText}>{site.name}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            ) : null}
-
-            <View style={styles.formRow}>
-              <Text style={styles.label}>
-                {kind === 'app' ? 'Command / Path' : 'Website address'}
-              </Text>
-              <TextInput
-                value={target}
-                onChangeText={(value) => {
-                  setTarget(value);
-                  setTargetError(null);
-                }}
-                placeholder={kind === 'app' ? 'C:/Program Files/App/app.exe' : 'example.com'}
-                placeholderTextColor={colors.textSecondary}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType={kind === 'website' ? 'url' : 'default'}
-                style={styles.input}
-              />
-              {targetError ? <Text style={styles.errorText}>{targetError}</Text> : null}
-            </View>
-
-            <View style={styles.formRow}>
-              <Text style={styles.label}>Icon</Text>
-              <Pressable style={styles.iconSelect} onPress={() => setShowIconPicker(true)}>
-                <View style={styles.iconPreview}>
-                  <Icon icon={icon} size={22} />
-                </View>
-                <Text style={styles.iconText}>Choose icon</Text>
-              </Pressable>
-            </View>
-
-            <Pressable style={styles.saveButton} onPress={handleSave}>
-              <Text style={styles.saveText}>{initialItem ? 'Save changes' : 'Add shortcut'}</Text>
+      <View style={styles.sheet}>
+        <View style={styles.handle} />
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.sheetContent}
+        >
+          <View style={styles.header}>
+            <Text style={styles.title}>{title}</Text>
+            <Pressable onPress={onClose} accessibilityLabel="Close">
+              <Ionicons name="close" size={20} color={colors.textPrimary} />
             </Pressable>
-            {initialItem && onDelete ? (
-              <Pressable style={styles.removeButton} onPress={() => onDelete(initialItem)}>
-                <Text style={styles.removeText}>Remove from home screen</Text>
-              </Pressable>
-            ) : null}
-          </ScrollView>
-        </View>
+          </View>
+
+          <View style={styles.nameRow}>
+            <Pressable
+              style={styles.bigIcon}
+              onPress={() => setShowIconPicker(true)}
+              accessibilityLabel="Choose icon"
+            >
+              <Icon icon={icon} size={28} />
+            </Pressable>
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="Brave Browser"
+              placeholderTextColor={colors.textSecondary}
+              style={[styles.input, styles.nameInput]}
+            />
+          </View>
+
+          <View style={styles.formRow}>
+            <Text style={styles.label}>Tab</Text>
+            <View style={styles.segmented}>
+              {groups.map(({ id, name: label }) => (
+                <Pressable
+                  key={id}
+                  style={[styles.segment, category === id && styles.segmentActive]}
+                  onPress={() => setCategory(id)}
+                >
+                  <Text style={[styles.segmentText, category === id && styles.segmentTextActive]}>
+                    {label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.formRow}>
+            <Text style={styles.label}>Type</Text>
+            <View style={styles.segmented}>
+              {(['app', 'website'] as LauncherKind[]).map((value) => (
+                <Pressable
+                  key={value}
+                  style={[styles.segment, kind === value && styles.segmentActive]}
+                  onPress={() => {
+                    setKind(value);
+                    if (value === 'website' && !iconTouched) {
+                      setIcon(defaultWebsiteIcon);
+                    }
+                    if (value === 'app' && !iconTouched) {
+                      setIcon(defaultIcon);
+                    }
+                  }}
+                >
+                  <View style={styles.segmentContent}>
+                    <Ionicons
+                      name={value === 'app' ? 'apps' : 'globe-outline'}
+                      size={16}
+                      color={kind === value ? colors.textPrimary : colors.textSecondary}
+                    />
+                    <Text style={[styles.segmentText, kind === value && styles.segmentTextActive]}>
+                      {value === 'app' ? 'App' : 'Website'}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          {!initialItem && kind === 'app' ? (
+            <View style={styles.formRow}>
+              <Text style={styles.label}>Installed Apps</Text>
+              {status === 'connected' ? (
+                <Pressable
+                  style={styles.iconSelect}
+                  onPress={() => {
+                    requestApps(true);
+                    setShowAppPicker(true);
+                  }}
+                >
+                  <Ionicons name="desktop-outline" size={18} color={colors.textPrimary} />
+                  <Text style={styles.iconText}>Browse on PC</Text>
+                </Pressable>
+              ) : (
+                <Text style={styles.helper}>Connect to your PC to browse installed apps.</Text>
+              )}
+            </View>
+          ) : null}
+
+          {kind === 'website' && !initialItem ? (
+            <View style={styles.formRow}>
+              <Text style={styles.label}>Popular sites</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {POPULAR_SITES.map((site) => (
+                  <Pressable
+                    key={site.id}
+                    style={[styles.siteChip, target === site.url && styles.segmentActive]}
+                    onPress={() => handlePickSite(site)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Use ${site.name}`}
+                  >
+                    <Text style={styles.segmentText}>{site.name}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          <View style={styles.formRow}>
+            <Text style={styles.label}>
+              {kind === 'app' ? 'Command / Path' : 'Website address'}
+            </Text>
+            <TextInput
+              value={target}
+              onChangeText={(value) => {
+                setTarget(value);
+                setTargetError(null);
+              }}
+              placeholder={kind === 'app' ? 'C:/Program Files/App/app.exe' : 'example.com'}
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType={kind === 'website' ? 'url' : 'default'}
+              style={styles.input}
+            />
+            {targetError ? <Text style={styles.errorText}>{targetError}</Text> : null}
+          </View>
+
+          <View style={styles.formRow}>
+            <Text style={styles.label}>Icon</Text>
+            <Pressable style={styles.iconSelect} onPress={() => setShowIconPicker(true)}>
+              <View style={styles.iconPreview}>
+                <Icon icon={icon} size={22} />
+              </View>
+              <Text style={styles.iconText}>Choose icon</Text>
+            </Pressable>
+          </View>
+
+          <Pressable style={styles.saveButton} onPress={handleSave}>
+            <Text style={styles.saveText}>{initialItem ? 'Save changes' : 'Add shortcut'}</Text>
+          </Pressable>
+          {initialItem && onDelete ? (
+            <Pressable style={styles.removeButton} onPress={() => onDelete(initialItem)}>
+              <Text style={styles.removeText}>Remove from home screen</Text>
+            </Pressable>
+          ) : null}
+        </ScrollView>
+      </View>
 
       <IconPicker
         visible={showIconPicker}

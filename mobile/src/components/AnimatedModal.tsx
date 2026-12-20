@@ -108,15 +108,10 @@ export const AnimatedModal = ({
       </Animated.View>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={[
-          styles.layout,
-          variant === 'sheet' ? styles.sheetLayout : styles.centerLayout
-        ]}
+        style={[styles.layout, variant === 'sheet' ? styles.sheetLayout : styles.centerLayout]}
         pointerEvents="box-none"
       >
-        <Animated.View style={contentStyle}>
-          {children}
-        </Animated.View>
+        <Animated.View style={contentStyle}>{children}</Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
