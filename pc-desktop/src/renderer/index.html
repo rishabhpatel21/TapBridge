@@ -1337,6 +1337,33 @@
         backdrop-filter: none;
         background: rgba(0, 0, 0, 0.55);
       }
+
+      .stat-accent {
+        color: var(--accent-blue);
+      }
+      .host-summary {
+        margin-bottom: 28px;
+      }
+      .summary-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 10px 0;
+        font-size: 13.5px;
+        border-bottom: 1px solid var(--border);
+      }
+      .summary-row:last-child {
+        border-bottom: 0;
+      }
+      .summary-row > span:first-child {
+        color: var(--muted);
+      }
+      .section-title {
+        font-family: var(--font-heading);
+        font-size: 16px;
+        font-weight: 600;
+        margin: 0 0 16px;
+      }
       @media (forced-colors: active) {
         .card,
         .step,
@@ -1441,6 +1468,38 @@
         <div class="content">
           <!-- Activity -->
           <section class="view" id="view-overview">
+            <div class="grid-3" id="overview-stats">
+              <div class="card">
+                <div class="stat-label">Paired Devices</div>
+                <div class="stat-val" id="stat-paired">0</div>
+              </div>
+              <div class="card">
+                <div class="stat-label">Connected Now</div>
+                <div class="stat-val stat-accent" id="stat-connected">0</div>
+              </div>
+              <div class="card">
+                <div class="stat-label">Pending Approvals</div>
+                <div class="stat-val" id="stat-pending">0</div>
+              </div>
+            </div>
+            <div class="card host-summary">
+              <div class="card-header">
+                <div class="card-title">Host Summary</div>
+              </div>
+              <div class="summary-row">
+                <span>PC name</span><span id="summary-pc-name">-</span>
+              </div>
+              <div class="summary-row">
+                <span>Server</span><span id="summary-server">-</span>
+              </div>
+              <div class="summary-row">
+                <span>Connection</span><span id="summary-transport">-</span>
+              </div>
+              <div class="summary-row">
+                <span>Phones online</span><span id="summary-online">-</span>
+              </div>
+            </div>
+            <h2 class="section-title">Recent activity</h2>
             <div class="activity-toolbar">
               <div class="filter-row" id="activity-filters">
                 <button class="chip-btn active" data-activity-filter="all">All</button>
