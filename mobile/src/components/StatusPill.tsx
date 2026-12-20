@@ -38,8 +38,11 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingVertical: spacing.xs,
       borderRadius: radius.pill,
       borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      borderTopColor: colors.neuShade,
+      borderLeftColor: colors.neuShade,
+      borderBottomColor: colors.neuHighlight,
+      borderRightColor: colors.neuHighlight,
+      backgroundColor: colors.bg
     },
     dot: {
       width: 8,

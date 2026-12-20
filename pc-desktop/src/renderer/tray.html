@@ -17,7 +17,8 @@
       }
       :root {
         color-scheme: dark;
-        --bg: #080808;
+        --bg: #1c1c1c;
+        --neu-raised: 5px 5px 11px rgba(0, 0, 0, 0.7), -4px -4px 9px rgba(250, 249, 245, 0.06);
         --glass: rgba(255, 255, 255, 0.06);
         --glass-strong: rgba(255, 255, 255, 0.1);
         --text: #faf9f5;
@@ -30,7 +31,8 @@
       }
       :root[data-theme='light'] {
         color-scheme: light;
-        --bg: #faf9f5;
+        --bg: #ecebe5;
+        --neu-raised: 5px 5px 11px rgba(143, 140, 128, 0.35), -5px -5px 11px rgba(255, 255, 255, 0.95);
         --glass: rgba(8, 8, 8, 0.05);
         --glass-strong: rgba(8, 8, 8, 0.09);
         --text: #080808;
@@ -138,10 +140,11 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
-        padding: 12px;
-        border-radius: 14px;
-        background: var(--glass);
-        border: 1px solid var(--border);
+        padding: 16px;
+        border-radius: 20px;
+        background: var(--bg);
+        border: 0;
+        box-shadow: var(--neu-raised);
       }
       .media-app {
         font-size: 11px;

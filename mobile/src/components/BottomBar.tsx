@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
-import { softShadow } from '../theme/shadow';
+import { NeuView } from './NeuView';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -27,7 +27,7 @@ export const BottomBar = ({ actions }: Props) => {
 
   return (
     <View style={styles.wrap} pointerEvents="box-none">
-      <View style={styles.bar}>
+      <NeuView radius={radius.pill} style={styles.bar}>
         {actions.map((action) => (
           <Pressable
             key={action.key}
@@ -44,7 +44,7 @@ export const BottomBar = ({ actions }: Props) => {
             />
           </Pressable>
         ))}
-      </View>
+      </NeuView>
     </View>
   );
 };
@@ -63,11 +63,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       gap: spacing.xs,
       padding: spacing.xxs,
-      borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.panel,
-      ...softShadow
+      borderRadius: radius.pill
     },
     item: {
       height: 48,
@@ -77,6 +73,11 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center'
     },
     itemActive: {
-      backgroundColor: colors.glassStrong
+      backgroundColor: colors.bg,
+      borderWidth: 1,
+      borderTopColor: colors.neuShade,
+      borderLeftColor: colors.neuShade,
+      borderBottomColor: colors.neuHighlight,
+      borderRightColor: colors.neuHighlight
     }
   });
