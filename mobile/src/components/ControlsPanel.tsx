@@ -16,6 +16,7 @@ import type { ControlGroup } from '../services/controlsState';
 import type { SystemAction } from '../services/systemActions';
 import { PowerConfirmSheet } from './PowerConfirmSheet';
 import { VolumeSlider } from './VolumeSlider';
+import { NeuView } from './NeuView';
 
 type PowerAction = 'system.lock' | 'system.sleep';
 
@@ -71,86 +72,103 @@ export const ControlsPanel = () => {
   };
 
   const players = controls.players ?? [];
-  const main = currentPlayer(controls.players);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const main =
+    players.find((player) => player.id === selectedId) ?? currentPlayer(controls.players);
   const mainCommand = (command: 'previous' | 'next' | 'play_pause') => () => {
     if (main) controlMediaPlayer(main.id, command);
     else sendSystemAction(`media.${command}` as SystemAction);
   };
 
+  const stateLabel = main ? `${main.app} · ${main.state}`.toUpperCase() : 'NOTHING PLAYING';
+
+  const transportButton = (
+    icon: 'play-skip-back' | 'play-skip-forward',
+    command: 'previous' | 'next',
+    label: string
+  ) => (
+    <NeuView radius={TRANSPORT_SIZE / 2}>
+      <Pressable
+        style={styles.roundButton}
+        onPress={mainCommand(command)}
+        disabled={!mediaOn}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+      >
+        <Ionicons name={icon} size={22} color={colors.textPrimary} />
+      </Pressable>
+    </NeuView>
+  );
+
   const media = (
-    <View style={[styles.card, !mediaOn && styles.dim]}>
-      <Text style={styles.section}>PLAYS ON YOUR PC</Text>
-      {main ? (
-        <View>
-          <Text style={styles.playerApp}>{main.app}</Text>
-          {describeTrack(main) ? (
-            <Text style={styles.playerTrack} numberOfLines={1}>
-              {describeTrack(main)}
+    <NeuView radius={radius.xl} style={[styles.card, !mediaOn && styles.dim]}>
+      <View style={styles.nowPlaying}>
+        <NeuView variant="inset" radius={radius.md} style={styles.art}>
+          <Ionicons name="musical-notes" size={32} color={colors.accentStrong} />
+        </NeuView>
+        <View style={styles.playerText}>
+          <Text style={styles.stateLabel} numberOfLines={1}>
+            {stateLabel}
+          </Text>
+          <Text style={styles.title} numberOfLines={1}>
+            {main ? describeTrack(main) || main.app : 'Open a player on your PC'}
+          </Text>
+          {main ? (
+            <Text style={styles.artist} numberOfLines={1}>
+              {main.app}
             </Text>
           ) : null}
         </View>
-      ) : null}
-      <View style={styles.mediaRow}>
-        <Pressable
-          style={styles.roundButton}
-          onPress={mainCommand('previous')}
-          disabled={!mediaOn}
-          accessibilityRole="button"
-          accessibilityLabel="Previous track"
-        >
-          <Ionicons name="play-skip-back" size={22} color={colors.textPrimary} />
-        </Pressable>
-        <Pressable
-          style={[styles.roundButton, styles.playButton]}
-          onPress={mainCommand('play_pause')}
-          disabled={!mediaOn}
-          accessibilityRole="button"
-          accessibilityLabel={playPauseIcon(main) === 'pause' ? 'Pause' : 'Play'}
-        >
-          <Ionicons name={playPauseIcon(main)} size={24} color={colors.onAccent} />
-        </Pressable>
-        <Pressable
-          style={styles.roundButton}
-          onPress={mainCommand('next')}
-          disabled={!mediaOn}
-          accessibilityRole="button"
-          accessibilityLabel="Next track"
-        >
-          <Ionicons name="play-skip-forward" size={22} color={colors.textPrimary} />
-        </Pressable>
       </View>
-      {mediaOn && players.length > 1
-        ? players.map((player) => (
-            <View key={player.id} style={styles.playerRow}>
-              <View style={styles.playerText}>
-                <Text style={styles.playerApp} numberOfLines={1}>
-                  {player.app}
-                </Text>
-                <Text style={styles.playerTrack} numberOfLines={1}>
-                  {describeTrack(player) || player.state}
-                </Text>
-              </View>
-              <Pressable
-                style={styles.smallButton}
-                onPress={() => controlMediaPlayer(player.id, nextCommandFor(player))}
-                accessibilityRole="button"
-                accessibilityLabel={`${nextCommandFor(player) === 'pause' ? 'Pause' : 'Play'} ${player.app}`}
-              >
-                <Ionicons name={playPauseIcon(player)} size={18} color={colors.textPrimary} />
-              </Pressable>
-            </View>
-          ))
-        : null}
+      <View style={styles.mediaRow}>
+        {transportButton('play-skip-back', 'previous', 'Previous track')}
+        <NeuView radius={PLAY_SIZE / 2}>
+          <Pressable
+            style={[styles.playButton]}
+            onPress={mainCommand('play_pause')}
+            disabled={!mediaOn}
+            accessibilityRole="button"
+            accessibilityLabel={playPauseIcon(main) === 'pause' ? 'Pause' : 'Play'}
+          >
+            <Ionicons name={playPauseIcon(main)} size={28} color={colors.onAccent} />
+          </Pressable>
+        </NeuView>
+        {transportButton('play-skip-forward', 'next', 'Next track')}
+      </View>
+      {mediaOn && players.length > 1 ? (
+        <View style={styles.controlling}>
+          <Text style={styles.section}>CONTROLLING</Text>
+          <View style={styles.chipRow}>
+            {players.map((player) => {
+              const selected = player.id === main?.id;
+              return (
+                <Pressable
+                  key={player.id}
+                  onPress={() => setSelectedId(player.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`Control ${player.app}`}
+                  style={[styles.chip, selected && styles.chipSelected]}
+                >
+                  <Text
+                    style={[styles.chipText, selected && styles.chipTextSelected]}
+                    numberOfLines={1}
+                  >
+                    {player.app}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
       {mediaOn ? null : <Text style={styles.notice}>{GROUP_OFF_COPY.media}</Text>}
-    </View>
+    </NeuView>
   );
 
   const volume = (
-    <View style={[styles.card, !volumeOn && styles.dim]}>
-      <Text style={styles.section}>VOLUME</Text>
-      <View style={styles.volumeHeader}>
-        <Text style={styles.volumeLabel}>Volume</Text>
-        <Text style={styles.volumeValue}>{level === null ? '—' : `${level}%`}</Text>
+    <NeuView radius={radius.xl} style={[styles.volumeCard, !volumeOn && styles.dim]}>
+      <NeuView radius={MUTE_SIZE / 2}>
         <Pressable
           style={styles.muteButton}
           onPress={press('volume.mute')}
@@ -164,33 +182,39 @@ export const ControlsPanel = () => {
             color={colors.textPrimary}
           />
         </Pressable>
+      </NeuView>
+      <View style={styles.sliderWrap}>
+        <VolumeSlider
+          value={level ?? 0}
+          disabled={!volumeOn}
+          onChange={setVolumeLevel}
+          onCommit={setVolumeLevel}
+        />
       </View>
-      <VolumeSlider
-        value={level ?? 0}
-        disabled={!volumeOn}
-        onChange={setVolumeLevel}
-        onCommit={setVolumeLevel}
-      />
-      {volumeOn ? null : <Text style={styles.notice}>{GROUP_OFF_COPY.volume}</Text>}
-    </View>
+      <Text style={styles.volumeValue}>{level === null ? '—' : `${level}%`}</Text>
+    </NeuView>
+  );
+
+  const powerButton = (icon: 'lock-closed' | 'moon', label: string, action: PowerAction) => (
+    <NeuView radius={radius.lg} style={styles.powerWrap}>
+      <Pressable
+        style={styles.powerButton}
+        onPress={() => setPendingPower(action)}
+        disabled={!powerOn}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+      >
+        <Ionicons name={icon} size={20} color={colors.textPrimary} />
+        <Text style={styles.powerLabel}>{label}</Text>
+      </Pressable>
+    </NeuView>
   );
 
   const power = (
-    <View style={styles.card}>
-      <Text style={styles.section}>POWER</Text>
+    <View style={styles.powerBlock}>
       <View style={[styles.powerRow, !powerOn && styles.dim]}>
-        <PowerTile
-          icon="lock-closed"
-          label="Lock PC"
-          disabled={!powerOn}
-          onPress={() => setPendingPower('system.lock')}
-        />
-        <PowerTile
-          icon="moon"
-          label="Sleep PC"
-          disabled={!powerOn}
-          onPress={() => setPendingPower('system.sleep')}
-        />
+        {powerButton('lock-closed', 'Lock PC', 'system.lock')}
+        {powerButton('moon', 'Sleep PC', 'system.sleep')}
       </View>
       <Text style={styles.notice}>
         {powerOn ? 'Lock and sleep ask you to confirm first.' : GROUP_OFF_COPY.power}
@@ -228,97 +252,91 @@ export const ControlsPanel = () => {
       />
     </ScrollView>
   );
-
-  function PowerTile(props: {
-    icon: 'lock-closed' | 'moon';
-    label: string;
-    disabled: boolean;
-    onPress: () => void;
-  }) {
-    return (
-      <Pressable
-        style={styles.powerTile}
-        onPress={props.onPress}
-        disabled={props.disabled}
-        accessibilityRole="button"
-        accessibilityLabel={props.label}
-      >
-        <Ionicons name={props.icon} size={22} color={colors.textPrimary} />
-        <Text style={styles.powerLabel}>{props.label}</Text>
-      </Pressable>
-    );
-  }
 };
+
+const TRANSPORT_SIZE = 52;
+const PLAY_SIZE = 68;
+const MUTE_SIZE = 40;
+const ART_SIZE = 80;
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    content: { padding: spacing.md, gap: spacing.md, paddingBottom: 120 },
-    columns: { flexDirection: 'row', gap: spacing.md },
-    column: { flex: 1, gap: spacing.md },
-    card: {
-      padding: spacing.md,
-      gap: spacing.md,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
-    },
+    content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 120 },
+    columns: { flexDirection: 'row', gap: spacing.lg },
+    column: { flex: 1, gap: spacing.lg },
+    card: { padding: spacing.lg, gap: spacing.lg },
     dim: { opacity: 0.5 },
     section: { ...typography.caption, color: colors.textSecondary, letterSpacing: 1 },
+    nowPlaying: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    art: {
+      width: ART_SIZE,
+      height: ART_SIZE,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
+    playerText: { flex: 1, gap: 2 },
+    stateLabel: { ...typography.caption, color: colors.accentStrong, letterSpacing: 1 },
+    title: { ...typography.label, fontSize: 18, color: colors.textPrimary },
+    artist: { ...typography.caption, color: colors.textSecondary },
     mediaRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 20 },
     roundButton: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
+      width: TRANSPORT_SIZE,
+      height: TRANSPORT_SIZE,
+      borderRadius: TRANSPORT_SIZE / 2,
       alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.bgElevated
+      justifyContent: 'center'
     },
     playButton: {
-      width: 80,
-      borderRadius: 28,
-      backgroundColor: colors.accent,
-      borderColor: colors.accent
-    },
-    playerApp: { ...typography.label, color: colors.textPrimary },
-    playerTrack: { ...typography.caption, color: colors.textSecondary },
-    playerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    playerText: { flex: 1 },
-    smallButton: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
+      width: PLAY_SIZE,
+      height: PLAY_SIZE,
+      borderRadius: PLAY_SIZE / 2,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.bgElevated,
-      borderWidth: 1,
-      borderColor: colors.outline
+      backgroundColor: colors.accent
     },
-    volumeHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    volumeLabel: { ...typography.label, color: colors.textPrimary, flex: 1 },
-    volumeValue: { ...typography.label, color: colors.textSecondary },
-    muteButton: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.bgElevated,
-      borderWidth: 1,
-      borderColor: colors.outline
-    },
-    powerRow: { flexDirection: 'row', gap: spacing.md },
-    powerTile: {
-      flex: 1,
-      alignItems: 'center',
-      gap: spacing.xs,
-      paddingVertical: spacing.md,
-      borderRadius: radius.md,
+    controlling: { gap: spacing.sm },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    chip: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+      borderRadius: radius.pill,
       borderWidth: 1,
       borderColor: colors.outline,
-      backgroundColor: colors.bgElevated
+      backgroundColor: colors.panel
+    },
+    chipSelected: { backgroundColor: colors.accent, borderColor: colors.accent },
+    chipText: { ...typography.caption, color: colors.textPrimary },
+    chipTextSelected: { color: colors.onAccent },
+    volumeCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      padding: spacing.md
+    },
+    sliderWrap: { flex: 1 },
+    volumeValue: {
+      ...typography.label,
+      color: colors.textPrimary,
+      minWidth: 44,
+      textAlign: 'right'
+    },
+    muteButton: {
+      width: MUTE_SIZE,
+      height: MUTE_SIZE,
+      borderRadius: MUTE_SIZE / 2,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
+    powerBlock: { gap: spacing.sm },
+    powerRow: { flexDirection: 'row', gap: spacing.lg },
+    powerWrap: { flex: 1 },
+    powerButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      paddingVertical: spacing.md,
+      borderRadius: radius.lg
     },
     powerLabel: { ...typography.label, color: colors.textPrimary },
     notice: { ...typography.caption, color: colors.textSecondary },
