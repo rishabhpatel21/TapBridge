@@ -16,13 +16,16 @@ export type ThemeColors = {
   success: string;
   outline: string;
   outlineStrong: string;
+  /** Soft UI: light edge of a raised surface and dark edge of its shadow. */
+  neuHighlight: string;
+  neuShade: string;
 };
 
 // Mint theme: Mint is the one accent, Ink and Paper carry the neutrals,
 // Forest is the readable mint-family text colour on light surfaces.
 export const darkColors: ThemeColors = {
-  bg: '#080808',
-  bgElevated: '#141414',
+  bg: '#1c1c1c',
+  bgElevated: '#1c1c1c',
   panel: '#1c1c1c',
   glass: 'rgba(250, 249, 245, 0.06)',
   glassStrong: 'rgba(250, 249, 245, 0.12)',
@@ -37,13 +40,15 @@ export const darkColors: ThemeColors = {
   warning: '#f6c453',
   success: '#9cc188',
   outline: 'rgba(250, 249, 245, 0.12)',
-  outlineStrong: 'rgba(250, 249, 245, 0.22)'
+  outlineStrong: 'rgba(250, 249, 245, 0.22)',
+  neuHighlight: 'rgba(250, 249, 245, 0.07)',
+  neuShade: 'rgba(0, 0, 0, 0.7)'
 };
 
 export const lightColors: ThemeColors = {
-  bg: '#faf9f5',
-  bgElevated: '#ffffff',
-  panel: '#ffffff',
+  bg: '#ecebe5',
+  bgElevated: '#ecebe5',
+  panel: '#ecebe5',
   glass: 'rgba(8, 8, 8, 0.04)',
   glassStrong: 'rgba(8, 8, 8, 0.08)',
   textPrimary: '#080808',
@@ -57,5 +62,7 @@ export const lightColors: ThemeColors = {
   warning: '#b7791f',
   success: '#285718',
   outline: 'rgba(8, 8, 8, 0.12)',
-  outlineStrong: 'rgba(8, 8, 8, 0.22)'
+  outlineStrong: 'rgba(8, 8, 8, 0.22)',
+  neuHighlight: 'rgba(255, 255, 255, 0.95)',
+  neuShade: 'rgba(143, 140, 128, 0.4)'
 };
