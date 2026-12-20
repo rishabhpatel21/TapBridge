@@ -48,7 +48,8 @@ test('set commands embed only the validated integer', () => {
   const win = buildSetVolumeCommand(30, 'win32');
   assert.equal(win?.file, 'powershell.exe');
   const script = Buffer.from(win?.args[win.args.length - 1] ?? '', 'base64').toString('utf16le');
-  assert.match(script, /\[TapBridgeAudio\]::Volume = 30 \/ 100/);
+  assert.match(script, /\[TapBridgeAudio\]::SetVolume\(30 \/ 100\)/);
+  assert.match(script, /\$ErrorActionPreference = .Stop./);
 });
 
 test('set commands refuse invalid levels and unknown platforms', () => {
@@ -88,6 +89,14 @@ test('setVolume runs the set command and then reads the level back', async () =>
   assert.deepEqual(result, { ok: true, reading: { level: 55, muted: false } });
   assert.equal(calls[0].args[0], 'set-sink-volume');
   assert.equal(calls.length, 3);
+});
+
+test('on Windows one command sets the level and reports it back', async () => {
+  const calls: ExecCall[] = [];
+  const execFileFn = fakeExec(calls, () => '55,False\r\n');
+  const result = await setVolume(55, { platform: 'win32', execFileFn });
+  assert.deepEqual(result, { ok: true, reading: { level: 55, muted: false } });
+  assert.equal(calls.length, 1);
 });
 
 test('a failing command reports action_failed and never throws', async () => {

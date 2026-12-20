@@ -19,6 +19,8 @@ const serverReadyResolvers: Array<(ready: boolean) => void> = [];
 let restartQueue: Promise<void> = Promise.resolve();
 let lastState: DesktopStatePayload | null = null;
 let devInsecureOverride = false;
+// Longer than the server's 20 s volume command limit, so a cold PowerShell start is not cut off here.
+const CONTROL_REQUEST_TIMEOUT_MS = 30_000;
 let reqCounter = 0;
 
 const pendingControls = new Map<
@@ -157,7 +159,7 @@ const sendControlRequest = async (
     const timer = setTimeout(() => {
       pendingControls.delete(requestId);
       reject(new Error('Control request timed out'));
-    }, 10_000);
+    }, CONTROL_REQUEST_TIMEOUT_MS);
 
     pendingControls.set(requestId, { resolve, reject, timer });
     try {

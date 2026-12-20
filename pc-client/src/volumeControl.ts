@@ -53,18 +53,30 @@ public class TapBridgeAudio {
     Marshal.ThrowExceptionForHR(device.Activate(ref id, 23, 0, out endpoint));
     return endpoint;
   }
-  public static float Volume {
-    get { float v = -1; Marshal.ThrowExceptionForHR(Endpoint().GetMasterVolumeLevelScalar(out v)); return v; }
-    set { Marshal.ThrowExceptionForHR(Endpoint().SetMasterVolumeLevelScalar(value, Guid.Empty)); }
+  // Methods, not properties: PowerShell silently swallows exceptions thrown by a property getter,
+  // which turned a failed COM call into a bogus "0%" reading.
+  public static float GetVolume() {
+    float v = -1;
+    Marshal.ThrowExceptionForHR(Endpoint().GetMasterVolumeLevelScalar(out v));
+    return v;
   }
-  public static bool Muted {
-    get { bool m = false; Marshal.ThrowExceptionForHR(Endpoint().GetMute(out m)); return m; }
+  public static void SetVolume(float value) {
+    Marshal.ThrowExceptionForHR(Endpoint().SetMasterVolumeLevelScalar(value, Guid.Empty));
+  }
+  public static bool IsMuted() {
+    bool m = false;
+    Marshal.ThrowExceptionForHR(Endpoint().GetMute(out m));
+    return m;
   }
 }
 `;
 
+// Stop on the first error so a failed COM call exits non-zero instead of printing a bogus result.
 const windowsScript = (body: string): string =>
-  `Add-Type -TypeDefinition @'${WINDOWS_AUDIO_TYPES}'@; ${body}`;
+  `$ErrorActionPreference = 'Stop'; Add-Type -TypeDefinition @'${WINDOWS_AUDIO_TYPES}'@; ${body}`;
+
+const WINDOWS_READ_BODY =
+  '"{0},{1}" -f [int][math]::Round([TapBridgeAudio]::GetVolume() * 100), [TapBridgeAudio]::IsMuted()';
 
 const windowsCommand = (body: string): VolumeCommand => ({
   file: 'powershell.exe',
@@ -93,7 +105,8 @@ export const buildSetVolumeCommand = (
     return { file: 'osascript', args: ['-e', `set volume output volume ${level}`] };
   }
   if (platform === 'win32') {
-    return windowsCommand(`[TapBridgeAudio]::Volume = ${level} / 100`);
+    // Set and read back in one PowerShell run: each run compiles the helper, which is slow.
+    return windowsCommand(`[TapBridgeAudio]::SetVolume(${level} / 100); ${WINDOWS_READ_BODY}`);
   }
   return null;
 };
@@ -110,11 +123,7 @@ export const buildReadVolumeCommands = (platform: NodeJS.Platform): VolumeComman
     return [{ file: 'osascript', args: ['-e', MAC_READ_SCRIPT] }];
   }
   if (platform === 'win32') {
-    return [
-      windowsCommand(
-        '"{0},{1}" -f [int][math]::Round([TapBridgeAudio]::Volume * 100), [TapBridgeAudio]::Muted'
-      )
-    ];
+    return [windowsCommand(WINDOWS_READ_BODY)];
   }
   return null;
 };
@@ -246,12 +255,15 @@ export const setVolume = async (level: number, deps: VolumeDeps = {}): Promise<V
   const platform = deps.platform ?? process.platform;
   const command = buildSetVolumeCommand(level, platform);
   if (!command) return UNSUPPORTED;
+  let output: string;
   try {
-    await runForOutput(command, deps);
+    output = await runForOutput(command, deps);
   } catch (error) {
     deps.onFailure?.(describeFailure('set', command, error));
     return FAILED;
   }
+  // The Windows command already printed the new level; other platforms need a second read.
+  if (platform === 'win32') return { ok: true, reading: parseCsvReading(output) };
   return readVolume(deps);
 };
 
