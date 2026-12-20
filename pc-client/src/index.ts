@@ -457,7 +457,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const volumeControl =
     options.volumeControl ??
     new VolumeController({
-      onFailure: (failure) => logger.warn('volume', 'Volume command failed', failure)
+      onFailure: (failure) => logger.warn('volume', 'Volume command failed', failure),
+      onNote: (note) => logger.warn('volume', 'Volume command reported a problem', { note })
     });
 
   const mediaControl =
