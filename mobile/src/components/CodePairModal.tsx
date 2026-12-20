@@ -1,23 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
-} from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { formatCodeInput, normalizePairingCode, parsePcAddress } from '../services/codePairing';
 import { PairingQrPayload } from '../types/pairing';
+import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
 const CODE_VALIDITY_MS = 120_000;
+
+const BACKDROP = 'rgba(6, 10, 18, 0.55)';
 
 type Props = {
   visible: boolean;
@@ -67,99 +61,88 @@ export const CodePairModal = ({ visible, onClose, onSubmit, onAdvanced }: Props)
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <LinearGradient colors={[colors.panel, colors.bgElevated]} style={styles.card}>
-          <View style={styles.header}>
-            <View style={styles.titleRow}>
-              <Ionicons name="keypad-outline" size={20} color={colors.accent} />
-              <Text style={styles.title}>Pair with a code</Text>
-            </View>
-            <Pressable
-              onPress={onClose}
-              style={styles.closeBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-            >
-              <Ionicons name="close" size={20} color={colors.textPrimary} />
-            </Pressable>
+    <AnimatedModal visible={visible} onClose={onClose} variant="center" backdropColor={BACKDROP}>
+      <LinearGradient colors={[colors.panel, colors.bgElevated]} style={styles.card}>
+        <View style={styles.header}>
+          <View style={styles.titleRow}>
+            <Ionicons name="keypad-outline" size={20} color={colors.accent} />
+            <Text style={styles.title}>Pair with a code</Text>
           </View>
-
-          <Text style={styles.subtitle}>
-            Open Pair on TapBridge Desktop. Type the PC address and the code it shows. You still
-            approve this phone on your PC.
-          </Text>
-
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>PC address</Text>
-            <TextInput
-              style={styles.input}
-              value={address}
-              onChangeText={setAddress}
-              placeholder="192.168.1.20:5050"
-              placeholderTextColor={colors.textSecondary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="numbers-and-punctuation"
-            />
-          </View>
-
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Code</Text>
-            <TextInput
-              style={[styles.input, styles.codeInput]}
-              value={code}
-              onChangeText={(value) => setCode(formatCodeInput(value))}
-              placeholder="XXXX-XXXX"
-              placeholderTextColor={colors.textSecondary}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              maxLength={9}
-            />
-          </View>
-
-          {error ? (
-            <View style={styles.errorBanner} accessibilityRole="alert">
-              <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
-
-          <View style={styles.actions}>
-            <Pressable style={styles.secondaryBtn} onPress={onClose}>
-              <Text style={styles.secondaryBtnText}>Cancel</Text>
-            </Pressable>
-            <Pressable style={styles.primaryBtn} onPress={handleSubmit}>
-              <Text style={styles.primaryBtnText}>Pair</Text>
-            </Pressable>
-          </View>
-
           <Pressable
-            onPress={() => {
-              onClose();
-              onAdvanced();
-            }}
+            onPress={onClose}
+            style={styles.closeBtn}
             accessibilityRole="button"
+            accessibilityLabel="Close"
           >
-            <Text style={styles.advancedLink}>Advanced: paste a pairing link</Text>
+            <Ionicons name="close" size={20} color={colors.textPrimary} />
           </Pressable>
-        </LinearGradient>
-      </KeyboardAvoidingView>
-    </Modal>
+        </View>
+
+        <Text style={styles.subtitle}>
+          Open Pair on TapBridge Desktop. Type the PC address and the code it shows. You still
+          approve this phone on your PC.
+        </Text>
+
+        <View style={styles.fieldGroup}>
+          <Text style={styles.label}>PC address</Text>
+          <TextInput
+            style={styles.input}
+            value={address}
+            onChangeText={setAddress}
+            placeholder="192.168.1.20:5050"
+            placeholderTextColor={colors.textSecondary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="numbers-and-punctuation"
+          />
+        </View>
+
+        <View style={styles.fieldGroup}>
+          <Text style={styles.label}>Code</Text>
+          <TextInput
+            style={[styles.input, styles.codeInput]}
+            value={code}
+            onChangeText={(value) => setCode(formatCodeInput(value))}
+            placeholder="XXXX-XXXX"
+            placeholderTextColor={colors.textSecondary}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={9}
+          />
+        </View>
+
+        {error ? (
+          <View style={styles.errorBanner} accessibilityRole="alert">
+            <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.actions}>
+          <Pressable style={styles.secondaryBtn} onPress={onClose}>
+            <Text style={styles.secondaryBtnText}>Cancel</Text>
+          </Pressable>
+          <Pressable style={styles.primaryBtn} onPress={handleSubmit}>
+            <Text style={styles.primaryBtnText}>Pair</Text>
+          </Pressable>
+        </View>
+
+        <Pressable
+          onPress={() => {
+            onClose();
+            onAdvanced();
+          }}
+          accessibilityRole="button"
+        >
+          <Text style={styles.advancedLink}>Advanced: paste a pairing link</Text>
+        </Pressable>
+      </LinearGradient>
+    </AnimatedModal>
   );
 };
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: {
-      flex: 1,
-      backgroundColor: 'rgba(6, 10, 18, 0.78)',
-      justifyContent: 'center',
-      padding: spacing.md
-    },
     card: {
       borderRadius: radius.xl,
       padding: spacing.lg,

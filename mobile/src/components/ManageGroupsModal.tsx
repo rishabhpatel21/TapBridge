@@ -1,19 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
-} from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { LauncherGroup, LauncherItem } from '../types/launcher';
 import { GroupResult, MAX_GROUPS, MAX_GROUP_NAME_LENGTH } from '../services/launcherGroups';
 import { itemCategory } from '../services/launcherCategories';
+import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -170,70 +161,65 @@ export const ManageGroupsModal = ({
   }, [items, groups]);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <Text style={styles.title}>Manage groups</Text>
-            <Pressable onPress={onClose} accessibilityLabel="Close">
-              <Ionicons name="close" size={20} color={colors.textPrimary} />
+    <AnimatedModal visible={visible} onClose={onClose} variant="sheet">
+      <View style={styles.sheet}>
+        <View style={styles.handle} />
+        <View style={styles.header}>
+          <Text style={styles.title}>Manage groups</Text>
+          <Pressable onPress={onClose} accessibilityLabel="Close">
+            <Ionicons name="close" size={20} color={colors.textPrimary} />
+          </Pressable>
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          {groups.map((group, index) => (
+            <GroupRow
+              key={group.id}
+              group={group}
+              index={index}
+              count={groups.length}
+              tileCount={counts.get(group.id) ?? 0}
+              styles={styles}
+              iconColor={colors.textPrimary}
+              onRename={onRename}
+              onRemove={onRemove}
+              onMove={onMove}
+              onError={setError}
+              firstGroupName={(groups.find((candidate) => candidate.id !== group.id) ?? group).name}
+            />
+          ))}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <View style={styles.addRow}>
+            <TextInput
+              value={newName}
+              onChangeText={setNewName}
+              onSubmitEditing={addNew}
+              maxLength={MAX_GROUP_NAME_LENGTH}
+              placeholder="New group name"
+              placeholderTextColor={colors.textSecondary}
+              style={styles.rowInput}
+              returnKeyType="done"
+            />
+            <Pressable
+              onPress={addNew}
+              disabled={groups.length >= MAX_GROUPS}
+              style={[styles.addBtn, groups.length >= MAX_GROUPS && styles.disabled]}
+              accessibilityLabel="Add group"
+            >
+              <Text style={styles.addText}>Add</Text>
             </Pressable>
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            {groups.map((group, index) => (
-              <GroupRow
-                key={group.id}
-                group={group}
-                index={index}
-                count={groups.length}
-                tileCount={counts.get(group.id) ?? 0}
-                styles={styles}
-                iconColor={colors.textPrimary}
-                onRename={onRename}
-                onRemove={onRemove}
-                onMove={onMove}
-                onError={setError}
-                firstGroupName={
-                  (groups.find((candidate) => candidate.id !== group.id) ?? group).name
-                }
-              />
-            ))}
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-            <View style={styles.addRow}>
-              <TextInput
-                value={newName}
-                onChangeText={setNewName}
-                onSubmitEditing={addNew}
-                maxLength={MAX_GROUP_NAME_LENGTH}
-                placeholder="New group name"
-                placeholderTextColor={colors.textSecondary}
-                style={styles.rowInput}
-                returnKeyType="done"
-              />
-              <Pressable
-                onPress={addNew}
-                disabled={groups.length >= MAX_GROUPS}
-                style={[styles.addBtn, groups.length >= MAX_GROUPS && styles.disabled]}
-                accessibilityLabel="Add group"
-              >
-                <Text style={styles.addText}>Add</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.hint}>
-              Up to {MAX_GROUPS} groups. Deleting a group moves its tiles to the first remaining
-              group. Controls always stays as its own tab.
-            </Text>
-          </ScrollView>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+          <Text style={styles.hint}>
+            Up to {MAX_GROUPS} groups. Deleting a group moves its tiles to the first remaining
+            group. Controls always stays as its own tab.
+          </Text>
+        </ScrollView>
+      </View>
+    </AnimatedModal>
   );
 };
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
     sheet: {
       backgroundColor: colors.panel,
       borderTopLeftRadius: radius.xxl,
