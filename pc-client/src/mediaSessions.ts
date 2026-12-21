@@ -18,6 +18,12 @@ export type MediaPlayer = {
   title: string;
   artist: string;
   state: MediaPlayState;
+  /** Seconds into the track, or null when the player does not report it. */
+  positionSec: number | null;
+  /** Track length in seconds, or null when unknown (streams, some browsers). */
+  durationSec: number | null;
+  /** Small cover image as an https URL or a data: image, or '' when there is none. */
+  artwork: string;
 };
 
 export type MediaResult<T> =
@@ -32,6 +38,12 @@ export const MEDIA_COMMAND_TIMEOUT_MS = 15_000;
 export const MAX_PLAYERS = 12;
 const MAX_TEXT_LENGTH = 120;
 const MAX_ID_LENGTH = 200;
+const MAX_DURATION_SEC = 24 * 60 * 60;
+const MICROSECONDS_PER_SECOND = 1_000_000;
+/** Largest artwork string kept. Bigger images are dropped so the list stays small. */
+export const MAX_ARTWORK_LENGTH = 200_000;
+const MAX_ARTWORK_URL_LENGTH = 400;
+const DATA_IMAGE_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 /** Env var that carries the chosen player id into the Windows script. */
 export const PLAYER_ID_ENV = 'TAPBRIDGE_PLAYER_ID';
 export const COMMAND_ENV = 'TAPBRIDGE_MEDIA_COMMAND';
@@ -58,6 +70,28 @@ export const friendlyAppName = (id: string): string => {
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 };
 
+const toNumber = (value: unknown): number => {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim() !== '') return Number(value);
+  return NaN;
+};
+
+const toSeconds = (seconds: unknown, micros: unknown): number | null => {
+  const direct = toNumber(seconds);
+  const raw = Number.isFinite(direct) ? direct : toNumber(micros) / MICROSECONDS_PER_SECOND;
+  if (!Number.isFinite(raw) || raw < 0 || raw > MAX_DURATION_SEC) return null;
+  return Math.round(raw);
+};
+
+/** Keeps only an https URL or a small base64 image; anything else (file:, http:, script) is dropped. */
+export const cleanArtwork = (value: unknown): string => {
+  if (typeof value !== 'string') return '';
+  const text = value.trim();
+  if (DATA_IMAGE_PATTERN.test(text) && text.length <= MAX_ARTWORK_LENGTH) return text;
+  if (text.length > MAX_ARTWORK_URL_LENGTH || !/^https:\/\/[^\s"'<>]+$/.test(text)) return '';
+  return text;
+};
+
 const toState = (value: unknown): MediaPlayState => {
   const text = typeof value === 'string' ? value.toLowerCase() : '';
   if (text === 'playing') return 'playing';
@@ -81,7 +115,10 @@ export const normalizePlayers = (rows: unknown): MediaPlayer[] => {
       app: clip(entry.app) || friendlyAppName(entry.id),
       title: clip(entry.title),
       artist: clip(entry.artist),
-      state: toState(entry.state)
+      state: toState(entry.state),
+      positionSec: toSeconds(entry.positionSec, entry.positionUs),
+      durationSec: toSeconds(entry.durationSec, entry.lengthUs),
+      artwork: cleanArtwork(entry.artwork ?? entry.art)
     });
     if (players.length >= MAX_PLAYERS) break;
   }
@@ -118,6 +155,8 @@ function Wait-Op($op, $type) {
   $task.Result
 }
 [void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
+[void][Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType=WindowsRuntime]
+[void][Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
 $manager = Wait-Op ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 `;
 
@@ -175,7 +214,7 @@ export const buildListCommand = (platform: NodeJS.Platform): MediaCommandSpec | 
         '--all-players',
         'metadata',
         '--format',
-        '{"id":"{{playerName}}","app":"{{playerName}}","title":"{{markup_escape(title)}}","artist":"{{markup_escape(artist)}}","state":"{{status}}"}'
+        '{"id":"{{playerName}}","app":"{{playerName}}","title":"{{markup_escape(title)}}","artist":"{{markup_escape(artist)}}","state":"{{status}}","positionUs":"{{position}}","lengthUs":"{{mpris:length}}","art":"{{mpris:artUrl}}"}'
       ]
     };
   }
