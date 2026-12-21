@@ -20,8 +20,10 @@ import {
   currentPlayer,
   describeTrack,
   nextCommandFor,
-  playPauseIcon
+  playPauseIcon,
+  withTogglePlayPause
 } from '../services/mediaPlayers';
+import type { MediaPlayer } from '../types/ws';
 import type { ControlGroup } from '../services/controlsState';
 import type { SystemAction } from '../services/systemActions';
 import { PowerConfirmSheet } from './PowerConfirmSheet';
@@ -82,17 +84,29 @@ export const ControlsPanel = () => {
     sendSystemAction(action);
   };
 
-  const players = controls.players ?? [];
+  // A guess shown between a play/pause tap and the PC's answer. Any real list replaces it.
+  const [guess, setGuess] = useState<MediaPlayer[] | null>(null);
+  useEffect(() => setGuess(null), [controls.players]);
+  const shownPlayers = guess ?? controls.players;
+  const players = shownPlayers ?? [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const allSelected = selectedId === ALL_PLAYERS_ID && players.length > 1;
   const main =
     (allSelected ? null : players.find((player) => player.id === selectedId)) ??
-    currentPlayer(controls.players);
+    currentPlayer(shownPlayers);
   const mainCommand = (command: 'previous' | 'next' | 'play_pause') => () => {
     if (allSelected && command === 'play_pause') {
+      setGuess(
+        withTogglePlayPause(
+          players,
+          allPlayersCommands(players).map((step) => step.id)
+        )
+      );
       allPlayersCommands(players).forEach((step) => controlMediaPlayer(step.id, step.command));
-    } else if (main) controlMediaPlayer(main.id, command);
-    else sendSystemAction(`media.${command}` as SystemAction);
+    } else if (main) {
+      if (command === 'play_pause') setGuess(withTogglePlayPause(players, [main.id]));
+      controlMediaPlayer(main.id, command);
+    } else sendSystemAction(`media.${command}` as SystemAction);
   };
 
   const stateLabel = main ? `${main.app} · ${main.state}`.toUpperCase() : 'NOTHING PLAYING';

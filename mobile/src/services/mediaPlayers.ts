@@ -70,6 +70,21 @@ export const playPauseIcon = (player: Pick<MediaPlayer, 'state'> | null): 'play'
 export const nextCommandFor = (player: Pick<MediaPlayer, 'state'>): 'play' | 'pause' =>
   player.state === 'playing' ? 'pause' : 'play';
 
+/**
+ * What the list looks like right after a play/pause tap, before the PC answers. The tapped
+ * players flip between playing and paused so the button reacts at once; the next reply from
+ * the PC replaces this guess with the real state.
+ */
+export const withTogglePlayPause = (
+  players: readonly MediaPlayer[],
+  ids: readonly string[]
+): MediaPlayer[] =>
+  players.map((player) =>
+    ids.includes(player.id)
+      ? { ...player, state: player.state === 'playing' ? 'paused' : 'playing' }
+      : player
+  );
+
 /** One line under the app name: "Title - Artist", whichever parts exist. */
 export const describeTrack = (player: Pick<MediaPlayer, 'title' | 'artist'>): string =>
   [player.title, player.artist].filter((part) => part.length > 0).join(' · ');

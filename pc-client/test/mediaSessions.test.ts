@@ -158,42 +158,57 @@ test('playerctl with no players is an empty list, not an error', async () => {
   assert.deepEqual(result, { ok: true, value: [] });
 });
 
-test('control refuses an id the PC did not report and never runs a command for it', async () => {
-  const calls: Call[] = [];
-  const result = await controlPlayer('ghost.exe', 'next', {
-    platform: 'win32',
-    execFileFn: fakeExec(calls, () => JSON.stringify([SPOTIFY]))
-  });
-  assert.equal(result.ok, false);
-  assert.equal(!result.ok && result.code, 'player_not_found');
-  assert.equal(calls.length, 1); // only the list call
-});
-
-test('control runs the command for a listed player', async () => {
+test('control starts one process and returns the refreshed list on Windows', async () => {
   const calls: Call[] = [];
   const result = await controlPlayer('Spotify.exe', 'pause', {
     platform: 'win32',
-    execFileFn: fakeExec(calls, (call) =>
-      call.env?.[PLAYER_ID_ENV] ? 'ok' : JSON.stringify([SPOTIFY])
-    )
+    execFileFn: fakeExec(calls, () => `ok\n${JSON.stringify([SPOTIFY])}`)
   });
-  assert.deepEqual(result, { ok: true, value: null });
-  assert.equal(calls.length, 2);
-  assert.equal(calls[1].env?.[COMMAND_ENV], 'pause');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].env?.[PLAYER_ID_ENV], 'Spotify.exe');
+  assert.equal(calls[0].env?.[COMMAND_ENV], 'pause');
+  assert.equal(result.ok, true);
+  assert.equal(result.ok && result.value?.[0].app, 'Spotify');
 });
 
-test('control maps the script outcomes to errors', async () => {
+test('control maps the Windows script outcomes to errors', async () => {
   const run = (answer: string) =>
     controlPlayer('Spotify.exe', 'next', {
       platform: 'win32',
-      execFileFn: fakeExec([], (call) =>
-        call.env?.[PLAYER_ID_ENV] ? answer : JSON.stringify([SPOTIFY])
-      )
+      execFileFn: fakeExec([], () => answer)
     });
   const gone = await run('not_found');
   assert.equal(!gone.ok && gone.code, 'player_not_found');
-  const refused = await run('failed');
+  const refused = await run('failed\n[]');
   assert.equal(!refused.ok && refused.code, 'action_failed');
+  const crashed = await controlPlayer('Spotify.exe', 'next', {
+    platform: 'win32',
+    execFileFn: fakeExec([], () => new Error('boom'))
+  });
+  assert.equal(!crashed.ok && crashed.code, 'action_failed');
+});
+
+test('control on Linux runs playerctl for plain names and refuses option-like ids', async () => {
+  const calls: Call[] = [];
+  const ok = await controlPlayer('spotify', 'next', {
+    platform: 'linux',
+    execFileFn: fakeExec(calls, () => '')
+  });
+  assert.deepEqual(ok, { ok: true, value: null });
+  assert.equal(calls.length, 1);
+  for (const bad of ['--help', '-x', 'a b', 'a;b', '$(id)']) {
+    const blocked = await controlPlayer(bad, 'next', {
+      platform: 'linux',
+      execFileFn: fakeExec(calls, () => '')
+    });
+    assert.equal(!blocked.ok && blocked.code, 'player_not_found', bad);
+  }
+  assert.equal(calls.length, 1); // nothing ran for the refused ids
+  const gone = await controlPlayer('spotify', 'next', {
+    platform: 'linux',
+    execFileFn: fakeExec([], () => new Error('No players found'))
+  });
+  assert.equal(!gone.ok && gone.code, 'player_not_found');
 });
 
 test('protocol validates media messages', () => {
