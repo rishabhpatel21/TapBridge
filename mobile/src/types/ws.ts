@@ -52,6 +52,12 @@ export type MediaPlayer = {
   title: string;
   artist: string;
   state: MediaPlayState;
+  /** Seconds into the track, or null when unknown. */
+  positionSec: number | null;
+  /** Track length in seconds, or null when unknown. */
+  durationSec: number | null;
+  /** https URL or small data: image, or '' when there is no cover. */
+  artwork: string;
 };
 
 export type MediaCommand = 'play_pause' | 'play' | 'pause' | 'next' | 'previous';

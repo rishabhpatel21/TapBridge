@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { INITIAL_CONTROLS_STATE, reduceControlsMessage } from '../src/services/controlsState';
 import {
+  allPlayersCommands,
+  cleanArtwork,
   currentPlayer,
+  formatClock,
+  interpolatePosition,
+  progressRatio,
   describeTrack,
   nextCommandFor,
   parsePlayers,
@@ -16,6 +21,9 @@ const player = (over: Partial<MediaPlayer>): MediaPlayer => ({
   title: 'Song',
   artist: 'Band',
   state: 'paused',
+  positionSec: null,
+  durationSec: null,
+  artwork: '',
   ...over
 });
 
@@ -67,4 +75,64 @@ test('media.players messages fill the controls state', () => {
     payload: { players: [player({})] }
   });
   assert.equal(next.players?.length, 1);
+});
+
+test('parsePlayers keeps valid position, length and cover, and drops bad ones', () => {
+  const [good, bad] = parsePlayers([
+    { id: 'a', positionSec: 134, durationSec: 173, artwork: 'https://i.scdn.co/image/abc' },
+    { id: 'b', positionSec: -1, durationSec: '99', artwork: 'file:///etc/passwd' }
+  ]);
+  assert.equal(good.positionSec, 134);
+  assert.equal(good.durationSec, 173);
+  assert.equal(good.artwork, 'https://i.scdn.co/image/abc');
+  assert.equal(bad.positionSec, null);
+  assert.equal(bad.durationSec, null);
+  assert.equal(bad.artwork, '');
+});
+
+test('cleanArtwork accepts https and small images only', () => {
+  assert.equal(
+    cleanArtwork('data:image/png;base64,iVBORw0KGgo='),
+    'data:image/png;base64,iVBORw0KGgo='
+  );
+  for (const bad of [
+    'http://a.com/x.png',
+    'javascript:alert(1)',
+    'data:image/svg+xml;base64,AAAA',
+    7,
+    null
+  ]) {
+    assert.equal(cleanArtwork(bad), '');
+  }
+});
+
+test('position advances only while playing and never passes the end', () => {
+  assert.equal(interpolatePosition(null, 100, true, 5000), null);
+  assert.equal(interpolatePosition(10, 100, true, 3000), 13);
+  assert.equal(interpolatePosition(10, 100, false, 3000), 10);
+  assert.equal(interpolatePosition(98, 100, true, 9000), 100);
+  assert.equal(interpolatePosition(10, null, true, 2000), 12);
+});
+
+test('clock text and progress ratio', () => {
+  assert.equal(formatClock(134), '2:14');
+  assert.equal(formatClock(5), '0:05');
+  assert.equal(formatClock(3790), '1:03:10');
+  assert.equal(formatClock(-4), '0:00');
+  assert.equal(progressRatio(50, 200), 0.25);
+  assert.equal(progressRatio(250, 200), 1);
+  assert.equal(progressRatio(null, 200), null);
+  assert.equal(progressRatio(10, 0), null);
+});
+
+test('the All chip pauses everything playing, or resumes the current player', () => {
+  const playing = player({ id: 'a', state: 'playing' });
+  const alsoPlaying = player({ id: 'b', state: 'playing' });
+  const paused = player({ id: 'c', state: 'paused' });
+  assert.deepEqual(allPlayersCommands([playing, paused, alsoPlaying]), [
+    { id: 'a', command: 'pause' },
+    { id: 'b', command: 'pause' }
+  ]);
+  assert.deepEqual(allPlayersCommands([paused]), [{ id: 'c', command: 'play' }]);
+  assert.deepEqual(allPlayersCommands([]), []);
 });
