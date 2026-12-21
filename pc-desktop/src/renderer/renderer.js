@@ -508,10 +508,8 @@ const renderState = (state) => {
       r.setAttribute('height', String(h));
       r.setAttribute('rx', '1.8');
       r.setAttribute('fill', 'none');
-      r.setAttribute(
-        'stroke',
-        getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#8b7cff'
-      );
+      // currentColor follows the theme, so the emblem stays visible after a theme switch.
+      r.setAttribute('stroke', 'currentColor');
       r.setAttribute('stroke-width', '2');
       svg.appendChild(r);
     }
