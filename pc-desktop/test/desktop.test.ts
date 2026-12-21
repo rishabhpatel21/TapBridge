@@ -200,3 +200,16 @@ test('renderer shows the pairing code only in its own card and never the fingerp
   );
   assert.ok(js.includes('/^[A-Z0-9]{8}$/.test(pairing.pairingCode)'));
 });
+
+test('activity overview shows counts and a host summary without the address or fingerprint', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'renderer.js'), 'utf8');
+  const overview =
+    html.match(/<section class="view" id="view-overview">[\s\S]*?<!-- Pair New Device -->/)?.[0] ??
+    '';
+  for (const id of ['stat-paired', 'stat-connected', 'stat-pending', 'summary-pc-name']) {
+    assert.ok(overview.includes(`id="${id}"`), `${id} is in the overview`);
+    assert.ok(js.includes(`el('${id}')`), `${id} is filled by the renderer`);
+  }
+  assert.equal(/pair-endpoint|pair-fingerprint|settings-cert-fp/.test(overview), false);
+});

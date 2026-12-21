@@ -9,7 +9,7 @@ let approvalBusy = false;
 let lastRenderedStageKey = '';
 
 const viewMeta = {
-  overview: ['Activity', 'Every app or site a phone opened on this PC.'],
+  overview: ['Activity', 'Device activity, host summary and every app a phone opened on this PC.'],
   devices: [
     'Paired devices',
     'Phones that can open apps on this PC. You can rename, rotate or revoke each one.'
@@ -397,6 +397,17 @@ const renderState = (state) => {
   const pendingBadge = el('nav-pending-badge');
   pendingBadge.style.display = pendingCount > 0 ? 'inline-block' : 'none';
   pendingBadge.textContent = String(pendingCount);
+
+  // Activity overview: counts and host summary. Address and fingerprint stay in Security details.
+  el('stat-paired').textContent = String(activeDevices.length);
+  el('stat-connected').textContent = String(connectedIds.length);
+  el('stat-pending').textContent = String(pendingCount);
+  el('summary-pc-name').textContent = settings.pcName;
+  el('summary-server').textContent =
+    state.serverStatus === 'running' ? 'Running' : String(state.serverStatus);
+  el('summary-transport').textContent =
+    settings.transportMode === 'ws-dev' ? 'Unencrypted (dev mode)' : 'Encrypted · pinned TLS';
+  el('summary-online').textContent = `${connectedIds.length} of ${activeDevices.length} paired`;
 
   const srvPill = el('sidebar-server-pill');
   srvPill.textContent = state.serverStatus;
