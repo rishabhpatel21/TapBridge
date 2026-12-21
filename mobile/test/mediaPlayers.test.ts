@@ -3,6 +3,7 @@ import test from 'node:test';
 import { INITIAL_CONTROLS_STATE, reduceControlsMessage } from '../src/services/controlsState';
 import {
   allPlayersCommands,
+  withTogglePlayPause,
   cleanArtwork,
   currentPlayer,
   formatClock,
@@ -135,4 +136,16 @@ test('the All chip pauses everything playing, or resumes the current player', ()
   ]);
   assert.deepEqual(allPlayersCommands([paused]), [{ id: 'c', command: 'play' }]);
   assert.deepEqual(allPlayersCommands([]), []);
+});
+
+test('an optimistic play/pause flips only the tapped players and leaves the input alone', () => {
+  const a = player({ id: 'a', state: 'playing' });
+  const b = player({ id: 'b', state: 'paused' });
+  const list = [a, b];
+  const next = withTogglePlayPause(list, ['a']);
+  assert.equal(next[0].state, 'paused');
+  assert.equal(next[1].state, 'paused');
+  assert.equal(list[0].state, 'playing');
+  assert.equal(withTogglePlayPause(list, ['b'])[1].state, 'playing');
+  assert.deepEqual(withTogglePlayPause(list, ['zzz']), list);
 });

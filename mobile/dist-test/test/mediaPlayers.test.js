@@ -114,3 +114,14 @@ const player = (over) => ({
     strict_1.default.deepEqual((0, mediaPlayers_1.allPlayersCommands)([paused]), [{ id: 'c', command: 'play' }]);
     strict_1.default.deepEqual((0, mediaPlayers_1.allPlayersCommands)([]), []);
 });
+(0, node_test_1.default)('an optimistic play/pause flips only the tapped players and leaves the input alone', () => {
+    const a = player({ id: 'a', state: 'playing' });
+    const b = player({ id: 'b', state: 'paused' });
+    const list = [a, b];
+    const next = (0, mediaPlayers_1.withTogglePlayPause)(list, ['a']);
+    strict_1.default.equal(next[0].state, 'paused');
+    strict_1.default.equal(next[1].state, 'paused');
+    strict_1.default.equal(list[0].state, 'playing');
+    strict_1.default.equal((0, mediaPlayers_1.withTogglePlayPause)(list, ['b'])[1].state, 'playing');
+    strict_1.default.deepEqual((0, mediaPlayers_1.withTogglePlayPause)(list, ['zzz']), list);
+});

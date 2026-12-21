@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.allPlayersCommands = exports.progressRatio = exports.formatClock = exports.interpolatePosition = exports.describeTrack = exports.nextCommandFor = exports.playPauseIcon = exports.currentPlayer = exports.parsePlayers = exports.cleanArtwork = exports.ALL_PLAYERS_ID = void 0;
+exports.allPlayersCommands = exports.progressRatio = exports.formatClock = exports.interpolatePosition = exports.describeTrack = exports.withTogglePlayPause = exports.nextCommandFor = exports.playPauseIcon = exports.currentPlayer = exports.parsePlayers = exports.cleanArtwork = exports.ALL_PLAYERS_ID = void 0;
 const STATES = ['playing', 'paused', 'stopped', 'unknown'];
 const MAX_TEXT_LENGTH = 120;
 const MAX_PLAYERS = 12;
@@ -70,6 +70,15 @@ const playPauseIcon = (player) => player?.state === 'playing' ? 'pause' : 'play'
 exports.playPauseIcon = playPauseIcon;
 const nextCommandFor = (player) => player.state === 'playing' ? 'pause' : 'play';
 exports.nextCommandFor = nextCommandFor;
+/**
+ * What the list looks like right after a play/pause tap, before the PC answers. The tapped
+ * players flip between playing and paused so the button reacts at once; the next reply from
+ * the PC replaces this guess with the real state.
+ */
+const withTogglePlayPause = (players, ids) => players.map((player) => ids.includes(player.id)
+    ? { ...player, state: player.state === 'playing' ? 'paused' : 'playing' }
+    : player);
+exports.withTogglePlayPause = withTogglePlayPause;
 /** One line under the app name: "Title - Artist", whichever parts exist. */
 const describeTrack = (player) => [player.title, player.artist].filter((part) => part.length > 0).join(' · ');
 exports.describeTrack = describeTrack;
