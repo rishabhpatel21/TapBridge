@@ -1,4 +1,4 @@
-export const VOLUME_SEND_INTERVAL_MS = 150;
+export const VOLUME_SEND_INTERVAL_MS = 250;
 
 /** Converts a touch position on the slider track into a volume level from 0 to 100. */
 export const levelFromPosition = (x: number, trackWidth: number): number => {
