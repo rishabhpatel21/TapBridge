@@ -34,6 +34,7 @@ type RowProps = {
   firstGroupName: string;
 };
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const GroupRow = ({
   group,
   index,
@@ -250,9 +251,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       flex: 1,
       height: 44,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass,
+      ...neuInsetStyle(colors),
       paddingHorizontal: spacing.md,
       color: colors.textPrimary
     },
@@ -268,9 +267,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 18,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     disabled: { opacity: 0.35 },
     addRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },

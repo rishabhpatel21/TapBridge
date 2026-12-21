@@ -5,6 +5,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const REASSURANCES = ['No account', 'Stays on Wi-Fi', 'Encrypted'];
 const PC_TILES = 6;
 const PHONE_TILES = 6;
@@ -104,9 +105,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) => {
       height: MONITOR_HEIGHT,
       padding: spacing.md,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.panel
+      ...neuRaisedStyle(colors)
     },
     monitorGrid: {
       flexDirection: 'row',
@@ -133,9 +132,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) => {
       paddingVertical: spacing.xs,
       paddingHorizontal: spacing.sm,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.panel
+      ...neuRaisedStyle(colors)
     },
     notch: {
       width: 28,

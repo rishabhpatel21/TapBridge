@@ -67,6 +67,7 @@ export const StateView = ({
   );
 };
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     wrap: { flex: 1, paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
@@ -78,9 +79,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: spacing.md,
-      backgroundColor: colors.glassStrong,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong
+      ...neuRaisedStyle(colors)
     },
     discDanger: { borderColor: colors.danger },
     title: { ...typography.display, color: colors.textPrimary, textAlign: 'center' },
@@ -95,9 +94,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       marginTop: spacing.md,
       padding: spacing.md,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.panel
+      ...neuRaisedStyle(colors)
     },
     hintText: { ...typography.caption, color: colors.textPrimary },
     actions: { gap: spacing.sm },

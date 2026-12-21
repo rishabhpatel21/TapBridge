@@ -9,6 +9,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const BACKDROP = 'rgba(6, 10, 18, 0.55)';
 
 type Props = {
@@ -300,16 +301,12 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: radius.pill,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     modeTabs: {
       flexDirection: 'row',
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       padding: 4,
       gap: 4
     },
@@ -356,9 +353,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     input: {
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuInsetStyle(colors),
       color: colors.textPrimary,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.sm,
@@ -408,9 +403,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingVertical: spacing.sm,
       paddingHorizontal: spacing.md,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     secondaryBtnText: {
       ...typography.label,

@@ -6,6 +6,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const MAX_VISIBLE_ICONS = 3;
 const MAX_VISIBLE_NAMES = 2;
 
@@ -51,9 +52,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       marginBottom: 88,
       padding: spacing.md,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     eyebrow: {
       ...typography.caption,
