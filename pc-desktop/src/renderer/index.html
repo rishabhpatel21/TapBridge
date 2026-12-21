@@ -1245,6 +1245,9 @@
       .splash {
         background: var(--neu-surface);
       }
+      .status-anim-ring.idle {
+        color: var(--accent);
+      }
       .statusbar {
         background: var(--neu-surface);
       }
@@ -1269,9 +1272,14 @@
         padding: 10px 18px;
         box-shadow: var(--neu-raised-sm);
       }
-      .btn:hover:not(:disabled) {
+      .btn:not(.primary):hover:not(:disabled) {
         background: var(--neu-surface);
         filter: brightness(1.08);
+      }
+      .btn.primary:hover:not(:disabled) {
+        background: var(--accent);
+        color: var(--on-accent);
+        filter: brightness(1.12);
       }
       .btn:active:not(:disabled) {
         box-shadow: var(--neu-inset);

@@ -213,3 +213,13 @@ test('activity overview shows counts and a host summary without the address or f
   }
   assert.equal(/pair-endpoint|pair-fingerprint|settings-cert-fp/.test(overview), false);
 });
+
+test('primary button keeps its colours on hover and the idle QR emblem follows the theme', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'renderer.js'), 'utf8');
+  assert.ok(
+    /\.btn\.primary:hover:not\(:disabled\)\s*\{[^}]*background: var\(--accent\)/.test(html)
+  );
+  assert.ok(/\.status-anim-ring\.idle\s*\{\s*color: var\(--accent\)/.test(html));
+  assert.ok(js.includes("r.setAttribute('stroke', 'currentColor')"));
+});
