@@ -6,7 +6,7 @@ import { LauncherItem } from '../types/launcher';
 import { useTheme } from '../theme/ThemeContext';
 import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
-import { softShadow } from '../theme/shadow';
+import { neuShade } from '../theme/shadow';
 import { Ionicons } from '@expo/vector-icons';
 import { buildWebsiteIcon } from '../utils/website';
 
@@ -97,11 +97,14 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: TILE_RADIUS,
       backgroundColor: colors.panel,
       borderWidth: 1,
-      borderColor: colors.outlineStrong,
+      borderTopColor: colors.neuHighlight,
+      borderLeftColor: colors.neuHighlight,
+      borderBottomColor: 'transparent',
+      borderRightColor: 'transparent',
       padding: spacing.xs,
       alignItems: 'center',
       justifyContent: 'center',
-      ...softShadow
+      ...neuShade(colors)
     },
     // Single card-shaped selection ring that follows the tile's corner radius.
     pressRing: {
@@ -118,7 +121,12 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       height: 40,
       width: 40,
       borderRadius: 12,
-      backgroundColor: colors.glassStrong,
+      backgroundColor: colors.bg,
+      borderWidth: 1,
+      borderTopColor: colors.neuShade,
+      borderLeftColor: colors.neuShade,
+      borderBottomColor: colors.neuHighlight,
+      borderRightColor: colors.neuHighlight,
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: spacing.xs

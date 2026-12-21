@@ -1241,10 +1241,109 @@
       .nav-btn:hover {
         background: var(--neu-surface);
       }
+
+      .splash {
+        background: var(--neu-surface);
+      }
+      .statusbar {
+        background: var(--neu-surface);
+      }
+      .sidebar {
+        padding: 24px 22px;
+        backdrop-filter: none;
+      }
+      .nav-btn {
+        padding-left: 16px;
+        padding-right: 16px;
+        border-radius: 14px;
+      }
+      .nav-btn.active {
+        box-shadow: var(--neu-inset);
+      }
+
+      /* Soft UI controls: raised buttons, inset inputs and wells. */
+      .btn {
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 14px;
+        padding: 10px 18px;
+        box-shadow: var(--neu-raised-sm);
+      }
+      .btn:hover:not(:disabled) {
+        background: var(--neu-surface);
+        filter: brightness(1.08);
+      }
+      .btn:active:not(:disabled) {
+        box-shadow: var(--neu-inset);
+      }
+      .btn.primary {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .btn.danger {
+        background: var(--neu-surface);
+        color: var(--danger);
+      }
+      .btn:focus-visible,
+      .chip-btn:focus-visible,
+      .device-item:focus-visible,
+      .input:focus-visible {
+        outline: 2px solid var(--accent-blue);
+        outline-offset: 3px;
+      }
+      .pill {
+        border: 0;
+        background: var(--neu-surface);
+        box-shadow: var(--neu-inset);
+      }
+      .pill.ok,
+      .pill.warn,
+      .pill.danger,
+      .pill.accent {
+        background: var(--neu-surface);
+        border: 0;
+      }
+      .chip-btn {
+        background: var(--neu-surface);
+        border: 0;
+        box-shadow: var(--neu-raised-sm);
+      }
+      .chip-btn.active {
+        background: var(--neu-surface);
+        box-shadow: var(--neu-inset);
+        color: var(--accent-blue);
+      }
+      .input {
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 14px;
+        box-shadow: var(--neu-inset);
+      }
+      .device-item.selected {
+        background: var(--neu-surface);
+        border-color: transparent;
+        box-shadow: var(--neu-inset);
+      }
+      .device-item:hover {
+        background: var(--neu-surface);
+      }
+      .modal {
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 24px;
+        box-shadow: var(--neu-raised);
+      }
+      .modal-backdrop {
+        backdrop-filter: none;
+        background: rgba(0, 0, 0, 0.55);
+      }
       @media (forced-colors: active) {
         .card,
         .step,
-        .sidebar-footer {
+        .sidebar-footer,
+        .btn,
+        .input,
+        .modal {
           border: 1px solid CanvasText;
         }
       }
