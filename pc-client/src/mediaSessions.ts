@@ -38,6 +38,7 @@ export const MEDIA_COMMAND_TIMEOUT_MS = 15_000;
 export const MAX_PLAYERS = 12;
 const MAX_TEXT_LENGTH = 120;
 const MAX_ID_LENGTH = 200;
+const LINUX_PLAYER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
 const MAX_DURATION_SEC = 24 * 60 * 60;
 const MICROSECONDS_PER_SECOND = 1_000_000;
 /** Largest artwork string kept. Bigger images are dropped so the list stays small. */
@@ -191,6 +192,18 @@ $ok = switch ($command) {
 if ($ok) { Write-Output 'ok' } else { Write-Output 'failed' }
 `;
 
+/** Pause before listing so the player has time to report its new state. */
+const WINDOWS_SETTLE_MS = 300;
+
+/**
+ * Control one player, then print its status line followed by the refreshed list as JSON. This is
+ * one PowerShell start instead of three (check, control, list), which is most of the delay the
+ * phone shows between a tap and the button changing.
+ */
+const WINDOWS_CONTROL_AND_LIST_BODY = `${WINDOWS_CONTROL_BODY}
+Start-Sleep -Milliseconds ${WINDOWS_SETTLE_MS}
+${WINDOWS_LIST_BODY}`;
+
 export type MediaCommandSpec = { file: string; args: string[]; env?: Record<string, string> };
 
 const encodedPowershell = (body: string, env?: Record<string, string>): MediaCommandSpec => ({
@@ -228,12 +241,14 @@ export const buildControlCommand = (
 ): MediaCommandSpec | null => {
   if (!isValidPlayerId(playerId)) return null;
   if (platform === 'win32') {
-    return encodedPowershell(WINDOWS_CONTROL_BODY, {
+    return encodedPowershell(WINDOWS_CONTROL_AND_LIST_BODY, {
       [PLAYER_ID_ENV]: playerId,
       [COMMAND_ENV]: command
     });
   }
   if (platform === 'linux') {
+    // The id goes to playerctl as an argument, so it must not look like an option.
+    if (!LINUX_PLAYER_ID_PATTERN.test(playerId)) return null;
     const verb = command === 'play_pause' ? 'play-pause' : command;
     return { file: 'playerctl', args: ['--player', playerId, verb] };
   }
@@ -315,35 +330,47 @@ export const listPlayers = async (deps: MediaDeps = {}): Promise<MediaResult<Med
   }
 };
 
+const PLAYER_GONE: MediaResult<never> = {
+  ok: false,
+  code: 'player_not_found',
+  message: 'That player is no longer running'
+};
+
+/**
+ * Sends one command to one player. The id is not looked up first: on Windows the script only acts
+ * on a session whose id matches exactly and answers "not_found" otherwise, and on Linux the id
+ * must be a plain player name. The result carries the refreshed player list when the command
+ * already produced it (Windows), so the caller does not have to start another process.
+ */
 export const controlPlayer = async (
   playerId: string,
   command: MediaCommand,
   deps: MediaDeps = {}
-): Promise<MediaResult<null>> => {
+): Promise<MediaResult<MediaPlayer[] | null>> => {
   const platform = deps.platform ?? process.platform;
   if (!buildListCommand(platform)) return UNSUPPORTED;
-  // The id must be one the PC just reported, so nothing else ever reaches the OS command.
-  const listed = await listPlayers(deps);
-  if (!listed.ok) return listed;
-  if (!listed.value.some((player) => player.id === playerId)) {
-    return { ok: false, code: 'player_not_found', message: 'That player is no longer running' };
-  }
   const spec = buildControlCommand(platform, playerId, command);
-  if (!spec) return UNSUPPORTED;
+  if (!spec) return PLAYER_GONE;
   try {
-    const output = (await runCommand(spec, deps)).trim();
-    if (output === 'not_found') {
-      return { ok: false, code: 'player_not_found', message: 'That player is no longer running' };
-    }
-    if (output === 'failed') {
+    const output = await runCommand(spec, deps);
+    if (platform !== 'win32') return { ok: true, value: null };
+    const [status = '', ...rest] = output.trim().split(/\r?\n/);
+    if (status.trim() === 'not_found') return PLAYER_GONE;
+    if (status.trim() !== 'ok') {
       return {
         ok: false,
         code: 'action_failed',
         message: 'That player did not accept the command'
       };
     }
-    return { ok: true, value: null };
+    return { ok: true, value: parsePlayersJson(rest.join('\n')) };
   } catch (error) {
+    if (
+      platform === 'linux' &&
+      /No players found|Player .* not found/i.test(failureDetail(error))
+    ) {
+      return PLAYER_GONE;
+    }
     deps.onFailure?.({ operation: 'control', detail: failureDetail(error) });
     return { ok: false, code: 'action_failed', message: 'The PC could not control that player' };
   }
@@ -351,7 +378,8 @@ export const controlPlayer = async (
 
 export type MediaControl = {
   list(): Promise<MediaResult<MediaPlayer[]>>;
-  control(playerId: string, command: MediaCommand): Promise<MediaResult<null>>;
+  /** Resolves with the refreshed list when the command produced it, else null. */
+  control(playerId: string, command: MediaCommand): Promise<MediaResult<MediaPlayer[] | null>>;
 };
 
 export const createMediaControl = (deps: MediaDeps = {}): MediaControl => ({

@@ -54,7 +54,14 @@ import {
 import { createLoggerFromEnv } from './logger';
 import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
 import { VolumeController, VolumeResult, isValidVolumeLevel } from './volumeControl';
-import { MediaControl, createMediaControl, isMediaCommand, isValidPlayerId } from './mediaSessions';
+import {
+  MediaControl,
+  MediaPlayer,
+  MediaResult,
+  createMediaControl,
+  isMediaCommand,
+  isValidPlayerId
+} from './mediaSessions';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
@@ -883,6 +890,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           sendError(socket, 'This action is turned off on the PC', 'action_disabled');
           return;
         }
+        let refreshed: MediaPlayer[] | null = null;
         if (message.type === 'media.control') {
           const controlled = await mediaControl.control(
             message.payload.playerId,
@@ -895,8 +903,11 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             sendError(socket, controlled.message, controlled.code);
             return;
           }
+          refreshed = controlled.value;
         }
-        const listed = await mediaControl.list();
+        const listed: MediaResult<MediaPlayer[]> = refreshed
+          ? { ok: true, value: refreshed }
+          : await mediaControl.list();
         if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
         if (!listed.ok) {
           sendError(socket, listed.message, listed.code);
@@ -1224,7 +1235,9 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         }
         const controlled = await mediaControl.control(req.playerId, req.command);
         if (!controlled.ok) return { ok: false, error: controlled.message };
-        const listed = await mediaControl.list();
+        const listed: MediaResult<MediaPlayer[]> = controlled.value
+          ? { ok: true, value: controlled.value }
+          : await mediaControl.list();
         return listed.ok
           ? { ok: true, data: { players: listed.value } }
           : { ok: false, error: listed.message };
