@@ -38,6 +38,13 @@
           Arial,
           sans-serif;
         --font-heading: 'Geist', 'Segoe UI', sans-serif;
+        --neu-surface: #1c1c1c;
+        --neu-raised:
+          8px 8px 18px rgba(0, 0, 0, 0.7), -6px -6px 14px rgba(250, 249, 245, 0.06);
+        --neu-raised-sm:
+          5px 5px 11px rgba(0, 0, 0, 0.7), -4px -4px 9px rgba(250, 249, 245, 0.06);
+        --neu-inset:
+          inset 5px 5px 10px rgba(0, 0, 0, 0.75), inset -4px -4px 9px rgba(250, 249, 245, 0.05);
         --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         --bg: #080808;
         --bg-elevated: #1c1c1c;
@@ -67,6 +74,13 @@
 
       :root[data-theme='light'] {
         color-scheme: light;
+        --neu-surface: #ecebe5;
+        --neu-raised:
+          8px 8px 18px rgba(143, 140, 128, 0.35), -8px -8px 18px rgba(255, 255, 255, 0.95);
+        --neu-raised-sm:
+          5px 5px 11px rgba(143, 140, 128, 0.35), -5px -5px 11px rgba(255, 255, 255, 0.95);
+        --neu-inset:
+          inset 5px 5px 10px rgba(143, 140, 128, 0.32), inset -5px -5px 10px rgba(255, 255, 255, 0.95);
         --bg: #faf9f5;
         --bg-elevated: #ffffff;
         --panel: rgba(255, 255, 255, 0.95);
@@ -1183,6 +1197,56 @@
         color: var(--accent);
         margin-top: 8px;
         min-height: 16px;
+      }
+
+      /* Soft UI (neumorphism): one surface colour, raised cards, inset wells.
+         Cards sit 24px apart and the scroll area keeps 32px of padding so the
+         shadows are never clipped at the edges. */
+      body {
+        background: var(--neu-surface);
+      }
+      .app-shell .sidebar,
+      .sidebar {
+        background: var(--neu-surface);
+      }
+      .content {
+        padding: 28px 32px 40px;
+      }
+      .grid-3 {
+        gap: 24px;
+        margin-bottom: 28px;
+      }
+      .card,
+      .step {
+        background: var(--neu-surface);
+        backdrop-filter: none;
+        border: 0;
+        border-radius: 24px;
+        box-shadow: var(--neu-raised);
+      }
+      .card {
+        padding: 24px;
+      }
+      .sidebar-footer {
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 16px;
+        box-shadow: var(--neu-raised-sm);
+      }
+      .nav-btn.active {
+        background: var(--neu-surface);
+        border-color: transparent;
+        box-shadow: var(--neu-inset);
+      }
+      .nav-btn:hover {
+        background: var(--neu-surface);
+      }
+      @media (forced-colors: active) {
+        .card,
+        .step,
+        .sidebar-footer {
+          border: 1px solid CanvasText;
+        }
       }
     </style>
   </head>
