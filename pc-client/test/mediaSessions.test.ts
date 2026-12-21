@@ -13,6 +13,7 @@ import {
   isValidPlayerId,
   listPlayers,
   normalizePlayers,
+  cleanArtwork,
   parsePlayerLines,
   parsePlayersJson,
   pickCurrentPlayer
@@ -215,4 +216,45 @@ test('protocol validates media messages', () => {
     const res = parseClientMessage({ type: 'media.control', payload });
     assert.equal(res.ok, false, JSON.stringify(payload));
   }
+});
+
+test('position and length are read in seconds or microseconds and bad values become null', () => {
+  const [windows, linux, empty, negative, huge] = normalizePlayers([
+    { id: 'a', positionSec: 134, durationSec: 173 },
+    { id: 'b', positionUs: '134000000', lengthUs: '173000000' },
+    { id: 'c', positionUs: '', lengthUs: '' },
+    { id: 'd', positionSec: -5, durationSec: 'abc' },
+    { id: 'e', positionSec: 1, durationSec: 999999999 }
+  ]);
+  assert.equal(windows.positionSec, 134);
+  assert.equal(windows.durationSec, 173);
+  assert.equal(linux.positionSec, 134);
+  assert.equal(linux.durationSec, 173);
+  assert.equal(empty.positionSec, null);
+  assert.equal(empty.durationSec, null);
+  assert.equal(negative.positionSec, null);
+  assert.equal(negative.durationSec, null);
+  assert.equal(huge.durationSec, null);
+});
+
+test('artwork keeps only https URLs and small base64 images', () => {
+  const dataUri = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(cleanArtwork('https://i.scdn.co/image/abc'), 'https://i.scdn.co/image/abc');
+  assert.equal(cleanArtwork(dataUri), dataUri);
+  for (const bad of [
+    'http://example.com/a.png',
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    'data:text/html;base64,PGI+',
+    'data:image/svg+xml;base64,PHN2Zz4=',
+    'https://a.com/x y',
+    `https://a.com/${'x'.repeat(500)}`,
+    `data:image/png;base64,${'A'.repeat(200_001)}`,
+    42,
+    null
+  ]) {
+    assert.equal(cleanArtwork(bad), '', String(bad).slice(0, 30));
+  }
+  const [player] = normalizePlayers([{ id: 'a', art: 'https://i.scdn.co/image/abc' }]);
+  assert.equal(player.artwork, 'https://i.scdn.co/image/abc');
 });

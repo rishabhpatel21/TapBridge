@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { useTheme } from '../theme/ThemeContext';
@@ -7,6 +15,8 @@ import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { isGroupEnabled } from '../services/controlsState';
 import {
+  ALL_PLAYERS_ID,
+  allPlayersCommands,
   currentPlayer,
   describeTrack,
   nextCommandFor,
@@ -17,6 +27,7 @@ import type { SystemAction } from '../services/systemActions';
 import { PowerConfirmSheet } from './PowerConfirmSheet';
 import { VolumeSlider } from './VolumeSlider';
 import { NeuView } from './NeuView';
+import { MediaProgress } from './MediaProgress';
 
 type PowerAction = 'system.lock' | 'system.sleep';
 
@@ -73,10 +84,14 @@ export const ControlsPanel = () => {
 
   const players = controls.players ?? [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const allSelected = selectedId === ALL_PLAYERS_ID && players.length > 1;
   const main =
-    players.find((player) => player.id === selectedId) ?? currentPlayer(controls.players);
+    (allSelected ? null : players.find((player) => player.id === selectedId)) ??
+    currentPlayer(controls.players);
   const mainCommand = (command: 'previous' | 'next' | 'play_pause') => () => {
-    if (main) controlMediaPlayer(main.id, command);
+    if (allSelected && command === 'play_pause') {
+      allPlayersCommands(players).forEach((step) => controlMediaPlayer(step.id, step.command));
+    } else if (main) controlMediaPlayer(main.id, command);
     else sendSystemAction(`media.${command}` as SystemAction);
   };
 
@@ -104,7 +119,15 @@ export const ControlsPanel = () => {
     <NeuView radius={radius.xl} style={[styles.card, !mediaOn && styles.dim]}>
       <View style={styles.nowPlaying}>
         <NeuView variant="inset" radius={radius.md} style={styles.art}>
-          <Ionicons name="musical-notes" size={32} color={colors.accentStrong} />
+          {main?.artwork ? (
+            <Image
+              source={{ uri: main.artwork }}
+              style={styles.artImage}
+              accessibilityIgnoresInvertColors
+            />
+          ) : (
+            <Ionicons name="musical-notes" size={32} color={colors.accentStrong} />
+          )}
         </NeuView>
         <View style={styles.playerText}>
           <Text style={styles.stateLabel} numberOfLines={1}>
@@ -120,6 +143,7 @@ export const ControlsPanel = () => {
           ) : null}
         </View>
       </View>
+      {main ? <MediaProgress player={main} /> : null}
       <View style={styles.mediaRow}>
         {transportButton('play-skip-back', 'previous', 'Previous track')}
         <NeuView radius={PLAY_SIZE / 2}>
@@ -139,8 +163,17 @@ export const ControlsPanel = () => {
         <View style={styles.controlling}>
           <Text style={styles.section}>CONTROLLING</Text>
           <View style={styles.chipRow}>
+            <Pressable
+              onPress={() => setSelectedId(ALL_PLAYERS_ID)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: allSelected }}
+              accessibilityLabel="Control all players"
+              style={[styles.chip, allSelected && styles.chipSelected]}
+            >
+              <Text style={[styles.chipText, allSelected && styles.chipTextSelected]}>All</Text>
+            </Pressable>
             {players.map((player) => {
-              const selected = player.id === main?.id;
+              const selected = !allSelected && player.id === main?.id;
               return (
                 <Pressable
                   key={player.id}
@@ -272,8 +305,10 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: ART_SIZE,
       height: ART_SIZE,
       alignItems: 'center',
-      justifyContent: 'center'
+      justifyContent: 'center',
+      overflow: 'hidden'
     },
+    artImage: { width: ART_SIZE, height: ART_SIZE },
     playerText: { flex: 1, gap: 2 },
     stateLabel: { ...typography.caption, color: colors.accentStrong, letterSpacing: 1 },
     title: { ...typography.label, fontSize: 18, color: colors.textPrimary },

@@ -1,10 +1,33 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.describeTrack = exports.nextCommandFor = exports.playPauseIcon = exports.currentPlayer = exports.parsePlayers = void 0;
+exports.allPlayersCommands = exports.progressRatio = exports.formatClock = exports.interpolatePosition = exports.describeTrack = exports.nextCommandFor = exports.playPauseIcon = exports.currentPlayer = exports.parsePlayers = exports.cleanArtwork = exports.ALL_PLAYERS_ID = void 0;
 const STATES = ['playing', 'paused', 'stopped', 'unknown'];
 const MAX_TEXT_LENGTH = 120;
 const MAX_PLAYERS = 12;
+const MAX_DURATION_SEC = 24 * 60 * 60;
+const MAX_ARTWORK_LENGTH = 200_000;
+const MAX_ARTWORK_URL_LENGTH = 400;
+const DATA_IMAGE_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const SECONDS_PER_MINUTE = 60;
+const SECONDS_PER_HOUR = 3600;
+const MS_PER_SECOND = 1000;
+/** Id of the "All" chip: pause and resume every player at once. */
+exports.ALL_PLAYERS_ID = 'all';
 const text = (value) => typeof value === 'string' ? value.slice(0, MAX_TEXT_LENGTH) : '';
+const seconds = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_DURATION_SEC
+    ? Math.round(value)
+    : null;
+/** Only an https URL or a small base64 image is shown as a cover; anything else is dropped. */
+const cleanArtwork = (value) => {
+    if (typeof value !== 'string')
+        return '';
+    if (DATA_IMAGE_PATTERN.test(value) && value.length <= MAX_ARTWORK_LENGTH)
+        return value;
+    if (value.length > MAX_ARTWORK_URL_LENGTH || !/^https:\/\/[^\s"'<>]+$/.test(value))
+        return '';
+    return value;
+};
+exports.cleanArtwork = cleanArtwork;
 /** Keeps only well-formed players from a PC message so a bad one cannot break the screen. */
 const parsePlayers = (value) => {
     if (!Array.isArray(value))
@@ -25,7 +48,10 @@ const parsePlayers = (value) => {
             artist: text(row.artist),
             state: STATES.includes(row.state)
                 ? row.state
-                : 'unknown'
+                : 'unknown',
+            positionSec: seconds(row.positionSec),
+            durationSec: seconds(row.durationSec),
+            artwork: (0, exports.cleanArtwork)(row.artwork)
         });
         if (players.length >= MAX_PLAYERS)
             break;
@@ -47,3 +73,37 @@ exports.nextCommandFor = nextCommandFor;
 /** One line under the app name: "Title - Artist", whichever parts exist. */
 const describeTrack = (player) => [player.title, player.artist].filter((part) => part.length > 0).join(' · ');
 exports.describeTrack = describeTrack;
+/** Position to draw now: the last reported one plus the time since, while playing, capped at the end. */
+const interpolatePosition = (positionSec, durationSec, playing, elapsedMs) => {
+    if (positionSec === null)
+        return null;
+    const advanced = playing ? positionSec + Math.max(0, elapsedMs) / MS_PER_SECOND : positionSec;
+    return durationSec === null ? advanced : Math.min(durationSec, advanced);
+};
+exports.interpolatePosition = interpolatePosition;
+/** 134 -> "2:14", 3790 -> "1:03:10". */
+const formatClock = (totalSeconds) => {
+    const whole = Math.max(0, Math.floor(totalSeconds));
+    const hours = Math.floor(whole / SECONDS_PER_HOUR);
+    const minutes = Math.floor((whole % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE);
+    const secs = String(whole % SECONDS_PER_MINUTE).padStart(2, '0');
+    return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${secs}` : `${minutes}:${secs}`;
+};
+exports.formatClock = formatClock;
+/** Fraction from 0 to 1 for the progress bar, or null when the length is unknown. */
+const progressRatio = (positionSec, durationSec) => positionSec === null || durationSec === null || durationSec <= 0
+    ? null
+    : Math.min(1, Math.max(0, positionSec / durationSec));
+exports.progressRatio = progressRatio;
+/**
+ * What the play/pause button does for the "All" chip: pause everything that is playing, or when
+ * nothing is playing resume the current player. Returns the player ids and the command for each.
+ */
+const allPlayersCommands = (players) => {
+    const playing = players.filter((player) => player.state === 'playing');
+    if (playing.length > 0)
+        return playing.map((player) => ({ id: player.id, command: 'pause' }));
+    const current = (0, exports.currentPlayer)(players);
+    return current ? [{ id: current.id, command: 'play' }] : [];
+};
+exports.allPlayersCommands = allPlayersCommands;

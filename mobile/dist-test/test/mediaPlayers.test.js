@@ -13,6 +13,9 @@ const player = (over) => ({
     title: 'Song',
     artist: 'Band',
     state: 'paused',
+    positionSec: null,
+    durationSec: null,
+    artwork: '',
     ...over
 });
 (0, node_test_1.default)('parsePlayers drops malformed, duplicate and non-array input', () => {
@@ -58,4 +61,56 @@ const player = (over) => ({
         payload: { players: [player({})] }
     });
     strict_1.default.equal(next.players?.length, 1);
+});
+(0, node_test_1.default)('parsePlayers keeps valid position, length and cover, and drops bad ones', () => {
+    const [good, bad] = (0, mediaPlayers_1.parsePlayers)([
+        { id: 'a', positionSec: 134, durationSec: 173, artwork: 'https://i.scdn.co/image/abc' },
+        { id: 'b', positionSec: -1, durationSec: '99', artwork: 'file:///etc/passwd' }
+    ]);
+    strict_1.default.equal(good.positionSec, 134);
+    strict_1.default.equal(good.durationSec, 173);
+    strict_1.default.equal(good.artwork, 'https://i.scdn.co/image/abc');
+    strict_1.default.equal(bad.positionSec, null);
+    strict_1.default.equal(bad.durationSec, null);
+    strict_1.default.equal(bad.artwork, '');
+});
+(0, node_test_1.default)('cleanArtwork accepts https and small images only', () => {
+    strict_1.default.equal((0, mediaPlayers_1.cleanArtwork)('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');
+    for (const bad of [
+        'http://a.com/x.png',
+        'javascript:alert(1)',
+        'data:image/svg+xml;base64,AAAA',
+        7,
+        null
+    ]) {
+        strict_1.default.equal((0, mediaPlayers_1.cleanArtwork)(bad), '');
+    }
+});
+(0, node_test_1.default)('position advances only while playing and never passes the end', () => {
+    strict_1.default.equal((0, mediaPlayers_1.interpolatePosition)(null, 100, true, 5000), null);
+    strict_1.default.equal((0, mediaPlayers_1.interpolatePosition)(10, 100, true, 3000), 13);
+    strict_1.default.equal((0, mediaPlayers_1.interpolatePosition)(10, 100, false, 3000), 10);
+    strict_1.default.equal((0, mediaPlayers_1.interpolatePosition)(98, 100, true, 9000), 100);
+    strict_1.default.equal((0, mediaPlayers_1.interpolatePosition)(10, null, true, 2000), 12);
+});
+(0, node_test_1.default)('clock text and progress ratio', () => {
+    strict_1.default.equal((0, mediaPlayers_1.formatClock)(134), '2:14');
+    strict_1.default.equal((0, mediaPlayers_1.formatClock)(5), '0:05');
+    strict_1.default.equal((0, mediaPlayers_1.formatClock)(3790), '1:03:10');
+    strict_1.default.equal((0, mediaPlayers_1.formatClock)(-4), '0:00');
+    strict_1.default.equal((0, mediaPlayers_1.progressRatio)(50, 200), 0.25);
+    strict_1.default.equal((0, mediaPlayers_1.progressRatio)(250, 200), 1);
+    strict_1.default.equal((0, mediaPlayers_1.progressRatio)(null, 200), null);
+    strict_1.default.equal((0, mediaPlayers_1.progressRatio)(10, 0), null);
+});
+(0, node_test_1.default)('the All chip pauses everything playing, or resumes the current player', () => {
+    const playing = player({ id: 'a', state: 'playing' });
+    const alsoPlaying = player({ id: 'b', state: 'playing' });
+    const paused = player({ id: 'c', state: 'paused' });
+    strict_1.default.deepEqual((0, mediaPlayers_1.allPlayersCommands)([playing, paused, alsoPlaying]), [
+        { id: 'a', command: 'pause' },
+        { id: 'b', command: 'pause' }
+    ]);
+    strict_1.default.deepEqual((0, mediaPlayers_1.allPlayersCommands)([paused]), [{ id: 'c', command: 'play' }]);
+    strict_1.default.deepEqual((0, mediaPlayers_1.allPlayersCommands)([]), []);
 });
