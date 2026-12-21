@@ -43,7 +43,9 @@ const AppShell = () => {
         initialRouteName="Connection"
         screenOptions={{
           headerShown: false,
-          animation: 'fade'
+          animation: 'slide_from_right',
+          animationDuration: 280,
+          contentStyle: { backgroundColor: colors.bg }
         }}
       >
         <Stack.Screen name="Connection" component={ConnectionScreen} />
