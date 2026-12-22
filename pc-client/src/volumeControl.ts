@@ -86,17 +86,36 @@ const VK_VOLUME_UP = 0xaf;
 const KEY_STEP_PERCENT = 2;
 const KEY_STEPS_FULL_RANGE = 50;
 
-// Fallback that uses the same media-key mechanism as the phone's volume up/down buttons: drive
-// the volume to 0, then step it up. Exact to the nearest 2%.
-const windowsKeysScript = (level: number): string => {
+/** What the server already knows about a PC whose audio API does not work. */
+export type WindowsVolumeHints = {
+  /** Level the PC was last set to, so key presses can be relative. Null when unknown. */
+  knownLevel: number | null;
+  /** Skip the audio API attempt, because it already failed on this PC. */
+  keysOnly: boolean;
+};
+
+const NO_HINTS: WindowsVolumeHints = { knownLevel: null, keysOnly: false };
+const KEY_SLEEP_MS = 8;
+
+// Fallback that uses the same media-key mechanism as the phone's volume up/down buttons. With a
+// known starting level it only presses the difference, so the volume never jumps to 0; with an
+// unknown one it first drives the volume to 0. Exact to the nearest 2%.
+const windowsKeysScript = (level: number, knownLevel: number | null): string => {
   const press = (vk: number): string =>
-    `$k::keybd_event(${vk},0,0,[UIntPtr]::Zero); $k::keybd_event(${vk},0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 4`;
-  const steps = Math.round(level / KEY_STEP_PERCENT);
+    `$k::keybd_event(${vk},0,0,[UIntPtr]::Zero); $k::keybd_event(${vk},0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds ${KEY_SLEEP_MS}`;
+  const target = Math.round(level / KEY_STEP_PERCENT);
+  const loop = (vk: number, count: number): string =>
+    count > 0 ? `for($i=0;$i -lt ${count};$i++){ ${press(vk)} }; ` : '';
+  let presses: string;
+  if (knownLevel === null) {
+    presses = loop(VK_VOLUME_DOWN, KEY_STEPS_FULL_RANGE) + loop(VK_VOLUME_UP, target);
+  } else {
+    const delta = target - Math.round(knownLevel / KEY_STEP_PERCENT);
+    presses = delta >= 0 ? loop(VK_VOLUME_UP, delta) : loop(VK_VOLUME_DOWN, -delta);
+  }
   return (
     `$sig='[DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, UIntPtr e);'; ` +
-    `$k=Add-Type -MemberDefinition $sig -Name K -Namespace T -PassThru; ` +
-    `for($i=0;$i -lt ${KEY_STEPS_FULL_RANGE};$i++){ ${press(VK_VOLUME_DOWN)} }; ` +
-    `for($i=0;$i -lt ${steps};$i++){ ${press(VK_VOLUME_UP)} }`
+    `$k=Add-Type -MemberDefinition $sig -Name K -Namespace T -PassThru; ${presses}`
   );
 };
 
@@ -113,10 +132,12 @@ const windowsCommand = (script: string): VolumeCommand => ({
 });
 
 /** Set through the audio API; if that fails, fall back to media keys and say why on stderr. */
-const windowsSetScript = (level: number): string =>
-  `${WINDOWS_PRELUDE}try { Add-Type -TypeDefinition @'${WINDOWS_AUDIO_TYPES}'@; ` +
-  `[TapBridgeAudio]::SetVolume(${level} / 100); ${WINDOWS_READ_BODY} } ` +
-  `catch { ${WINDOWS_COM_ERROR}; ${windowsKeysScript(level)}; "${level}," }`;
+const windowsSetScript = (level: number, hints: WindowsVolumeHints): string =>
+  hints.keysOnly
+    ? `${WINDOWS_PRELUDE}${windowsKeysScript(level, hints.knownLevel)}; "${level},"`
+    : `${WINDOWS_PRELUDE}try { Add-Type -TypeDefinition @'${WINDOWS_AUDIO_TYPES}'@; ` +
+      `[TapBridgeAudio]::SetVolume(${level} / 100); ${WINDOWS_READ_BODY} } ` +
+      `catch { ${WINDOWS_COM_ERROR}; ${windowsKeysScript(level, hints.knownLevel)}; "${level}," }`;
 
 const windowsReadScript = (): string =>
   `${WINDOWS_PRELUDE}try { Add-Type -TypeDefinition @'${WINDOWS_AUDIO_TYPES}'@; ${WINDOWS_READ_BODY} } ` +
@@ -128,7 +149,8 @@ const MAC_READ_SCRIPT =
 /** Command that sets the output volume to `level` (a validated integer), or null if unsupported. */
 export const buildSetVolumeCommand = (
   level: number,
-  platform: NodeJS.Platform
+  platform: NodeJS.Platform,
+  windowsHints: WindowsVolumeHints = NO_HINTS
 ): VolumeCommand | null => {
   if (!isValidVolumeLevel(level)) return null;
   if (platform === 'linux') {
@@ -139,7 +161,7 @@ export const buildSetVolumeCommand = (
   }
   if (platform === 'win32') {
     // Set and read back in one PowerShell run: each run compiles the helper, which is slow.
-    return windowsCommand(windowsSetScript(level));
+    return windowsCommand(windowsSetScript(level, windowsHints));
   }
   return null;
 };
@@ -234,6 +256,8 @@ export type VolumeDeps = {
   onFailure?: (failure: VolumeFailure) => void;
   /** Called with stderr text from a command that still succeeded (for example a fallback path). */
   onNote?: (note: string) => void;
+  /** Windows only: what is already known about this PC's audio API (see WindowsVolumeHints). */
+  windowsHints?: () => WindowsVolumeHints;
 };
 
 const MAX_DETAIL_LENGTH = 300;
@@ -316,7 +340,7 @@ export const readVolume = async (deps: VolumeDeps = {}): Promise<VolumeResult> =
 
 export const setVolume = async (level: number, deps: VolumeDeps = {}): Promise<VolumeResult> => {
   const platform = deps.platform ?? process.platform;
-  const command = buildSetVolumeCommand(level, platform);
+  const command = buildSetVolumeCommand(level, platform, deps.windowsHints?.() ?? NO_HINTS);
   if (!command) return UNSUPPORTED;
   let output: string;
   try {
@@ -342,15 +366,51 @@ export class VolumeController {
     resolve: (r: VolumeResult) => void;
   } | null = null;
 
-  constructor(private readonly deps: VolumeDeps = {}) {}
+  private readonly platform: NodeJS.Platform;
+  private readonly deps: VolumeDeps;
+  private knownLevel: number | null = null;
+  private keysOnly = false;
 
-  get(): Promise<VolumeResult> {
-    return readVolume(this.deps);
+  constructor(deps: VolumeDeps = {}) {
+    this.platform = deps.platform ?? process.platform;
+    this.deps = {
+      ...deps,
+      windowsHints: () => ({ knownLevel: this.knownLevel, keysOnly: this.keysOnly })
+    };
+  }
+
+  /**
+   * On Windows the audio API can be unavailable. The phone then gets the last level we set
+   * instead of an error banner, and we stop starting PowerShell just to read it.
+   */
+  async get(): Promise<VolumeResult> {
+    if (this.platform !== 'win32') return readVolume(this.deps);
+    const fallback: VolumeResult = {
+      ok: true,
+      reading: { level: this.knownLevel, muted: null }
+    };
+    if (this.keysOnly) return fallback;
+    const result = await readVolume(this.deps);
+    if (result.ok) {
+      this.knownLevel = result.reading.level;
+      return result;
+    }
+    return fallback;
+  }
+
+  private async setAndRemember(level: number): Promise<VolumeResult> {
+    const result = await setVolume(level, this.deps);
+    if (result.ok && this.platform === 'win32') {
+      // The audio API reports mute state; the key fallback cannot, so null means it was used.
+      if (result.reading.muted === null) this.keysOnly = true;
+      this.knownLevel = result.reading.level;
+    }
+    return result;
   }
 
   set(level: number): Promise<VolumeResult> {
     if (!this.running) {
-      const current = setVolume(level, this.deps).finally(() => {
+      const current = this.setAndRemember(level).finally(() => {
         this.running = null;
         this.flushPending();
       });
