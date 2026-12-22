@@ -223,3 +223,13 @@ test('primary button keeps its colours on hover and the idle QR emblem follows t
   assert.ok(/\.status-anim-ring\.idle\s*\{\s*color: var\(--accent\)/.test(html));
   assert.ok(js.includes("r.setAttribute('stroke', 'currentColor')"));
 });
+
+test('dialogs use a plain shadow and a readable warning box in the light theme', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
+  assert.match(
+    html,
+    /:root\[data-theme='light'\] \.modal \{\s*box-shadow:\s*0 24px 60px rgba\(8, 8, 8/
+  );
+  assert.match(html, /:root\[data-theme='light'\] \.warning-box \{[^}]*color: #6b3a00/);
+  assert.match(html, /\.modal \.feedback:empty \{\s*display: none/);
+});
