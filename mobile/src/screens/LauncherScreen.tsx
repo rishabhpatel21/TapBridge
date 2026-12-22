@@ -534,6 +534,7 @@ const LauncherScreen = ({ navigation }: Props) => {
                 <SceneTiles
                   scenes={scenes}
                   busySceneId={runningSceneId}
+                  columns={columns}
                   onRun={handleRunScene}
                   onDelete={confirmRemoveScene}
                   onNew={() => setShowSceneEditor(true)}
