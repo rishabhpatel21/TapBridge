@@ -39,10 +39,8 @@
           sans-serif;
         --font-heading: 'Geist', 'Segoe UI', sans-serif;
         --neu-surface: #1c1c1c;
-        --neu-raised:
-          8px 8px 18px rgba(0, 0, 0, 0.7), -6px -6px 14px rgba(250, 249, 245, 0.06);
-        --neu-raised-sm:
-          5px 5px 11px rgba(0, 0, 0, 0.7), -4px -4px 9px rgba(250, 249, 245, 0.06);
+        --neu-raised: 8px 8px 18px rgba(0, 0, 0, 0.7), -6px -6px 14px rgba(250, 249, 245, 0.06);
+        --neu-raised-sm: 5px 5px 11px rgba(0, 0, 0, 0.7), -4px -4px 9px rgba(250, 249, 245, 0.06);
         --neu-inset:
           inset 5px 5px 10px rgba(0, 0, 0, 0.75), inset -4px -4px 9px rgba(250, 249, 245, 0.05);
         --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -80,7 +78,8 @@
         --neu-raised-sm:
           5px 5px 11px rgba(143, 140, 128, 0.35), -5px -5px 11px rgba(255, 255, 255, 0.95);
         --neu-inset:
-          inset 5px 5px 10px rgba(143, 140, 128, 0.32), inset -5px -5px 10px rgba(255, 255, 255, 0.95);
+          inset 5px 5px 10px rgba(143, 140, 128, 0.32),
+          inset -5px -5px 10px rgba(255, 255, 255, 0.95);
         --bg: #faf9f5;
         --bg-elevated: #ffffff;
         --panel: rgba(255, 255, 255, 0.95);
@@ -1345,6 +1344,34 @@
         backdrop-filter: none;
         background: rgba(0, 0, 0, 0.55);
       }
+      /* The raised soft shadow includes a bright halo that glows against the dim backdrop,
+         so dialogs use a plain drop shadow and a hairline edge instead. */
+      .modal {
+        box-shadow:
+          0 24px 60px rgba(0, 0, 0, 0.45),
+          0 0 0 1px var(--glass-strong);
+      }
+      :root[data-theme='light'] .modal-backdrop {
+        background: rgba(8, 8, 8, 0.4);
+      }
+      :root[data-theme='light'] .modal {
+        box-shadow:
+          0 24px 60px rgba(8, 8, 8, 0.3),
+          0 0 0 1px rgba(8, 8, 8, 0.08);
+      }
+      .warning-box {
+        color: var(--text);
+        background: rgba(246, 196, 83, 0.14);
+        border-color: rgba(246, 196, 83, 0.45);
+      }
+      :root[data-theme='light'] .warning-box {
+        background: rgba(217, 119, 6, 0.1);
+        border-color: rgba(217, 119, 6, 0.4);
+        color: #6b3a00;
+      }
+      .modal .feedback:empty {
+        display: none;
+      }
 
       .stat-accent {
         color: var(--accent-blue);
@@ -1494,12 +1521,8 @@
               <div class="card-header">
                 <div class="card-title">Host Summary</div>
               </div>
-              <div class="summary-row">
-                <span>PC name</span><span id="summary-pc-name">-</span>
-              </div>
-              <div class="summary-row">
-                <span>Server</span><span id="summary-server">-</span>
-              </div>
+              <div class="summary-row"><span>PC name</span><span id="summary-pc-name">-</span></div>
+              <div class="summary-row"><span>Server</span><span id="summary-server">-</span></div>
               <div class="summary-row">
                 <span>Connection</span><span id="summary-transport">-</span>
               </div>
@@ -1578,9 +1601,7 @@
                 <div class="code-card" id="pair-code-card" hidden>
                   <div class="meta-label">Can't scan? Type this on your phone</div>
                   <div class="code-value" id="pair-code" aria-live="polite">-</div>
-                  <div class="code-address">
-                    PC address <span id="pair-code-address">-</span>
-                  </div>
+                  <div class="code-address">PC address <span id="pair-code-address">-</span></div>
                 </div>
 
                 <div class="countdown-bar">
