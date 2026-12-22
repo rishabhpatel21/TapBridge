@@ -213,7 +213,7 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
                     <Ionicons
                       name={value === 'app' ? 'apps' : 'globe-outline'}
                       size={16}
-                      color={kind === value ? colors.textPrimary : colors.textSecondary}
+                      color={kind === value ? colors.onAccent : colors.textSecondary}
                     />
                     <Text style={[styles.segmentText, kind === value && styles.segmentTextActive]}>
                       {value === 'app' ? 'App' : 'Website'}
@@ -247,16 +247,25 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
           {kind === 'website' && !initialItem ? (
             <View style={styles.formRow}>
               <Text style={styles.label}>Popular sites</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.chipScroll}
+                contentContainerStyle={styles.chipScrollContent}
+              >
                 {POPULAR_SITES.map((site) => (
                   <Pressable
                     key={site.id}
-                    style={[styles.siteChip, target === site.url && styles.segmentActive]}
+                    style={[styles.siteChip, target === site.url && styles.siteChipActive]}
                     onPress={() => handlePickSite(site)}
                     accessibilityRole="button"
                     accessibilityLabel={`Use ${site.name}`}
                   >
-                    <Text style={styles.segmentText}>{site.name}</Text>
+                    <Text
+                      style={[styles.segmentText, target === site.url && styles.segmentTextActive]}
+                    >
+                      {site.name}
+                    </Text>
                   </Pressable>
                 ))}
               </ScrollView>
@@ -333,11 +342,12 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: colors.panel,
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
-      paddingHorizontal: spacing.lg,
       paddingTop: spacing.lg,
       maxHeight: SHEET_MAX_HEIGHT
     },
+    // The horizontal padding lives inside the scroll view so raised shadows are not clipped.
     sheetContent: {
+      paddingHorizontal: spacing.lg,
       paddingBottom: spacing.lg
     },
     handle: {
@@ -378,17 +388,17 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     segmented: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      backgroundColor: colors.glass,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      overflow: 'hidden'
+      gap: 4,
+      padding: 4,
+      borderRadius: radius.pill,
+      ...neuInsetStyle(colors)
     },
     segment: {
       flexGrow: 1,
       flexBasis: '30%',
       paddingVertical: 10,
-      alignItems: 'center'
+      alignItems: 'center',
+      borderRadius: radius.pill
     },
     segmentContent: {
       flexDirection: 'row',
@@ -396,14 +406,14 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       gap: 6
     },
     segmentActive: {
-      backgroundColor: colors.glassStrong
+      backgroundColor: colors.accent
     },
     segmentText: {
       ...typography.body,
       color: colors.textSecondary
     },
     segmentTextActive: {
-      color: colors.textPrimary
+      color: colors.onAccent
     },
     iconSelect: {
       flexDirection: 'row',
@@ -425,6 +435,17 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     iconText: {
       ...typography.body,
       color: colors.textPrimary
+    },
+    // Room around the chips so their shadows are not cut off by the scroll view.
+    chipScroll: { marginHorizontal: -spacing.lg },
+    chipScrollContent: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.sm,
+      paddingRight: spacing.xl
+    },
+    siteChipActive: {
+      backgroundColor: colors.accent,
+      borderColor: 'transparent'
     },
     siteChip: {
       paddingVertical: spacing.sm,

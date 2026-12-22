@@ -243,7 +243,7 @@ export const ControlsPanel = () => {
   );
 
   const powerButton = (icon: 'lock-closed' | 'moon', label: string, action: PowerAction) => (
-    <NeuView radius={radius.lg} style={styles.powerWrap}>
+    <NeuView radius={radius.lg} containerStyle={styles.powerWrap} style={styles.powerSurface}>
       <Pressable
         style={styles.powerButton}
         onPress={() => setPendingPower(action)}
@@ -379,12 +379,14 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     powerBlock: { gap: spacing.sm },
     powerRow: { flexDirection: 'row', gap: spacing.lg },
     powerWrap: { flex: 1 },
+    powerSurface: { alignSelf: 'stretch' },
     powerButton: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: spacing.sm,
       paddingVertical: spacing.md,
+      paddingHorizontal: spacing.lg,
       borderRadius: radius.lg
     },
     powerLabel: { ...typography.label, color: colors.textPrimary },

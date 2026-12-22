@@ -41,8 +41,8 @@ export const darkColors: ThemeColors = {
   success: '#9cc188',
   outline: 'rgba(250, 249, 245, 0.12)',
   outlineStrong: 'rgba(250, 249, 245, 0.22)',
-  neuHighlight: 'rgba(250, 249, 245, 0.07)',
-  neuShade: 'rgba(0, 0, 0, 0.7)'
+  neuHighlight: 'rgba(250, 249, 245, 0.14)',
+  neuShade: 'rgba(0, 0, 0, 0.9)'
 };
 
 export const lightColors: ThemeColors = {
