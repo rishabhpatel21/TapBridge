@@ -24,6 +24,7 @@ declare module 'node:assert/strict' {
     deepEqual: (actual: unknown, expected: unknown, message?: string) => void;
     ok: (value: unknown, message?: string) => asserts value;
     match: (value: string, regexp: RegExp, message?: string) => void;
+    throws: (fn: () => unknown, message?: string) => void;
   };
   export default assert;
 }
