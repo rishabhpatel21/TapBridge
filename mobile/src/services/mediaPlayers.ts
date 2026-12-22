@@ -101,6 +101,21 @@ export const interpolatePosition = (
   return durationSec === null ? advanced : Math.min(durationSec, advanced);
 };
 
+/**
+ * Track position, in whole seconds, for a tap at `x` pixels along a bar `width` pixels wide.
+ * Taps outside the bar clamp to the start or end; returns null when the bar or length is unknown.
+ */
+export const seekTargetSeconds = (
+  x: number,
+  width: number,
+  durationSec: number | null
+): number | null => {
+  if (durationSec === null || !(durationSec > 0) || !(width > 0) || !Number.isFinite(x))
+    return null;
+  const ratio = Math.min(1, Math.max(0, x / width));
+  return Math.round(ratio * durationSec);
+};
+
 /** 134 -> "2:14", 3790 -> "1:03:10". */
 export const formatClock = (totalSeconds: number): string => {
   const whole = Math.max(0, Math.floor(totalSeconds));
