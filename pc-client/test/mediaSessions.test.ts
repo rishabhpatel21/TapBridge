@@ -273,3 +273,36 @@ test('artwork keeps only https URLs and small base64 images', () => {
   const [player] = normalizePlayers([{ id: 'a', art: 'https://i.scdn.co/image/abc' }]);
   assert.equal(player.artwork, 'https://i.scdn.co/image/abc');
 });
+
+test('the Windows list script reads the timeline and cover art and keeps both optional', () => {
+  const spec = buildListCommand('win32');
+  assert.ok(spec);
+  const encoded = spec.args[spec.args.indexOf('-EncodedCommand') + 1];
+  const script = Buffer.from(encoded, 'base64').toString('utf16le');
+  for (const needle of ['GetTimelineProperties', 'Thumbnail.OpenReadAsync', 'DataReader']) {
+    assert.ok(script.includes(needle), needle);
+  }
+  assert.match(script, /positionSec = \$pos/);
+  assert.match(script, /durationSec = \$dur/);
+  assert.match(script, /artwork = \$art/);
+  // Each optional read sits in its own try so a player without them still lists.
+  assert.ok((script.match(/\btry \{/g) ?? []).length >= 2);
+});
+
+test('a Windows list with position and artwork reaches the phone fields', async () => {
+  const row = {
+    ...SPOTIFY,
+    positionSec: 42,
+    durationSec: 200,
+    artwork: 'data:image/jpeg;base64,AAAA'
+  };
+  const result = await listPlayers({
+    platform: 'win32',
+    execFileFn: fakeExec([], () => JSON.stringify([row]))
+  });
+  assert.equal(result.ok, true);
+  const first = result.ok ? result.value[0] : null;
+  assert.equal(first?.positionSec, 42);
+  assert.equal(first?.durationSec, 200);
+  assert.equal(first?.artwork, 'data:image/jpeg;base64,AAAA');
+});

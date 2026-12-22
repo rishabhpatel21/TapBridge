@@ -161,16 +161,50 @@ function Wait-Op($op, $type) {
 $manager = Wait-Op ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 `;
 
+/** Largest cover image read from a session, in bytes. Base64 adds a third on top. */
+const WINDOWS_MAX_ARTWORK_BYTES = 150_000;
+
 const WINDOWS_LIST_BODY = `
 $rows = @()
 foreach ($s in $manager.GetSessions()) {
   $props = Wait-Op ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+  $state = $s.GetPlaybackInfo().PlaybackStatus.ToString()
+  $pos = $null
+  $dur = $null
+  try {
+    $t = $s.GetTimelineProperties()
+    $dur = [math]::Round(($t.EndTime - $t.StartTime).TotalSeconds, 1)
+    $pos = [math]::Round(($t.Position - $t.StartTime).TotalSeconds, 1)
+    if ($state -eq 'Playing') {
+      $pos += [math]::Round(([DateTimeOffset]::UtcNow - $t.LastUpdatedTime).TotalSeconds, 1)
+    }
+    if ($dur -gt 0 -and $pos -gt $dur) { $pos = $dur }
+    if ($pos -lt 0) { $pos = 0 }
+  } catch { $pos = $null; $dur = $null }
+  $art = ''
+  try {
+    if ($null -ne $props.Thumbnail) {
+      $stream = Wait-Op ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+      if ($stream.Size -gt 0 -and $stream.Size -le ${WINDOWS_MAX_ARTWORK_BYTES}) {
+        $reader = New-Object Windows.Storage.Streams.DataReader($stream)
+        [void](Wait-Op ($reader.LoadAsync([uint32]$stream.Size)) ([uint32]))
+        $bytes = New-Object byte[] ([int]$stream.Size)
+        $reader.ReadBytes($bytes)
+        $mime = $stream.ContentType
+        if ($mime -notmatch '^image/(png|jpeg|webp)$') { $mime = 'image/jpeg' }
+        $art = 'data:' + $mime + ';base64,' + [Convert]::ToBase64String($bytes)
+      }
+    }
+  } catch { $art = '' }
   $rows += [pscustomobject]@{
     id = $s.SourceAppUserModelId
     app = ''
     title = $props.Title
     artist = $props.Artist
-    state = $s.GetPlaybackInfo().PlaybackStatus.ToString()
+    state = $state
+    positionSec = $pos
+    durationSec = $dur
+    artwork = $art
   }
 }
 ConvertTo-Json -InputObject @($rows) -Compress
