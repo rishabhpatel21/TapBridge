@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { NeuView } from './NeuView';
+import { NAV_RAIL_WIDTH } from '../services/screenLayout';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -24,10 +26,14 @@ const ICON_SIZE = 22;
 export const BottomBar = ({ actions }: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { landscape, insetRight } = useScreenLayout();
 
   return (
-    <View style={styles.wrap} pointerEvents="box-none">
-      <NeuView radius={radius.pill} style={styles.bar}>
+    <View
+      style={landscape ? [styles.rail, { right: spacing.md + insetRight }] : styles.wrap}
+      pointerEvents="box-none"
+    >
+      <NeuView radius={radius.pill} style={[styles.bar, landscape && styles.barVertical]}>
         {actions.map((action) => (
           <Pressable
             key={action.key}
@@ -57,6 +63,17 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       right: 0,
       bottom: spacing.md,
       alignItems: 'center'
+    },
+    rail: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      width: NAV_RAIL_WIDTH - spacing.md,
+      justifyContent: 'center',
+      alignItems: 'center'
+    },
+    barVertical: {
+      flexDirection: 'column'
     },
     bar: {
       flexDirection: 'row',

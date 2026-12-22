@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -32,11 +33,12 @@ export const StateView = ({
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const danger = tone === 'danger';
+  const { landscape } = useScreenLayout();
 
   return (
-    <View style={styles.wrap}>
-      <View style={styles.center}>
-        <View style={[styles.disc, danger && styles.discDanger]}>
+    <View style={[styles.wrap, landscape && styles.wrapLandscape]}>
+      <View style={[styles.center, landscape && styles.centerLandscape]}>
+        <View style={[styles.disc, danger && styles.discDanger, landscape && styles.discLandscape]}>
           <Ionicons name={icon} size={44} color={danger ? colors.danger : colors.accent} />
         </View>
         <Text style={styles.title}>{title}</Text>
@@ -47,7 +49,7 @@ export const StateView = ({
           </View>
         ) : null}
       </View>
-      <View style={styles.actions}>
+      <View style={[styles.actions, landscape && styles.actionsLandscape]}>
         {primary ? (
           <Pressable style={styles.primary} onPress={primary.onPress} accessibilityRole="button">
             <Text style={styles.primaryText}>{primary.label}</Text>
@@ -71,6 +73,15 @@ import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     wrap: { flex: 1, paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
+    wrapLandscape: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.lg,
+      paddingBottom: spacing.md
+    },
+    centerLandscape: { flex: 1.4 },
+    discLandscape: { height: 72, width: 72, borderRadius: 36, marginBottom: spacing.xs },
+    actionsLandscape: { flex: 1, justifyContent: 'center' },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
     disc: {
       height: 120,

@@ -27,6 +27,8 @@ import {
   searchItems
 } from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
+import { useScreenLayout } from '../hooks/useScreenLayout';
+import { NAV_RAIL_WIDTH } from '../services/screenLayout';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { Ionicons } from '@expo/vector-icons';
@@ -81,6 +83,7 @@ const LauncherScreen = ({ navigation }: Props) => {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const { colors, scheme, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { landscape, columns, insetLeft, insetRight } = useScreenLayout();
   const knownAppsRef = useRef<Set<string> | null>(null);
   const [knownLoaded, setKnownLoaded] = useState(false);
 
@@ -278,12 +281,81 @@ const LauncherScreen = ({ navigation }: Props) => {
       />
     ) : null;
 
+  const topControls = searchOpen ? (
+    <View style={[styles.searchField, landscape && styles.inHeader]}>
+      <Ionicons name="search" size={16} color={colors.textSecondary} />
+      <TextInput
+        autoFocus
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Search apps and websites"
+        placeholderTextColor={colors.textSecondary}
+        style={styles.searchInput}
+        returnKeyType="search"
+        autoCorrect={false}
+      />
+    </View>
+  ) : (
+    <View style={[styles.tabs, landscape && styles.inHeader]}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.tabsContent}
+      >
+        {groups.map(({ id, name: label }) => {
+          const active = !controlsOpen && id === activeCategory;
+          return (
+            <Pressable
+              key={id}
+              onPress={() => {
+                setEditing(false);
+                setControlsOpen(false);
+                setActiveCategory(id);
+              }}
+              style={[styles.tab, active && styles.tabActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          onPress={() => setControlsOpen(true)}
+          style={[styles.tab, controlsOpen && styles.tabActive]}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: controlsOpen }}
+        >
+          <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>Controls</Text>
+        </Pressable>
+      </ScrollView>
+      <Pressable
+        onPress={() => setShowGroups(true)}
+        style={styles.manageGroups}
+        accessibilityRole="button"
+        accessibilityLabel="Manage groups"
+      >
+        <Ionicons name="options-outline" size={18} color={colors.textPrimary} />
+      </Pressable>
+    </View>
+  );
+
   return (
-    <LinearGradient colors={[colors.bg, colors.bgElevated]} style={styles.container}>
+    <LinearGradient
+      colors={[colors.bg, colors.bgElevated]}
+      style={[
+        styles.container,
+        landscape && {
+          paddingTop: spacing.md,
+          paddingLeft: insetLeft,
+          paddingRight: insetRight + NAV_RAIL_WIDTH
+        }
+      ]}
+    >
       <View style={styles.orb} />
       <View style={styles.orbAccent} />
-      <View style={styles.header}>
-        <View style={styles.pcPill}>
+      <View style={[styles.header, landscape && styles.headerLandscape]}>
+        <View style={[styles.pcPill, landscape && styles.pcPillLandscape]}>
           <View style={[styles.pcDot, { backgroundColor: statusDotColor }]} />
           <View style={{ flex: 1 }}>
             <Text style={styles.pcName} numberOfLines={1}>
@@ -296,6 +368,7 @@ const LauncherScreen = ({ navigation }: Props) => {
             ) : null}
           </View>
         </View>
+        {landscape ? <View style={styles.headerTabs}>{topControls}</View> : null}
         <Pressable
           onPress={() => {
             if (searchOpen) return closeSearch();
@@ -351,66 +424,7 @@ const LauncherScreen = ({ navigation }: Props) => {
           style={[styles.content, offline && styles.contentOffline]}
           pointerEvents={offline ? 'none' : 'auto'}
         >
-          {searchOpen ? (
-            <View style={styles.searchField}>
-              <Ionicons name="search" size={16} color={colors.textSecondary} />
-              <TextInput
-                autoFocus
-                value={query}
-                onChangeText={setQuery}
-                placeholder="Search apps and websites"
-                placeholderTextColor={colors.textSecondary}
-                style={styles.searchInput}
-                returnKeyType="search"
-                autoCorrect={false}
-              />
-            </View>
-          ) : (
-            <View style={styles.tabs}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.tabsContent}
-              >
-                {groups.map(({ id, name: label }) => {
-                  const active = !controlsOpen && id === activeCategory;
-                  return (
-                    <Pressable
-                      key={id}
-                      onPress={() => {
-                        setEditing(false);
-                        setControlsOpen(false);
-                        setActiveCategory(id);
-                      }}
-                      style={[styles.tab, active && styles.tabActive]}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: active }}
-                    >
-                      <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
-                    </Pressable>
-                  );
-                })}
-                <Pressable
-                  onPress={() => setControlsOpen(true)}
-                  style={[styles.tab, controlsOpen && styles.tabActive]}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: controlsOpen }}
-                >
-                  <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>
-                    Controls
-                  </Text>
-                </Pressable>
-              </ScrollView>
-              <Pressable
-                onPress={() => setShowGroups(true)}
-                style={styles.manageGroups}
-                accessibilityRole="button"
-                accessibilityLabel="Manage groups"
-              >
-                <Ionicons name="options-outline" size={18} color={colors.textPrimary} />
-              </Pressable>
-            </View>
-          )}
+          {landscape ? null : topControls}
 
           {controlsOpen && !searchOpen ? (
             <ControlsPanel />
@@ -422,7 +436,7 @@ const LauncherScreen = ({ navigation }: Props) => {
             />
           ) : (
             <ScrollView
-              contentContainerStyle={styles.list}
+              contentContainerStyle={[styles.list, landscape && styles.listLandscape]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
@@ -453,6 +467,7 @@ const LauncherScreen = ({ navigation }: Props) => {
               ) : (
                 <ReorderableGrid
                   items={gridData}
+                  columns={columns}
                   editing={editing && !searching}
                   onReorder={(next) =>
                     reorderItems(mergeCategoryOrder(items, next, activeCategory, groups))
@@ -478,7 +493,9 @@ const LauncherScreen = ({ navigation }: Props) => {
         </View>
       )}
       {offline && !stateView ? (
-        <Text style={styles.offlineFootnote}>Tiles unlock when you reconnect</Text>
+        <Text style={[styles.offlineFootnote, landscape && styles.offlineFootnoteLandscape]}>
+          Tiles unlock when you reconnect
+        </Text>
       ) : null}
 
       {stateView ? null : (
@@ -616,6 +633,26 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between'
+    },
+    headerLandscape: {
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.sm,
+      gap: spacing.sm
+    },
+    headerTabs: {
+      flex: 2
+    },
+    inHeader: {
+      marginHorizontal: 0,
+      marginBottom: 0
+    },
+    pcPillLandscape: {
+      flex: 1,
+      maxWidth: 260,
+      marginRight: 0
+    },
+    offlineFootnoteLandscape: {
+      marginBottom: spacing.sm
     },
     headerActions: {
       flexDirection: 'row',
@@ -756,6 +793,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     list: {
       paddingHorizontal: spacing.md,
       paddingBottom: 110
+    },
+    listLandscape: {
+      paddingBottom: spacing.md
     },
     editBar: {
       flexDirection: 'row',
