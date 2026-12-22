@@ -39,7 +39,7 @@ export const HOW_IT_WORKS = {
       label: '01 · Pair',
       title: 'Scan once to pair',
       body: 'Open TapBridge on your PC, tap Pair with your PC and scan the QR code. The two find each other over your Wi-Fi.',
-      note: 'No camera, or the code will not scan? Pair manually with the PC name and code.',
+      note: 'Cannot scan? Tap "Can\'t scan?" on the phone, then type the last number of the PC address and the code your PC shows.',
       screens: [
         {
           src: '/screens/welcome.webp',

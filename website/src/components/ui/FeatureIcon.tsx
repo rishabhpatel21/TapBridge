@@ -12,7 +12,9 @@ const PATHS: Record<IconName, string> = {
   controls: 'M7 5l9 7-9 7zM20 5v14',
   discovery:
     'M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14',
-  logs: 'M4 6h16M4 11h16M4 16h9M4 21h6'
+  logs: 'M4 6h16M4 11h16M4 16h9M4 21h6',
+  scenes: 'M4 6h10v6H4zM10 12h10v6H10z',
+  landscape: 'M3 7h18v10H3zM18 12h.01'
 };
 
 export function FeatureIcon({ name }: { name: IconName }) {

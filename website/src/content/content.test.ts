@@ -93,7 +93,7 @@ describe('how it works steps', () => {
     }
   });
 
-  it('covers the manual pairing fallback in the pair step', () => {
-    expect(steps[0]?.note).toMatch(/manual/i);
+  it('covers the type-a-code pairing fallback in the pair step', () => {
+    expect(steps[0]?.note).toMatch(/can.t scan/i);
   });
 });
