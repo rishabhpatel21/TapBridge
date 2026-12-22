@@ -86,10 +86,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: TRACK_HEIGHT / 2,
       backgroundColor: colors.bg,
       borderWidth: 1,
-      borderTopColor: colors.neuShade,
-      borderLeftColor: colors.neuShade,
-      borderBottomColor: colors.neuHighlight,
-      borderRightColor: colors.neuHighlight,
+      borderColor: colors.neuShade,
       overflow: 'hidden'
     },
     fill: { height: '100%', backgroundColor: colors.accentStrong },

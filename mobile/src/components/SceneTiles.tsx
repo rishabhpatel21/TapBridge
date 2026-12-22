@@ -14,6 +14,8 @@ type Props = {
   scenes: Scene[];
   busySceneId: string | null;
   columns?: number;
+  /** Centres the row, for tabs that have no app grid above to line up with. */
+  centered?: boolean;
   onRun: (scene: Scene) => void;
   onDelete: (scene: Scene) => void;
   onNew: () => void;
@@ -24,6 +26,7 @@ export const SceneTiles = ({
   scenes,
   busySceneId,
   columns = GRID_COLUMNS,
+  centered = false,
   onRun,
   onDelete,
   onNew
@@ -36,7 +39,7 @@ export const SceneTiles = ({
 
   return (
     <View
-      style={[styles.wrap, { gap: metrics.gap }]}
+      style={[styles.wrap, centered && styles.centered, { gap: metrics.gap }]}
       onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
     >
       {width > 0
@@ -83,14 +86,12 @@ export const SceneTiles = ({
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     wrap: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.md },
+    centered: { justifyContent: 'center' },
     tile: {
       borderRadius: TILE_RADIUS,
       backgroundColor: colors.panel,
       borderWidth: 1,
-      borderTopColor: colors.neuHighlight,
-      borderLeftColor: colors.neuHighlight,
-      borderBottomColor: 'transparent',
-      borderRightColor: 'transparent',
+      borderColor: colors.neuHighlight,
       padding: spacing.xs,
       alignItems: 'center',
       justifyContent: 'center',

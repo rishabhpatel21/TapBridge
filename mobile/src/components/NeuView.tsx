@@ -56,9 +56,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors'], radius: num
     borderRadius: radius,
     backgroundColor: colors.bg,
     borderWidth: 1,
-    borderTopColor: colors.neuShade,
-    borderLeftColor: colors.neuShade,
-    borderBottomColor: colors.neuHighlight,
-    borderRightColor: colors.neuHighlight
+    borderColor: colors.neuShade
   } as ViewStyle
 });

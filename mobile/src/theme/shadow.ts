@@ -45,30 +45,30 @@ export const softShadow = {
   })
 };
 
-const edgeBorders = (top: string, bottom: string): ViewStyle => ({
-  borderWidth: 1,
-  borderTopColor: top,
-  borderLeftColor: top,
-  borderBottomColor: bottom,
-  borderRightColor: bottom
-});
+/**
+ * Edges use one colour all the way round. With a different colour per side, Android cuts the
+ * line off partway round each corner, and text inputs end up with only one of the colours.
+ */
+const edge = (color: string): ViewStyle => ({ borderWidth: 1, borderColor: color });
 
 /**
- * Light top and left edge for raised surfaces. Android draws a single black elevation shadow,
- * which disappears on the dark surface, so the edge is what makes a raised surface read there.
+ * Light edge for raised surfaces. Android draws a single black elevation shadow, which
+ * disappears on the dark surface, so the edge is what makes a raised surface read there.
  */
-export const neuRaisedEdge = (colors: ThemeColors): ViewStyle =>
-  edgeBorders(colors.neuHighlight, 'transparent');
+export const neuRaisedEdge = (colors: ThemeColors): ViewStyle => edge(colors.neuHighlight);
 
-/** Flat-style raised look for views that cannot be wrapped in NeuView: light top edge, dark shadow. */
+/** Dark edge for pressed-in surfaces: inputs, wells and tracks. */
+export const neuInsetEdge = (colors: ThemeColors): ViewStyle => edge(colors.neuShade);
+
+/** Raised look for views that cannot be wrapped in NeuView. */
 export const neuRaisedStyle = (colors: ThemeColors): ViewStyle => ({
   backgroundColor: colors.panel,
-  ...edgeBorders(colors.neuHighlight, 'transparent'),
+  ...neuRaisedEdge(colors),
   ...neuShade(colors)
 });
 
-/** Pressed-in look for inputs, wells and tracks: dark top edge, light bottom edge. */
+/** Pressed-in look for inputs, wells and tracks. */
 export const neuInsetStyle = (colors: ThemeColors): ViewStyle => ({
   backgroundColor: colors.bg,
-  ...edgeBorders(colors.neuShade, colors.neuHighlight)
+  ...neuInsetEdge(colors)
 });

@@ -269,7 +269,7 @@ export const ManualPairModal = ({ visible, onClose, onSubmit }: Props) => {
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     card: {
-      maxHeight: '88%',
+      flexShrink: 1,
       borderRadius: radius.xl,
       padding: spacing.lg,
       borderWidth: 1,

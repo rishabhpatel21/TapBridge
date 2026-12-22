@@ -230,7 +230,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       paddingTop: spacing.lg,
-      maxHeight: '88%'
+      flexShrink: 1
     },
     // Horizontal padding is inside the scroll view so the raised buttons keep their shadows.
     listContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },

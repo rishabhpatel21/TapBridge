@@ -8,6 +8,8 @@ export type ScreenMetrics = ScreenLayout & {
   /** Side insets for notches and rounded corners; they move to the sides in landscape. */
   insetLeft: number;
   insetRight: number;
+  /** Status bar height, which content must start below in both orientations. */
+  insetTop: number;
 };
 
 export const useScreenLayout = (): ScreenMetrics => {
@@ -18,6 +20,7 @@ export const useScreenLayout = (): ScreenMetrics => {
     width,
     height,
     insetLeft: insets.left,
-    insetRight: insets.right
+    insetRight: insets.right,
+    insetTop: insets.top
   };
 };

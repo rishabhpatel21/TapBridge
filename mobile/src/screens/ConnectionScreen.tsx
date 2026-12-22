@@ -60,7 +60,7 @@ export default function ConnectionScreen() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
-  const { landscape, insetLeft, insetRight } = useScreenLayout();
+  const { landscape, insetLeft, insetRight, insetTop } = useScreenLayout();
   const [helpOpen, setHelpOpen] = useState(false);
   const [securityTarget, setSecurityTarget] = useState<SavedPcRecord | null>(null);
 
@@ -106,8 +106,8 @@ export default function ConnectionScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
+          { paddingTop: Math.max(insetTop + spacing.sm, landscape ? spacing.lg : spacing.xl + 10) },
           landscape && {
-            paddingTop: spacing.lg,
             paddingLeft: spacing.md + insetLeft,
             paddingRight: spacing.md + insetRight
           }
@@ -435,7 +435,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     scrollContent: {
       paddingHorizontal: spacing.md,
-      paddingTop: spacing.xl + 10,
       paddingBottom: spacing.xxl
     },
     container: {
