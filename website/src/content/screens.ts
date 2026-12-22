@@ -16,7 +16,7 @@ export const SCREENS = {
     {
       src: '/screens/controls.webp',
       alt: 'Controls tab with play, pause, skip, volume, lock and sleep',
-      caption: 'Controls: media, volume, lock and sleep'
+      caption: 'Controls'
     },
     {
       src: '/screens/nearby.webp',
@@ -26,7 +26,7 @@ export const SCREENS = {
     {
       src: '/screens/scenes.webp',
       alt: 'Home screen with two scene tiles, Stream and Chill, that open several apps at once',
-      caption: 'Scenes: one tap, several apps'
+      caption: 'Scenes'
     },
     { src: '/screens/add-apps.webp', alt: 'Add apps screen', caption: 'Add apps' },
     { src: '/screens/security.webp', alt: 'Security settings screen', caption: 'Security' },
