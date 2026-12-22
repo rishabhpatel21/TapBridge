@@ -104,7 +104,7 @@ export const HOW_IT_WORKS = {
     {
       label: '04 · Arrange',
       title: 'Arrange your tiles',
-      body: 'Name them, colour them and put them where your thumb expects them. Your home screen, your way.',
+      body: 'Name them, colour them and put them where your thumb expects them. Group tiles into a scene to open several apps with one tap.',
       screens: [
         {
           src: '/screens/home.webp',
@@ -115,6 +115,11 @@ export const HOW_IT_WORKS = {
           src: '/screens/edit-tile.webp',
           alt: 'The tile editor on the phone',
           caption: 'Edit a tile'
+        },
+        {
+          src: '/screens/scenes.webp',
+          alt: 'The home screen with scene tiles that open several apps in one tap',
+          caption: 'Group tiles into scenes'
         }
       ],
       pose: { yaw: 12, pitch: 4, roll: -1 }
