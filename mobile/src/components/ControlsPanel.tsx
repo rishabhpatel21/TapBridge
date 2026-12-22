@@ -52,6 +52,7 @@ export const ControlsPanel = () => {
     requestControls,
     requestMediaPlayers,
     controlMediaPlayer,
+    seekMediaPlayer,
     sendSystemAction,
     setVolumeLevel,
     activePc,
@@ -157,7 +158,12 @@ export const ControlsPanel = () => {
           ) : null}
         </View>
       </View>
-      {main ? <MediaProgress player={main} /> : null}
+      {main ? (
+        <MediaProgress
+          player={main}
+          onSeek={(positionSec) => seekMediaPlayer(main.id, positionSec)}
+        />
+      ) : null}
       <View style={styles.mediaRow}>
         {transportButton('play-skip-back', 'previous', 'Previous track')}
         <NeuView radius={PLAY_SIZE / 2}>

@@ -57,3 +57,11 @@ test('moveItem ignores no-op and out-of-range moves', () => {
   assert.deepEqual(moveItem(list, -1, 1), list);
   assert.deepEqual(moveItem(list, 1, 5), list);
 });
+
+test('eight landscape columns keep tiles near the portrait size', () => {
+  const wide = gridMetrics(650, 8);
+  assert.equal(wide.columns, 8);
+  assert.equal(wide.cellWidth, 72);
+  assert.deepEqual(slotPosition(8, wide), { x: 0, y: wide.cellHeight + GRID_GAP_PX });
+  assert.equal(indexAtPoint({ x: 7 * 82 + 10, y: 5 }, wide, 20), 7);
+});

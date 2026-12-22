@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
 
@@ -33,9 +34,10 @@ const Tiles = ({ count, width, height, tileStyle }: TilesProps) => (
 export const WelcomeHero = ({ onPair, onHelp }: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { landscape } = useScreenLayout();
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, landscape && styles.wrapLandscape]}>
       <View
         style={styles.illustration}
         accessibilityElementsHidden
@@ -61,24 +63,26 @@ export const WelcomeHero = ({ onPair, onHelp }: Props) => {
         </View>
       </View>
 
-      <Text style={styles.headline}>Your PC,{'\n'}one tap away</Text>
-      <Text style={styles.body}>
-        Pair once with a QR code, then open any app on your computer straight from your phone.
-      </Text>
-      <View style={styles.chips}>
-        {REASSURANCES.map((label) => (
-          <View key={label} style={styles.chip}>
-            <Text style={styles.chipText}>{label}</Text>
-          </View>
-        ))}
-      </View>
+      <View style={[styles.copy, landscape && styles.copyLandscape]}>
+        <Text style={styles.headline}>Your PC,{'\n'}one tap away</Text>
+        <Text style={styles.body}>
+          Pair once with a QR code, then open any app on your computer straight from your phone.
+        </Text>
+        <View style={styles.chips}>
+          {REASSURANCES.map((label) => (
+            <View key={label} style={styles.chip}>
+              <Text style={styles.chipText}>{label}</Text>
+            </View>
+          ))}
+        </View>
 
-      <Pressable onPress={onPair} style={styles.primary} accessibilityRole="button">
-        <Text style={styles.primaryText}>Pair with your PC</Text>
-      </Pressable>
-      <Pressable onPress={onHelp} style={styles.link2} accessibilityRole="button">
-        <Text style={styles.linkText}>How does pairing work?</Text>
-      </Pressable>
+        <Pressable onPress={onPair} style={styles.primary} accessibilityRole="button">
+          <Text style={styles.primaryText}>Pair with your PC</Text>
+        </Pressable>
+        <Pressable onPress={onHelp} style={styles.link2} accessibilityRole="button">
+          <Text style={styles.linkText}>How does pairing work?</Text>
+        </Pressable>
+      </View>
     </View>
   );
 };
@@ -92,6 +96,20 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) => {
       alignItems: 'center',
       gap: spacing.md,
       paddingTop: spacing.lg
+    },
+    wrapLandscape: {
+      flexDirection: 'row',
+      justifyContent: 'center',
+      gap: spacing.xl,
+      paddingTop: 0
+    },
+    copy: {
+      alignItems: 'center',
+      alignSelf: 'stretch',
+      gap: spacing.md
+    },
+    copyLandscape: {
+      flex: 1
     },
     illustration: {
       flexDirection: 'row',

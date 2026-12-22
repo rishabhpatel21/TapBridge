@@ -125,3 +125,17 @@ const player = (over) => ({
     strict_1.default.equal((0, mediaPlayers_1.withTogglePlayPause)(list, ['b'])[1].state, 'playing');
     strict_1.default.deepEqual((0, mediaPlayers_1.withTogglePlayPause)(list, ['zzz']), list);
 });
+(0, node_test_1.default)('a tap on the progress bar maps to whole seconds and stays inside the track', () => {
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(0, 200, 300), 0);
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(100, 200, 300), 150);
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(200, 200, 300), 300);
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(-30, 200, 300), 0);
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(999, 200, 300), 300);
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(67, 200, 301), 101);
+});
+(0, node_test_1.default)('no seek target without a bar width, a length, or a real tap', () => {
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(10, 0, 300), null);
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(10, 200, null), null);
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(10, 200, 0), null);
+    strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(NaN, 200, 300), null);
+});

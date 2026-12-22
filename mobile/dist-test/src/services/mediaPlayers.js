@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.allPlayersCommands = exports.progressRatio = exports.formatClock = exports.interpolatePosition = exports.describeTrack = exports.withTogglePlayPause = exports.nextCommandFor = exports.playPauseIcon = exports.currentPlayer = exports.parsePlayers = exports.cleanArtwork = exports.ALL_PLAYERS_ID = void 0;
+exports.allPlayersCommands = exports.progressRatio = exports.formatClock = exports.seekTargetSeconds = exports.interpolatePosition = exports.describeTrack = exports.withTogglePlayPause = exports.nextCommandFor = exports.playPauseIcon = exports.currentPlayer = exports.parsePlayers = exports.cleanArtwork = exports.ALL_PLAYERS_ID = void 0;
 const STATES = ['playing', 'paused', 'stopped', 'unknown'];
 const MAX_TEXT_LENGTH = 120;
 const MAX_PLAYERS = 12;
@@ -90,6 +90,17 @@ const interpolatePosition = (positionSec, durationSec, playing, elapsedMs) => {
     return durationSec === null ? advanced : Math.min(durationSec, advanced);
 };
 exports.interpolatePosition = interpolatePosition;
+/**
+ * Track position, in whole seconds, for a tap at `x` pixels along a bar `width` pixels wide.
+ * Taps outside the bar clamp to the start or end; returns null when the bar or length is unknown.
+ */
+const seekTargetSeconds = (x, width, durationSec) => {
+    if (durationSec === null || !(durationSec > 0) || !(width > 0) || !Number.isFinite(x))
+        return null;
+    const ratio = Math.min(1, Math.max(0, x / width));
+    return Math.round(ratio * durationSec);
+};
+exports.seekTargetSeconds = seekTargetSeconds;
 /** 134 -> "2:14", 3790 -> "1:03:10". */
 const formatClock = (totalSeconds) => {
     const whole = Math.max(0, Math.floor(totalSeconds));

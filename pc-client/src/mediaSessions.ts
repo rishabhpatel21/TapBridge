@@ -40,6 +40,8 @@ const MAX_TEXT_LENGTH = 120;
 const MAX_ID_LENGTH = 200;
 const LINUX_PLAYER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
 const MAX_DURATION_SEC = 24 * 60 * 60;
+/** Largest seek target accepted: one day, the same as the longest track length read back. */
+export const MAX_SEEK_SEC = MAX_DURATION_SEC;
 const MICROSECONDS_PER_SECOND = 1_000_000;
 /** Largest artwork string kept. Bigger images are dropped so the list stays small. */
 export const MAX_ARTWORK_LENGTH = 200_000;
@@ -48,9 +50,16 @@ const DATA_IMAGE_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$
 /** Env var that carries the chosen player id into the Windows script. */
 export const PLAYER_ID_ENV = 'TAPBRIDGE_PLAYER_ID';
 export const COMMAND_ENV = 'TAPBRIDGE_MEDIA_COMMAND';
+export const SEEK_ENV = 'TAPBRIDGE_SEEK_SEC';
+/** Windows timeline positions are in 100-nanosecond ticks. */
+const WINDOWS_TICKS_PER_SECOND = 10_000_000;
 
 export const isMediaCommand = (value: unknown): value is MediaCommand =>
   typeof value === 'string' && (MEDIA_COMMANDS as readonly string[]).includes(value);
+
+/** A seek target: a whole number of seconds from the start, never negative, at most a day. */
+export const isValidSeekPosition = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_SEEK_SEC;
 
 export const isValidPlayerId = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_LENGTH;
@@ -226,6 +235,17 @@ $ok = switch ($command) {
 if ($ok) { Write-Output 'ok' } else { Write-Output 'failed' }
 `;
 
+const WINDOWS_SEEK_BODY = `
+$wanted = $env:${PLAYER_ID_ENV}
+$seconds = [double]$env:${SEEK_ENV}
+$target = $null
+foreach ($s in $manager.GetSessions()) { if ($s.SourceAppUserModelId -ceq $wanted) { $target = $s } }
+if ($null -eq $target) { Write-Output 'not_found'; exit 0 }
+$ticks = [long]($seconds * ${WINDOWS_TICKS_PER_SECOND})
+$ok = Wait-Op ($target.TryChangePlaybackPositionAsync($ticks)) ([bool])
+if ($ok) { Write-Output 'ok' } else { Write-Output 'failed' }
+`;
+
 /** Pause before listing so the player has time to report its new state. */
 const WINDOWS_SETTLE_MS = 300;
 
@@ -235,6 +255,10 @@ const WINDOWS_SETTLE_MS = 300;
  * phone shows between a tap and the button changing.
  */
 const WINDOWS_CONTROL_AND_LIST_BODY = `${WINDOWS_CONTROL_BODY}
+Start-Sleep -Milliseconds ${WINDOWS_SETTLE_MS}
+${WINDOWS_LIST_BODY}`;
+
+const WINDOWS_SEEK_AND_LIST_BODY = `${WINDOWS_SEEK_BODY}
 Start-Sleep -Milliseconds ${WINDOWS_SETTLE_MS}
 ${WINDOWS_LIST_BODY}`;
 
@@ -252,6 +276,85 @@ const encodedPowershell = (body: string, env?: Record<string, string>): MediaCom
   env
 });
 
+// ---------------------------------------------------------------- macOS (Spotify and Music)
+
+/**
+ * macOS only controls the two apps that have an AppleScript dictionary: Spotify and Music.
+ * Browser players have no such interface, so they are not listed there. The player id must be one
+ * of the two fixed ids below; it picks an app name from this table, so no client text is ever put
+ * into script text. A position goes in as an osascript argument, never inside the script.
+ */
+const DARWIN_PLAYERS: Readonly<Record<string, string>> = { spotify: 'Spotify', music: 'Music' };
+const FIELD_SEPARATOR = '\t';
+
+const darwinListScript = (): string[] => {
+  const block = (id: string, app: string, durationExpr: string, coverLines: string[]): string[] => [
+    `if application "${app}" is running then`,
+    `tell application "${app}"`,
+    'try',
+    'set st to (player state as string)',
+    'set ttl to ""',
+    'set who to ""',
+    'set pos to 0',
+    'set dur to 0',
+    'set cover to ""',
+    'if st is not "stopped" then',
+    'set ttl to name of current track',
+    'set who to artist of current track',
+    'set pos to round (player position)',
+    `set dur to round (${durationExpr})`,
+    ...coverLines,
+    'end if',
+    `set out to out & "${id}" & tab & "${app}" & tab & ttl & tab & who & tab & st & tab & pos & tab & dur & tab & cover & linefeed`,
+    'end try',
+    'end tell',
+    'end if'
+  ];
+  return [
+    'set out to ""',
+    // Spotify reports its length in milliseconds and offers a cover URL; Music does neither.
+    ...block('spotify', 'Spotify', '(duration of current track) / 1000', [
+      'try',
+      'set cover to artwork url of current track',
+      'end try'
+    ]),
+    ...block('music', 'Music', 'duration of current track', []),
+    'return out'
+  ];
+};
+
+const DARWIN_CONTROL_VERBS: Readonly<Record<MediaCommand, string>> = {
+  play_pause: 'playpause',
+  play: 'play',
+  pause: 'pause',
+  next: 'next track',
+  previous: 'previous track'
+};
+
+const asScriptArgs = (lines: string[]): string[] => lines.flatMap((line) => ['-e', line]);
+
+/** Rows are tab separated: id, app, title, artist, state, position, duration, artwork. */
+export const parseDarwinOutput = (output: string): MediaPlayer[] => {
+  const rows: unknown[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const fields = line.split(FIELD_SEPARATOR);
+    // A title holding a tab or line break splits into the wrong number of fields; drop that row.
+    if (fields.length !== 8 || !(fields[0] in DARWIN_PLAYERS)) continue;
+    const [id, app, title, artist, state, position, duration, artwork] = fields;
+    rows.push({
+      id,
+      app,
+      title,
+      artist,
+      state,
+      positionSec: position,
+      durationSec: duration,
+      artwork
+    });
+  }
+  return normalizePlayers(rows);
+};
+
 export const buildListCommand = (platform: NodeJS.Platform): MediaCommandSpec | null => {
   if (platform === 'win32') return encodedPowershell(WINDOWS_LIST_BODY);
   if (platform === 'linux') {
@@ -265,6 +368,7 @@ export const buildListCommand = (platform: NodeJS.Platform): MediaCommandSpec | 
       ]
     };
   }
+  if (platform === 'darwin') return { file: 'osascript', args: asScriptArgs(darwinListScript()) };
   return null;
 };
 
@@ -285,6 +389,59 @@ export const buildControlCommand = (
     if (!LINUX_PLAYER_ID_PATTERN.test(playerId)) return null;
     const verb = command === 'play_pause' ? 'play-pause' : command;
     return { file: 'playerctl', args: ['--player', playerId, verb] };
+  }
+  if (platform === 'darwin') {
+    const app = DARWIN_PLAYERS[playerId];
+    if (!Object.prototype.hasOwnProperty.call(DARWIN_PLAYERS, playerId) || !app) return null;
+    return {
+      file: 'osascript',
+      args: asScriptArgs([
+        `if application "${app}" is running then`,
+        `tell application "${app}" to ${DARWIN_CONTROL_VERBS[command]}`,
+        'return "ok"',
+        'end if',
+        'return "not_found"'
+      ])
+    };
+  }
+  return null;
+};
+
+/** Jump to `positionSec` seconds into the current track of one player. */
+export const buildSeekCommand = (
+  platform: NodeJS.Platform,
+  playerId: string,
+  positionSec: number
+): MediaCommandSpec | null => {
+  if (!isValidPlayerId(playerId) || !isValidSeekPosition(positionSec)) return null;
+  if (platform === 'win32') {
+    return encodedPowershell(WINDOWS_SEEK_AND_LIST_BODY, {
+      [PLAYER_ID_ENV]: playerId,
+      [SEEK_ENV]: String(positionSec)
+    });
+  }
+  if (platform === 'linux') {
+    if (!LINUX_PLAYER_ID_PATTERN.test(playerId)) return null;
+    return { file: 'playerctl', args: ['--player', playerId, 'position', String(positionSec)] };
+  }
+  if (platform === 'darwin') {
+    if (!Object.prototype.hasOwnProperty.call(DARWIN_PLAYERS, playerId)) return null;
+    const app = DARWIN_PLAYERS[playerId];
+    return {
+      file: 'osascript',
+      args: [
+        ...asScriptArgs([
+          'on run argv',
+          `if application "${app}" is running then`,
+          `tell application "${app}" to set player position to (item 1 of argv as integer)`,
+          'return "ok"',
+          'end if',
+          'return "not_found"',
+          'end run'
+        ]),
+        String(positionSec)
+      ]
+    };
   }
   return null;
 };
@@ -352,7 +509,12 @@ export const listPlayers = async (deps: MediaDeps = {}): Promise<MediaResult<Med
   if (!spec) return UNSUPPORTED;
   try {
     const output = await runCommand(spec, deps);
-    const players = platform === 'linux' ? parsePlayerLines(output) : parsePlayersJson(output);
+    const players =
+      platform === 'linux'
+        ? parsePlayerLines(output)
+        : platform === 'darwin'
+          ? parseDarwinOutput(output)
+          : parsePlayersJson(output);
     return { ok: true, value: players };
   } catch (error) {
     // playerctl exits non-zero when nothing is playing; that is an empty list, not a failure.
@@ -370,11 +532,56 @@ const PLAYER_GONE: MediaResult<never> = {
   message: 'That player is no longer running'
 };
 
+type PlayerAction = 'control' | 'seek';
+
+/**
+ * Runs one control or seek command and turns its output into a result. Windows prints a status
+ * line and then the refreshed list; macOS prints just a status line; Linux prints nothing. The
+ * result carries the refreshed list when the command produced it, so the caller does not have to
+ * start another process.
+ */
+const runPlayerAction = async (
+  spec: MediaCommandSpec,
+  platform: NodeJS.Platform,
+  operation: PlayerAction,
+  deps: MediaDeps
+): Promise<MediaResult<MediaPlayer[] | null>> => {
+  try {
+    const output = await runCommand(spec, deps);
+    if (platform === 'linux') return { ok: true, value: null };
+    const [status = '', ...rest] = output.trim().split(/\r?\n/);
+    if (status.trim() === 'not_found') return PLAYER_GONE;
+    if (status.trim() !== 'ok') {
+      return {
+        ok: false,
+        code: 'action_failed',
+        message: 'That player did not accept the command'
+      };
+    }
+    return { ok: true, value: platform === 'win32' ? parsePlayersJson(rest.join('\n')) : null };
+  } catch (error) {
+    if (
+      platform === 'linux' &&
+      /No players found|Player .* not found/i.test(failureDetail(error))
+    ) {
+      return PLAYER_GONE;
+    }
+    deps.onFailure?.({ operation: 'control', detail: failureDetail(error) });
+    return {
+      ok: false,
+      code: 'action_failed',
+      message:
+        operation === 'seek'
+          ? 'The PC could not seek that player'
+          : 'The PC could not control that player'
+    };
+  }
+};
+
 /**
  * Sends one command to one player. The id is not looked up first: on Windows the script only acts
- * on a session whose id matches exactly and answers "not_found" otherwise, and on Linux the id
- * must be a plain player name. The result carries the refreshed player list when the command
- * already produced it (Windows), so the caller does not have to start another process.
+ * on a session whose id matches exactly and answers "not_found" otherwise, on macOS the id must be
+ * one of two fixed names, and on Linux it must be a plain player name.
  */
 export const controlPlayer = async (
   playerId: string,
@@ -385,38 +592,32 @@ export const controlPlayer = async (
   if (!buildListCommand(platform)) return UNSUPPORTED;
   const spec = buildControlCommand(platform, playerId, command);
   if (!spec) return PLAYER_GONE;
-  try {
-    const output = await runCommand(spec, deps);
-    if (platform !== 'win32') return { ok: true, value: null };
-    const [status = '', ...rest] = output.trim().split(/\r?\n/);
-    if (status.trim() === 'not_found') return PLAYER_GONE;
-    if (status.trim() !== 'ok') {
-      return {
-        ok: false,
-        code: 'action_failed',
-        message: 'That player did not accept the command'
-      };
-    }
-    return { ok: true, value: parsePlayersJson(rest.join('\n')) };
-  } catch (error) {
-    if (
-      platform === 'linux' &&
-      /No players found|Player .* not found/i.test(failureDetail(error))
-    ) {
-      return PLAYER_GONE;
-    }
-    deps.onFailure?.({ operation: 'control', detail: failureDetail(error) });
-    return { ok: false, code: 'action_failed', message: 'The PC could not control that player' };
-  }
+  return runPlayerAction(spec, platform, 'control', deps);
+};
+
+/** Jumps one player to `positionSec` seconds into its current track. */
+export const seekPlayer = async (
+  playerId: string,
+  positionSec: number,
+  deps: MediaDeps = {}
+): Promise<MediaResult<MediaPlayer[] | null>> => {
+  const platform = deps.platform ?? process.platform;
+  if (!buildListCommand(platform)) return UNSUPPORTED;
+  const spec = buildSeekCommand(platform, playerId, positionSec);
+  if (!spec) return PLAYER_GONE;
+  return runPlayerAction(spec, platform, 'seek', deps);
 };
 
 export type MediaControl = {
   list(): Promise<MediaResult<MediaPlayer[]>>;
   /** Resolves with the refreshed list when the command produced it, else null. */
   control(playerId: string, command: MediaCommand): Promise<MediaResult<MediaPlayer[] | null>>;
+  /** Jumps to a position in seconds; resolves like `control`. */
+  seek(playerId: string, positionSec: number): Promise<MediaResult<MediaPlayer[] | null>>;
 };
 
 export const createMediaControl = (deps: MediaDeps = {}): MediaControl => ({
   list: () => listPlayers(deps),
-  control: (playerId, command) => controlPlayer(playerId, command, deps)
+  control: (playerId, command) => controlPlayer(playerId, command, deps),
+  seek: (playerId, positionSec) => seekPlayer(playerId, positionSec, deps)
 });

@@ -12,7 +12,8 @@ import {
   describeTrack,
   nextCommandFor,
   parsePlayers,
-  playPauseIcon
+  playPauseIcon,
+  seekTargetSeconds
 } from '../src/services/mediaPlayers';
 import type { MediaPlayer } from '../src/types/ws';
 
@@ -148,4 +149,20 @@ test('an optimistic play/pause flips only the tapped players and leaves the inpu
   assert.equal(list[0].state, 'playing');
   assert.equal(withTogglePlayPause(list, ['b'])[1].state, 'playing');
   assert.deepEqual(withTogglePlayPause(list, ['zzz']), list);
+});
+
+test('a tap on the progress bar maps to whole seconds and stays inside the track', () => {
+  assert.equal(seekTargetSeconds(0, 200, 300), 0);
+  assert.equal(seekTargetSeconds(100, 200, 300), 150);
+  assert.equal(seekTargetSeconds(200, 200, 300), 300);
+  assert.equal(seekTargetSeconds(-30, 200, 300), 0);
+  assert.equal(seekTargetSeconds(999, 200, 300), 300);
+  assert.equal(seekTargetSeconds(67, 200, 301), 101);
+});
+
+test('no seek target without a bar width, a length, or a real tap', () => {
+  assert.equal(seekTargetSeconds(10, 0, 300), null);
+  assert.equal(seekTargetSeconds(10, 200, null), null);
+  assert.equal(seekTargetSeconds(10, 200, 0), null);
+  assert.equal(seekTargetSeconds(NaN, 200, 300), null);
 });

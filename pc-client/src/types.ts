@@ -101,7 +101,8 @@ export type ClientMessage =
   | { type: 'volume.get' }
   | { type: 'volume.set'; payload: { level: number } }
   | { type: 'media.list' }
-  | { type: 'media.control'; payload: { playerId: string; command: MediaCommand } };
+  | { type: 'media.control'; payload: { playerId: string; command: MediaCommand } }
+  | { type: 'media.seek'; payload: { playerId: string; positionSec: number } };
 
 export type LaunchOutcome = 'accepted' | 'failed' | 'unknown';
 

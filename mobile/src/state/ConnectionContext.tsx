@@ -60,6 +60,7 @@ type ConnectionContextValue = {
   setVolumeLevel: (level: number) => boolean;
   requestMediaPlayers: () => boolean;
   controlMediaPlayer: (playerId: string, command: MediaCommand) => boolean;
+  seekMediaPlayer: (playerId: string, positionSec: number) => boolean;
   apps: AppEntry[];
   appsLoading: boolean;
   iconsLoading: boolean;
@@ -388,6 +389,12 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     [send]
   );
 
+  const seekMediaPlayer = useCallback(
+    (playerId: string, positionSec: number) =>
+      send({ type: 'media.seek', payload: { playerId, positionSec } }),
+    [send]
+  );
+
   const connect = useCallback(() => {
     setIsRevoked(false);
     wsConnect();
@@ -527,6 +534,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       setVolumeLevel,
       requestMediaPlayers,
       controlMediaPlayer,
+      seekMediaPlayer,
       apps,
       appsLoading,
       iconsLoading,
@@ -565,6 +573,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       setVolumeLevel,
       requestMediaPlayers,
       controlMediaPlayer,
+      seekMediaPlayer,
       apps,
       appsLoading,
       iconsLoading,

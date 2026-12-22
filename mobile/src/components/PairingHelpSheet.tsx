@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { PAIRING_HELP_NOTE, PAIRING_HELP_STEPS } from '../services/pairingSteps';
 
 type Props = {
@@ -15,25 +16,34 @@ type Props = {
 export const PairingHelpSheet = ({ visible, onClose }: Props) => {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { landscape } = useScreenLayout();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   return (
     <AnimatedModal visible={visible} onClose={onClose} variant="sheet" closeLabel="Close help">
-      <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.md }]}>
-        <View style={styles.handle} />
-        <Text style={styles.title}>How pairing works</Text>
-        {PAIRING_HELP_STEPS.map((step, index) => (
-          <View key={step} style={styles.stepRow}>
-            <View style={styles.stepNum}>
-              <Text style={styles.stepNumText}>{index + 1}</Text>
+      <View style={[styles.sheet, landscape && styles.sheetLandscape]}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.sheetContent,
+            { paddingBottom: insets.bottom + spacing.md }
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.handle} />
+          <Text style={styles.title}>How pairing works</Text>
+          {PAIRING_HELP_STEPS.map((step, index) => (
+            <View key={step} style={styles.stepRow}>
+              <View style={styles.stepNum}>
+                <Text style={styles.stepNumText}>{index + 1}</Text>
+              </View>
+              <Text style={styles.stepText}>{step}</Text>
             </View>
-            <Text style={styles.stepText}>{step}</Text>
-          </View>
-        ))}
-        <Pressable onPress={onClose} style={styles.doneBtn} accessibilityRole="button">
-          <Text style={styles.doneText}>Got it</Text>
-        </Pressable>
-        <Text style={styles.note}>{PAIRING_HELP_NOTE}</Text>
+          ))}
+          <Pressable onPress={onClose} style={styles.doneBtn} accessibilityRole="button">
+            <Text style={styles.doneText}>Got it</Text>
+          </Pressable>
+          <Text style={styles.note}>{PAIRING_HELP_NOTE}</Text>
+        </ScrollView>
       </View>
     </AnimatedModal>
   );
@@ -42,11 +52,19 @@ export const PairingHelpSheet = ({ visible, onClose }: Props) => {
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     sheet: {
-      padding: spacing.lg,
-      gap: spacing.sm,
+      maxHeight: '92%',
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       backgroundColor: colors.panel
+    },
+    sheetLandscape: {
+      alignSelf: 'center',
+      width: '100%',
+      maxWidth: 560
+    },
+    sheetContent: {
+      padding: spacing.lg,
+      gap: spacing.sm
     },
     handle: {
       alignSelf: 'center',
