@@ -659,8 +659,10 @@ const renderState = (state) => {
       : pairing.state === 'paired'
         ? 'Pair Another Device'
         : 'Generate QR';
-  el('btn-cancel-qr').disabled =
-    pairing.state !== 'qr_generated' && pairing.state !== 'pending_approval';
+  const pairingActive = pairing.state === 'qr_generated' || pairing.state === 'pending_approval';
+  el('btn-cancel-qr').disabled = !pairingActive;
+  // Nothing to cancel before a session starts or after it ends, so the button is hidden then.
+  el('btn-cancel-qr').style.display = pairingActive ? '' : 'none';
   el('pair-pc-name').textContent = settings.pcName;
   el('pair-endpoint').textContent =
     `${(settings.ips && settings.ips[0]) || '127.0.0.1'}:${settings.port}`;
