@@ -7,7 +7,11 @@ import {
   PLAYER_ID_ENV,
   buildControlCommand,
   buildListCommand,
+  buildSeekCommand,
   controlPlayer,
+  isValidSeekPosition,
+  parseDarwinOutput,
+  seekPlayer,
   friendlyAppName,
   isMediaCommand,
   isValidPlayerId,
@@ -121,8 +125,8 @@ test('Linux control passes the player as a separate argument', () => {
     file: 'playerctl',
     args: ['--player', 'spotify', 'play-pause']
   });
-  assert.equal(buildControlCommand('darwin', 'x', 'next'), null);
-  assert.equal(buildListCommand('darwin'), null);
+  assert.equal(buildControlCommand('freebsd', 'x', 'next'), null);
+  assert.equal(buildListCommand('freebsd'), null);
   assert.equal(buildControlCommand('linux', '', 'next'), null);
 });
 
@@ -137,8 +141,8 @@ test('listing returns players from the Windows command', async () => {
   assert.equal(calls[0].file, 'powershell.exe');
 });
 
-test('listing is unsupported on macOS and reports failures', async () => {
-  const unsupported = await listPlayers({ platform: 'darwin' });
+test('listing is unsupported on other systems and reports failures', async () => {
+  const unsupported = await listPlayers({ platform: 'freebsd' });
   assert.equal(unsupported.ok, false);
   const failures: string[] = [];
   const failed = await listPlayers({
@@ -305,4 +309,154 @@ test('a Windows list with position and artwork reaches the phone fields', async 
   assert.equal(first?.positionSec, 42);
   assert.equal(first?.durationSec, 200);
   assert.equal(first?.artwork, 'data:image/jpeg;base64,AAAA');
+});
+
+const scriptOf = (spec: { args: string[] }): string => {
+  const encoded = spec.args[spec.args.indexOf('-EncodedCommand') + 1];
+  return Buffer.from(encoded, 'base64').toString('utf16le');
+};
+
+test('macOS lists only Spotify and Music with fixed script text', () => {
+  const spec = buildListCommand('darwin');
+  assert.ok(spec);
+  assert.equal(spec.file, 'osascript');
+  const script = spec.args.join('\n');
+  assert.ok(script.includes('application "Spotify"'));
+  assert.ok(script.includes('application "Music"'));
+  assert.equal(script.includes('System Events'), false);
+  // Checks the app is running first so listing never launches it.
+  assert.ok(script.includes('is running'));
+});
+
+test('macOS output rows become players and bad rows are dropped', () => {
+  const output = [
+    [
+      'spotify',
+      'Spotify',
+      'Song',
+      'Band',
+      'playing',
+      '42.5',
+      '200',
+      'https://i.scdn.co/image/a'
+    ].join('\t'),
+    ['music', 'Music', 'Other', 'Artist', 'paused', '3', '180', ''].join('\t'),
+    'not a row',
+    ['rogue', 'Rogue', 'x', 'y', 'playing', '1', '2', ''].join('\t')
+  ].join('\n');
+  const players = parseDarwinOutput(output);
+  assert.deepEqual(
+    players.map((p) => [p.id, p.app, p.state, p.positionSec, p.durationSec]),
+    [
+      ['spotify', 'Spotify', 'playing', 43, 200],
+      ['music', 'Music', 'paused', 3, 180]
+    ]
+  );
+  assert.equal(players[0].artwork, 'https://i.scdn.co/image/a');
+  assert.deepEqual(parseDarwinOutput(''), []);
+});
+
+test('macOS control only accepts the two known players and never uses the id as script text', () => {
+  const spec = buildControlCommand('darwin', 'spotify', 'next');
+  assert.ok(spec);
+  assert.equal(spec.file, 'osascript');
+  assert.ok(spec.args.join('\n').includes('next track'));
+  assert.equal(buildControlCommand('darwin', 'music', 'play_pause')?.file, 'osascript');
+  for (const bad of ['Spotify', 'x"; do shell script "id', 'chrome.exe', '']) {
+    assert.equal(buildControlCommand('darwin', bad, 'next'), null, bad);
+  }
+});
+
+test('seek positions must be whole seconds from 0 to 86400', () => {
+  for (const good of [0, 1, 30, 86_400])
+    assert.equal(isValidSeekPosition(good), true, String(good));
+  for (const bad of [-1, 1.5, '5', 86_401, NaN, Infinity, null, undefined, {}]) {
+    assert.equal(isValidSeekPosition(bad), false, String(bad));
+  }
+});
+
+test('seek sends the position through the environment on Windows, not script text', () => {
+  const spec = buildSeekCommand('win32', 'Spotify.exe', 30);
+  assert.ok(spec);
+  assert.equal(spec.file, 'powershell.exe');
+  assert.equal(spec.env?.[PLAYER_ID_ENV], 'Spotify.exe');
+  assert.equal(spec.env?.TAPBRIDGE_SEEK_SEC, '30');
+  const script = scriptOf(spec);
+  assert.ok(script.includes('TryChangePlaybackPositionAsync'));
+  assert.ok(script.includes('$env:TAPBRIDGE_SEEK_SEC'));
+  // The target is read from the environment, so it is not typed into the script.
+  assert.equal(
+    buildSeekCommand('win32', 'Spotify.exe', 4321)?.args.join(' ').includes('4321'),
+    false
+  );
+  assert.equal(scriptOf(buildSeekCommand('win32', 'Spotify.exe', 4321)!).includes('4321'), false);
+});
+
+test('seek uses playerctl on Linux and osascript arguments on macOS', () => {
+  assert.deepEqual(buildSeekCommand('linux', 'spotify', 90), {
+    file: 'playerctl',
+    args: ['--player', 'spotify', 'position', '90']
+  });
+  assert.equal(buildSeekCommand('linux', '--all-players', 5), null);
+  const mac = buildSeekCommand('darwin', 'music', 12);
+  assert.ok(mac);
+  assert.equal(mac.args[mac.args.length - 1], '12');
+  assert.equal(mac.args.join('\n').includes('set player position'), true);
+  assert.equal(buildSeekCommand('darwin', 'chrome', 12), null);
+});
+
+test('seek refuses bad positions and unsupported systems', async () => {
+  assert.equal(buildSeekCommand('win32', 'x', -1), null);
+  assert.equal(buildSeekCommand('win32', 'x', 1.5), null);
+  assert.equal(buildSeekCommand('win32', '', 5), null);
+  const result = await seekPlayer('x', 5, { platform: 'freebsd' });
+  assert.equal(result.ok, false);
+  assert.equal(!result.ok && result.code, 'unsupported_platform');
+  const bad = await seekPlayer('x', -4, {
+    platform: 'win32',
+    execFileFn: fakeExec([], () => 'ok')
+  });
+  assert.equal(!bad.ok && bad.code, 'player_not_found');
+});
+
+test('a Windows seek returns the refreshed list and maps not_found', async () => {
+  const calls: Call[] = [];
+  const ok = await seekPlayer('Spotify.exe', 30, {
+    platform: 'win32',
+    execFileFn: fakeExec(calls, () => `ok\n${JSON.stringify([SPOTIFY])}`)
+  });
+  assert.equal(ok.ok && ok.value?.length, 1);
+  assert.equal(calls.length, 1);
+  const gone = await seekPlayer('Spotify.exe', 30, {
+    platform: 'win32',
+    execFileFn: fakeExec([], () => 'not_found')
+  });
+  assert.equal(!gone.ok && gone.code, 'player_not_found');
+  const refused = await seekPlayer('Spotify.exe', 30, {
+    platform: 'win32',
+    execFileFn: fakeExec([], () => 'failed')
+  });
+  assert.equal(!refused.ok && refused.code, 'action_failed');
+});
+
+test('media.seek is parsed and validated', () => {
+  const good = parseClientMessage({
+    type: 'media.seek',
+    payload: { playerId: 'spotify', positionSec: 42 }
+  });
+  assert.deepEqual(good, {
+    ok: true,
+    message: { type: 'media.seek', payload: { playerId: 'spotify', positionSec: 42 } }
+  });
+  for (const payload of [
+    { playerId: 'spotify', positionSec: -1 },
+    { playerId: 'spotify', positionSec: 1.5 },
+    { playerId: 'spotify', positionSec: '5' },
+    { playerId: '', positionSec: 5 },
+    { positionSec: 5 },
+    null
+  ]) {
+    const result = parseClientMessage({ type: 'media.seek', payload });
+    assert.equal(result.ok, false, JSON.stringify(payload));
+  }
 });
