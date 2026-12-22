@@ -9,7 +9,9 @@ export type FeatureIcon =
   | 'network'
   | 'controls'
   | 'discovery'
-  | 'logs';
+  | 'logs'
+  | 'scenes'
+  | 'landscape';
 
 export interface Feature {
   icon: FeatureIcon;
@@ -24,7 +26,12 @@ export const FEATURES = {
     {
       icon: 'controls',
       title: 'Control your PC',
-      body: 'Play, pause, skip and change the volume. Lock and sleep ask you to confirm, and stay off until you turn them on.'
+      body: 'Play, pause, skip, tap the progress bar to seek and change the volume, with the album art on screen. Lock and sleep ask you to confirm, and stay off until you turn them on.'
+    },
+    {
+      icon: 'scenes',
+      title: 'Scenes',
+      body: 'Group tiles into a scene such as Stream or Work, and one tap opens them all in order, with a short wait between each.'
     },
     {
       icon: 'discovery',
@@ -57,9 +64,14 @@ export const FEATURES = {
       body: 'Group apps into categories and arrange tiles the way you work.'
     },
     {
+      icon: 'landscape',
+      title: 'Works in landscape',
+      body: 'Turn the phone sideways and the tiles and controls lay out to fit. Auto-rotate follows your phone.'
+    },
+    {
       icon: 'theme',
       title: 'Light and dark',
-      body: 'A calm Mint theme in both modes, on the phone and on the desktop.'
+      body: 'A soft, calm Mint look in both modes, on the phone and on the desktop.'
     },
     {
       icon: 'approve',

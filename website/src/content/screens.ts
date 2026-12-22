@@ -16,15 +16,19 @@ export const SCREENS = {
     {
       src: '/screens/controls.webp',
       alt: 'Controls tab with play, pause, skip, volume, lock and sleep',
-      caption: 'Controls: media, volume, lock and sleep'
+      caption: 'Controls'
     },
     {
       src: '/screens/nearby.webp',
       alt: 'Nearby PCs screen listing a paired PC and a new PC',
       caption: 'Nearby PCs'
     },
+    {
+      src: '/screens/scenes.webp',
+      alt: 'Home screen with two scene tiles, Stream and Chill, that open several apps at once',
+      caption: 'Scenes'
+    },
     { src: '/screens/add-apps.webp', alt: 'Add apps screen', caption: 'Add apps' },
-    { src: '/screens/edit-tile.webp', alt: 'Edit tile screen', caption: 'Edit a tile' },
     { src: '/screens/security.webp', alt: 'Security settings screen', caption: 'Security' },
     {
       src: '/screens/landscape.webp',
@@ -39,15 +43,15 @@ export const SCREENS = {
       shape: 'landscape'
     },
     {
-      src: '/screens/landscape-add-apps.webp',
-      alt: 'Add apps screen on a phone turned sideways',
-      caption: 'Add apps, sideways',
+      src: '/screens/landscape-scenes.webp',
+      alt: 'Home screen with scene tiles on a phone turned sideways',
+      caption: 'Scenes, sideways',
       shape: 'landscape'
     },
     {
-      src: '/screens/landscape-edit-tile.webp',
-      alt: 'Edit tile sheet on a phone turned sideways',
-      caption: 'Edit a tile, sideways',
+      src: '/screens/landscape-add-apps.webp',
+      alt: 'Add apps screen on a phone turned sideways',
+      caption: 'Add apps, sideways',
       shape: 'landscape'
     },
     {

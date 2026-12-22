@@ -22,17 +22,17 @@ export const FAQ = {
     {
       question: 'Why does TapBridge ask for the camera?',
       answer:
-        'Only to scan the pairing QR code on your PC. If you said no, allow the camera in your phone settings, or pair manually with the PC name and code.'
+        "Only to scan the pairing QR code on your PC. If you said no, allow the camera in your phone settings, or tap Can't scan? on the phone and type a code instead."
     },
     {
       question: 'My QR code will not scan. What now?',
       answer:
-        'The code works once and expires after 2 minutes. On your PC choose Refresh, then scan again. Hold the phone steady with the whole code in the frame, or use manual pairing.'
+        "The code works once and expires after 2 minutes. On your PC choose Refresh, then scan again. Hold the phone steady with the whole code in the frame. If it still fails, tap Can't scan? on the phone, then on your PC open Can't scan? to see the code to type."
     },
     {
       question: 'Which PCs are supported?',
       answer:
-        'The PC app is built for Windows, macOS and Linux. It finds the apps installed on your computer on each system. Installers are coming soon.'
+        'The PC app is built for Windows, macOS and Linux. It finds the apps installed on your computer on each system. On a Mac, the media controls work with Spotify and Music. Installers are coming soon.'
     },
     {
       question: 'Can someone else control my PC?',
