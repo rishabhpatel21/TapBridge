@@ -138,6 +138,31 @@ test('notes from a successful command are passed to onNote', async () => {
   assert.deepEqual(notes, ['Windows audio API failed: no device']);
 });
 
+const decodeScript = (call: ExecCall): string =>
+  Buffer.from(call.args[call.args.length - 1], 'base64').toString('utf16le');
+
+test('once the audio API has failed, Windows sets press only the difference in keys', async () => {
+  const calls: ExecCall[] = [];
+  // Empty mute state is how the script reports that it used the key fallback.
+  const execFileFn = fakeExec(calls, (c) => `${/\$i -lt 15;/.test(decodeScript(c)) ? 30 : 50},`);
+  const controller = new VolumeController({ platform: 'win32', execFileFn });
+  const first = await controller.set(50);
+  assert.deepEqual(first, { ok: true, reading: { level: 50, muted: null } });
+  assert.match(decodeScript(calls[0]), /\$i -lt 50;/); // first set: unknown start, full reset
+  await controller.set(30);
+  const second = decodeScript(calls[1]);
+  assert.doesNotMatch(second, /TapBridgeAudio/); // no audio API attempt any more
+  assert.match(second, /keybd_event\(174/); // 10 steps down from 50% to 30%
+  assert.match(second, /\$i -lt 10;/);
+  assert.doesNotMatch(second, /keybd_event\(175/);
+});
+
+test('Windows volume reads fall back to the last known level instead of an error', async () => {
+  const execFileFn = fakeExec([], () => new Error('boom'));
+  const controller = new VolumeController({ platform: 'win32', execFileFn });
+  assert.deepEqual(await controller.get(), { ok: true, reading: { level: null, muted: null } });
+});
+
 test('a failing command reports action_failed and never throws', async () => {
   const execFileFn = fakeExec([], () => new Error('boom'));
   const set = await setVolume(10, { platform: 'linux', execFileFn });
