@@ -1,6 +1,13 @@
 import crypto from 'crypto';
 import type { WebSocket } from 'ws';
 import { DevicePlatform, DeviceRegistry, PairedDeviceRecord } from './deviceRegistry';
+import {
+  CODE_KDF_ITERATIONS,
+  computeCodeProof,
+  generateCodeSalt,
+  generatePairingCode,
+  proofsMatch
+} from './codePairing';
 
 export const PROTOCOL_VERSION = 3;
 export const PIN_FORMAT = 'spki-sha256' as const;
@@ -33,6 +40,8 @@ export type PublicPairingStatus = {
   state: PairingState;
   sessionId?: string;
   qrPayload?: string;
+  /** The code shown beside the QR so a phone can pair without scanning. */
+  pairingCode?: string;
   expiresAt?: number;
   pcId?: string;
   pcName?: string;
@@ -55,6 +64,8 @@ type InternalPairingSession = {
   expiresAt: number;
   attempts: number;
   qrPayload: string;
+  code: string;
+  codeSalt: string;
   pcId: string;
   pcName: string;
   ip: string;
@@ -102,6 +113,7 @@ export class PairingManager {
       state: session.state,
       sessionId: session.sessionId,
       qrPayload: session.state === 'qr_generated' ? session.qrPayload : undefined,
+      pairingCode: session.state === 'qr_generated' ? session.code : undefined,
       expiresAt: session.expiresAt,
       pcId: session.pcId,
       pcName: session.pcName,
@@ -194,6 +206,8 @@ export class PairingManager {
       expiresAt,
       attempts: 0,
       qrPayload,
+      code: generatePairingCode(),
+      codeSalt: generateCodeSalt(),
       pcId: input.pcId,
       pcName: input.pcName,
       ip: input.ip,
@@ -230,7 +244,11 @@ export class PairingManager {
     remoteIp?: string;
   }): { ok: true; status: PublicPairingStatus } | { ok: false; code: string; message: string } {
     if (input.protocolVersion !== PROTOCOL_VERSION) {
-      return { ok: false, code: 'unsupported_version', message: 'Unsupported pairing protocol version' };
+      return {
+        ok: false,
+        code: 'unsupported_version',
+        message: 'Unsupported pairing protocol version'
+      };
     }
 
     const session = this.activeSession;
@@ -259,13 +277,102 @@ export class PairingManager {
 
     const expectedBuf = Buffer.from(session.challenge, 'utf8');
     const actualBuf = Buffer.from(input.challenge, 'utf8');
-    if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+    if (
+      expectedBuf.length !== actualBuf.length ||
+      !crypto.timingSafeEqual(expectedBuf, actualBuf)
+    ) {
       if (session.attempts >= MAX_PAIRING_ATTEMPTS) {
         this.cancelSession(session.sessionId);
       }
       return { ok: false, code: 'invalid_challenge', message: 'Invalid pairing challenge' };
     }
 
+    return this.acceptRequest(session, input);
+  }
+
+  /** Parameters a phone needs to prove it knows the code. Public values, not secrets. */
+  getCodeParams(): {
+    sessionId: string;
+    salt: string;
+    iterations: number;
+  } | null {
+    const session = this.activeSession;
+    if (!session || session.state !== 'qr_generated' || Date.now() >= session.expiresAt) {
+      return null;
+    }
+    return {
+      sessionId: session.sessionId,
+      salt: session.codeSalt,
+      iterations: CODE_KDF_ITERATIONS
+    };
+  }
+
+  submitCodeRequest(input: {
+    sessionId: string;
+    proof: string;
+    protocolVersion: number;
+    deviceName: string;
+    devicePlatform: DevicePlatform;
+    deviceFingerprint: string;
+    socket?: WebSocket;
+    remoteIp?: string;
+  }): { ok: true; status: PublicPairingStatus } | { ok: false; code: string; message: string } {
+    if (input.protocolVersion !== PROTOCOL_VERSION) {
+      return {
+        ok: false,
+        code: 'unsupported_version',
+        message: 'Unsupported pairing protocol version'
+      };
+    }
+    const session = this.activeSession;
+    if (!session || session.sessionId !== input.sessionId) {
+      return { ok: false, code: 'invalid_session', message: 'Invalid or inactive pairing session' };
+    }
+    if (Date.now() >= session.expiresAt) {
+      this.expireCurrentSession();
+      return { ok: false, code: 'expired', message: 'Pairing session expired' };
+    }
+    if (session.challengeUsed || session.state !== 'qr_generated') {
+      return {
+        ok: false,
+        code: 'challenge_used',
+        message: 'Pairing code already used or pending approval'
+      };
+    }
+
+    session.attempts += 1;
+    if (session.attempts > MAX_PAIRING_ATTEMPTS) {
+      this.cancelSession(session.sessionId);
+      return { ok: false, code: 'rate_limited', message: 'Too many pairing attempts' };
+    }
+
+    const expected = computeCodeProof({
+      code: session.code,
+      saltHex: session.codeSalt,
+      iterations: CODE_KDF_ITERATIONS,
+      spkiPin: session.spkiPin,
+      sessionId: session.sessionId,
+      deviceFingerprint: sanitizeDisplay(input.deviceFingerprint, 'unknown', 128)
+    });
+    if (!proofsMatch(expected, input.proof)) {
+      if (session.attempts >= MAX_PAIRING_ATTEMPTS) {
+        this.cancelSession(session.sessionId);
+      }
+      return { ok: false, code: 'invalid_code', message: 'That code is not correct' };
+    }
+    return this.acceptRequest(session, input);
+  }
+
+  private acceptRequest(
+    session: InternalPairingSession,
+    input: {
+      deviceName: string;
+      devicePlatform: DevicePlatform;
+      deviceFingerprint: string;
+      socket?: WebSocket;
+      remoteIp?: string;
+    }
+  ): { ok: true; status: PublicPairingStatus } {
     const cleanFingerprint = sanitizeDisplay(input.deviceFingerprint, 'unknown', 128);
     const existingMatch = this.registry.findByFingerprint(cleanFingerprint);
 
@@ -288,9 +395,7 @@ export class PairingManager {
     return { ok: true, status };
   }
 
-  approveSession(
-    sessionId: string
-  ):
+  approveSession(sessionId: string):
     | {
         ok: true;
         device: PairedDeviceRecord;
@@ -308,7 +413,11 @@ export class PairingManager {
       return { ok: false, code: 'expired', message: 'Pairing session expired' };
     }
     if (session.state !== 'pending_approval' || !session.pendingRequest) {
-      return { ok: false, code: 'invalid_state', message: 'Pairing session is not pending approval' };
+      return {
+        ok: false,
+        code: 'invalid_state',
+        message: 'Pairing session is not pending approval'
+      };
     }
 
     this.clearTimer(session);

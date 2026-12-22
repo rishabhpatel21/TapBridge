@@ -31,17 +31,50 @@ import {
 import { MasterKeyProvider, SecureSecretStore } from './secureStore';
 import { loadOrCreateTlsIdentity } from './tlsIdentity';
 import { DeviceRegistry } from './deviceRegistry';
-import { PairingManager, PROTOCOL_VERSION, PublicPairingStatus } from './pairingManager';
+import { PairingManager, PROTOCOL_VERSION } from './pairingManager';
+import {
+  POWER_ACTION_COOLDOWN_MS,
+  validateSystemActionsConfig,
+  SystemAction,
+  SystemActionResult,
+  SystemActionsConfig,
+  actionGroup,
+  isActionEnabled,
+  listEnabledActions,
+  runSystemAction
+} from './systemActions';
+import {
+  OWNER_SETTINGS_FILE_NAME,
+  describeSystemActionsChange,
+  loadOwnerSettings,
+  mergeSystemActions,
+  parseSystemActionsUpdate,
+  saveOwnerSettings
+} from './ownerSettings';
+import { createLoggerFromEnv } from './logger';
+import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
+import { VolumeController, VolumeResult, isValidVolumeLevel } from './volumeControl';
+import {
+  MediaControl,
+  MediaPlayer,
+  MediaResult,
+  createMediaControl,
+  isMediaCommand,
+  isValidPlayerId
+} from './mediaSessions';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
+import { findRunningAppIds } from './runningApps';
 
 export { parseClientMessage } from './protocol';
 
 const CONFIG_PATH = process.env.TAPBRIDGE_CONFIG || path.resolve(process.cwd(), 'config.json');
 
-const log = (...args: unknown[]) => {
-  // eslint-disable-next-line no-console
-  console.log('[TapBridge]', ...args);
+const logger = createLoggerFromEnv();
+
+const log = (message: string, error?: unknown) => {
+  if (error === undefined) logger.info('server', message);
+  else logger.warn('server', message, { error });
 };
 
 export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
@@ -54,7 +87,10 @@ export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
     throw new Error('Invalid config. Expected port and launchers.');
   }
   if (parsed.allowUnregistered) {
-    log('Ignoring allowUnregistered=true; arbitrary application targets are disabled.');
+    logger.warn(
+      'server',
+      'Ignoring allowUnregistered=true; arbitrary application targets are disabled.'
+    );
   }
   if (
     parsed.allowUnregisteredWebsites !== undefined &&
@@ -68,6 +104,7 @@ export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
   ) {
     throw new Error('Invalid config. Expected boolean allowPrivateNetworkWebsites.');
   }
+  validateSystemActionsConfig(parsed.systemActions);
 
   const seenIds = new Set<string>();
   for (const item of parsed.launchers) {
@@ -80,7 +117,8 @@ export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
       (item.kind !== 'app' && item.kind !== 'website') ||
       typeof item.target !== 'string' ||
       !item.target.trim() ||
-      (item.args !== undefined && (!Array.isArray(item.args) || item.args.some((a) => typeof a !== 'string')))
+      (item.args !== undefined &&
+        (!Array.isArray(item.args) || item.args.some((a) => typeof a !== 'string')))
     ) {
       throw new Error(`Invalid launcher entry in config: ${JSON.stringify(item)}`);
     }
@@ -104,7 +142,9 @@ export const loadConfig = (configPath = CONFIG_PATH): ServerConfig => {
   return {
     ...parsed,
     allowUnregistered: false,
-    allowUnregisteredWebsites: parsed.allowUnregisteredWebsites === true,
+    // Ordinary public websites are allowed unless the owner turns them off.
+    // Private-network addresses stay blocked unless allowPrivateNetworkWebsites is set.
+    allowUnregisteredWebsites: parsed.allowUnregisteredWebsites !== false,
     allowPrivateNetworkWebsites: parsed.allowPrivateNetworkWebsites === true
   };
 };
@@ -143,6 +183,9 @@ export type TapBridgeServerOptions = {
   masterKeyProvider?: MasterKeyProvider;
   discoverAppsFn?: () => Promise<DiscoveredAppInternal[]>;
   executeLauncherFn?: (launcher: ResolvedLauncher) => Promise<LaunchResult>;
+  runSystemActionFn?: (action: SystemAction) => Promise<SystemActionResult>;
+  volumeControl?: { get(): Promise<VolumeResult>; set(level: number): Promise<VolumeResult> };
+  mediaControl?: MediaControl;
   host?: string;
   port?: number;
   disableAutoRefresh?: boolean;
@@ -158,6 +201,13 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     process.env.TAPBRIDGE_DATA_DIR ||
     path.join(os.homedir(), '.tapbridge');
   const quiet = options.quiet ?? false;
+  if (!quiet && process.env.TAPBRIDGE_LOG_FILE !== '0') {
+    try {
+      logger.enableFileLogging(path.join(dataDir, 'logs'));
+    } catch (error) {
+      log('Could not open the log file; logging to the terminal only', error);
+    }
+  }
 
   const secretStore = new SecureSecretStore({
     dataDir,
@@ -181,7 +231,10 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const transportMode: 'wss' | 'ws-dev' = requestedInsecure ? 'ws-dev' : 'wss';
 
   if (transportMode === 'ws-dev' && !quiet) {
-    log('WARNING: Running in DEV INSECURE TRANSPORT mode (ws://). Never use this in production.');
+    logger.warn(
+      'tls',
+      'Running in DEV INSECURE TRANSPORT mode (ws://). Never use this in production.'
+    );
   }
 
   const registry = new DeviceRegistry({
@@ -202,26 +255,32 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     maxInvalidMessages: security.maxInvalidMessages ?? 5
   });
 
+  const ownerSettingsPath = path.join(dataDir, OWNER_SETTINGS_FILE_NAME);
+  const persistOwnerSettings = !options.ephemeralSecrets;
+  let systemActionsConfig: SystemActionsConfig = mergeSystemActions(
+    config.systemActions,
+    persistOwnerSettings ? loadOwnerSettings(ownerSettingsPath).systemActions : undefined
+  );
   let pairingEnabled = config.pairingEnabled ?? true;
   let pairingTtlMs = config.pairingTtlMs ?? 120_000;
-  const activityLog: ActivityEntry[] = [];
+  const activityStore = new ActivityStore(path.join(dataDir, ACTIVITY_FILE_NAME), (error) =>
+    log('Failed to save activity list', error)
+  );
 
   const pushActivity = (
     kind: ActivityEntry['kind'],
     message: string,
-    device?: { deviceId?: string; deviceName?: string }
+    device?: { deviceId?: string; deviceName?: string; outcome?: ActivityEntry['outcome'] }
   ) => {
-    activityLog.unshift({
+    activityStore.add({
       id: crypto.randomBytes(6).toString('hex'),
       ts: Date.now(),
       kind,
       message,
       deviceId: device?.deviceId,
-      deviceName: device?.deviceName
+      deviceName: device?.deviceName,
+      outcome: device?.outcome
     });
-    if (activityLog.length > 50) {
-      activityLog.length = 50;
-    }
   };
 
   let tlsServer: https.Server | null = null;
@@ -243,6 +302,11 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     transportMode,
     pairingEnabled,
     pairingTtlMs,
+    systemActions: {
+      media: isActionEnabled('media.play_pause', systemActionsConfig),
+      volume: isActionEnabled('volume.up', systemActionsConfig),
+      power: isActionEnabled('system.lock', systemActionsConfig)
+    },
     maxConnectionsPerDevice: security.maxConnectionsPerDevice ?? 3,
     maxGlobalConnections: security.maxGlobalConnections ?? 24,
     secretStorageBackend: secretStore.getBackendName(),
@@ -250,6 +314,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     ips: localIps
   });
 
+  // Assigned further down; the state snapshot closure below reads it before that assignment.
+  // eslint-disable-next-line prefer-const
   let pairingManager: PairingManager;
 
   const getDesktopStateSnapshot = (): DesktopStateSnapshot => ({
@@ -257,7 +323,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     pairing: pairingManager ? pairingManager.getStatus() : { state: 'idle' },
     devices: registry.listDevices(),
     connectedDeviceIds: authMiddleware.getConnectedDeviceIds(),
-    activity: [...activityLog],
+    activity: activityStore.list(),
     settings: getSettingsSnapshot()
   });
 
@@ -329,7 +395,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const handleListenError = (err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
     if (!quiet) {
-      log(`Server listen error: ${message}`);
+      logger.error('server', 'Server listen error', { error: message });
     }
     if (typeof process.send === 'function') {
       try {
@@ -391,6 +457,22 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       executeLauncher(launcher, {
         allowPrivateNetworkWebsites: config.allowPrivateNetworkWebsites === true
       }));
+
+  const runActionFn =
+    options.runSystemActionFn ?? ((action: SystemAction) => runSystemAction(action));
+  let lastPowerActionAt = 0;
+  const volumeControl =
+    options.volumeControl ??
+    new VolumeController({
+      onFailure: (failure) => logger.warn('volume', 'Volume command failed', failure),
+      onNote: (note) => logger.warn('volume', 'Volume command reported a problem', { note })
+    });
+
+  const mediaControl =
+    options.mediaControl ??
+    createMediaControl({
+      onFailure: (failure) => logger.warn('media', 'Media command failed', failure)
+    });
 
   const APP_CACHE_TTL_MS = 60_000;
   const APP_REFRESH_MS = 60_000;
@@ -526,7 +608,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       return;
     }
 
-    if (!quiet) log(`Client connected from ${remoteIp}`);
+    if (!quiet) logger.info('auth', 'Client connected', { ip: remoteIp });
 
     const ctx = authMiddleware.registerConnection(socket, remoteIp, (timedOutSocket) => {
       sendMessage(timedOutSocket, {
@@ -601,16 +683,30 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 
       const message = validation.message;
 
-      if (message.type === 'pairing.request') {
+      if (message.type === 'pairing.code_start') {
         if (!pairingEnabled) {
           sendError(socket, 'Pairing is currently disabled on this PC', 'pairing_disabled');
           return;
         }
-        const res = pairingManager.submitRequest({
-          ...message.payload,
-          socket,
-          remoteIp
-        });
+        const params = pairingManager.getCodeParams();
+        if (!params) {
+          sendError(socket, 'No pairing code is showing on this PC', 'no_code_session');
+          if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Pairing policy violation');
+          return;
+        }
+        sendMessage(socket, { type: 'pairing.code_params', payload: params });
+        return;
+      }
+
+      if (message.type === 'pairing.request' || message.type === 'pairing.code_request') {
+        if (!pairingEnabled) {
+          sendError(socket, 'Pairing is currently disabled on this PC', 'pairing_disabled');
+          return;
+        }
+        const res =
+          message.type === 'pairing.code_request'
+            ? pairingManager.submitCodeRequest({ ...message.payload, socket, remoteIp })
+            : pairingManager.submitRequest({ ...message.payload, socket, remoteIp });
         if (!res.ok) {
           pushActivity('security', `Rejected pairing request (${res.code})`);
           emitDesktopState();
@@ -698,11 +794,13 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         const started = Date.now();
         try {
           const appsInternal = await getDiscoveredApps(refresh);
-          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket))
+            return;
           const apps = toPublicApps(appsInternal);
           const iconsTotal = countAppsWithIcons(appsInternal);
           sendMessage(socket, { type: 'apps', payload: { apps, iconsTotal } });
-          if (!quiet) log(`Sent ${apps.length} apps (icons: ${iconsTotal}) in ${Date.now() - started}ms`);
+          if (!quiet)
+            log(`Sent ${apps.length} apps (icons: ${iconsTotal}) in ${Date.now() - started}ms`);
           if (includeIcons) {
             streamIcons(socket, appsInternal);
           }
@@ -713,10 +811,124 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         return;
       }
 
+      if (message.type === 'list_running') {
+        try {
+          const appsInternal = await getDiscoveredApps(false);
+          const ids = await findRunningAppIds(
+            appsInternal.map(({ id, name, target }) => ({ id, name, target }))
+          );
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket))
+            return;
+          sendMessage(socket, { type: 'running', payload: { ids } });
+        } catch (error) {
+          if (!quiet) log('Failed to list running apps', error);
+          sendMessage(socket, { type: 'running', payload: { ids: [] } });
+        }
+        return;
+      }
+
+      if (message.type === 'list_system_actions') {
+        sendMessage(socket, {
+          type: 'system_actions',
+          payload: { actions: listEnabledActions(systemActionsConfig) }
+        });
+        return;
+      }
+
+      if (message.type === 'system_action') {
+        const { action } = message.payload;
+        if (!isActionEnabled(action, systemActionsConfig)) {
+          sendError(socket, 'This action is turned off on the PC', 'action_disabled');
+          return;
+        }
+        if (actionGroup(action) === 'power') {
+          const now = Date.now();
+          if (now - lastPowerActionAt < POWER_ACTION_COOLDOWN_MS) {
+            sendError(socket, 'Please wait a few seconds before trying again', 'action_cooldown');
+            return;
+          }
+          lastPowerActionAt = now;
+        }
+        const result = await runActionFn(action);
+        if (socket.readyState !== WebSocket.OPEN) return;
+        pushActivity('launch', `${result.ok ? 'Ran' : 'Failed to run'} ${action}`, {
+          deviceId: authCtx?.deviceId,
+          outcome: result.ok ? 'ok' : 'failed'
+        });
+        emitDesktopState();
+        if (!result.ok) {
+          sendError(socket, result.message, result.code);
+          return;
+        }
+        sendMessage(socket, {
+          type: 'status',
+          payload: { ok: true, message: result.message }
+        });
+        return;
+      }
+
+      if (message.type === 'volume.get' || message.type === 'volume.set') {
+        if (!isActionEnabled('volume.up', systemActionsConfig)) {
+          sendError(socket, 'This action is turned off on the PC', 'action_disabled');
+          return;
+        }
+        const result =
+          message.type === 'volume.set'
+            ? await volumeControl.set(message.payload.level)
+            : await volumeControl.get();
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+        if (!result.ok) {
+          sendError(socket, result.message, result.code);
+          return;
+        }
+        sendMessage(socket, { type: 'volume.level', payload: result.reading });
+        return;
+      }
+
+      if (
+        message.type === 'media.list' ||
+        message.type === 'media.control' ||
+        message.type === 'media.seek'
+      ) {
+        if (!isActionEnabled('media.play_pause', systemActionsConfig)) {
+          sendError(socket, 'This action is turned off on the PC', 'action_disabled');
+          return;
+        }
+        let refreshed: MediaPlayer[] | null = null;
+        if (message.type === 'media.control' || message.type === 'media.seek') {
+          const controlled =
+            message.type === 'media.seek'
+              ? await mediaControl.seek(message.payload.playerId, message.payload.positionSec)
+              : await mediaControl.control(message.payload.playerId, message.payload.command);
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
+            return;
+          }
+          if (!controlled.ok) {
+            sendError(socket, controlled.message, controlled.code);
+            return;
+          }
+          refreshed = controlled.value;
+        }
+        const listed: MediaResult<MediaPlayer[]> = refreshed
+          ? { ok: true, value: refreshed }
+          : await mediaControl.list();
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+        if (!listed.ok) {
+          sendError(socket, listed.message, listed.code);
+          return;
+        }
+        sendMessage(socket, { type: 'media.players', payload: { players: listed.value } });
+        return;
+      }
+
       if (message.type === 'launch') {
         const discoveredApps = await getDiscoveredApps(false);
         if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
-          sendError(socket, 'Unauthorized: device authentication revoked or expired', 'unauthorized');
+          sendError(
+            socket,
+            'Unauthorized: device authentication revoked or expired',
+            'unauthorized'
+          );
           socket.close(1008, 'Unauthorized');
           return;
         }
@@ -727,7 +939,11 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           return;
         }
         if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
-          sendError(socket, 'Unauthorized: device authentication revoked or expired', 'unauthorized');
+          sendError(
+            socket,
+            'Unauthorized: device authentication revoked or expired',
+            'unauthorized'
+          );
           socket.close(1008, 'Unauthorized');
           return;
         }
@@ -736,13 +952,23 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         if (socket.readyState !== WebSocket.OPEN) return;
 
         if (result.status === 'failed') {
-          if (!quiet) log(`Failed to launch ${resolution.launcher.name}: ${result.message}`);
+          if (!quiet)
+            logger.warn('launch', 'Launch failed', {
+              app: resolution.launcher.name,
+              reason: result.message
+            });
+          pushActivity('launch', `Failed to launch ${resolution.launcher.name}`, {
+            deviceId: authCtx?.deviceId,
+            outcome: 'failed'
+          });
+          emitDesktopState();
           sendError(socket, result.message, result.code ?? 'launch_failed');
           return;
         }
 
         pushActivity('launch', `Launched ${resolution.launcher.name}`, {
-          deviceId: authCtx?.deviceId
+          deviceId: authCtx?.deviceId,
+          outcome: 'ok'
         });
         emitDesktopState();
 
@@ -768,7 +994,9 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     });
   });
 
-  const handleControlRequest = (req: ControlRequest): { ok: boolean; data?: unknown; error?: string } => {
+  const handleControlRequest = (
+    req: ControlRequest
+  ): { ok: boolean; data?: unknown; error?: string } => {
     switch (req.action) {
       case 'state.get':
         return { ok: true, data: getDesktopStateSnapshot() };
@@ -892,10 +1120,14 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             }
           });
         });
-        pushActivity('device', `Revoked access for ${revoked.name} (${closedCount} session closed)`, {
-          deviceId: revoked.deviceId,
-          deviceName: revoked.name
-        });
+        pushActivity(
+          'device',
+          `Revoked access for ${revoked.name} (${closedCount} session closed)`,
+          {
+            deviceId: revoked.deviceId,
+            deviceName: revoked.name
+          }
+        );
         emitDesktopState();
         return { ok: true, data: revoked };
       }
@@ -950,6 +1182,25 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         if (typeof req.settings.pairingTtlMs === 'number') {
           pairingTtlMs = Math.min(Math.max(req.settings.pairingTtlMs, 30_000), 600_000);
         }
+        if (req.settings.systemActions !== undefined) {
+          const parsed = parseSystemActionsUpdate(req.settings.systemActions);
+          if (!parsed.ok) return { ok: false, error: parsed.error };
+          systemActionsConfig = mergeSystemActions(systemActionsConfig, parsed.update);
+          if (persistOwnerSettings) {
+            try {
+              saveOwnerSettings(ownerSettingsPath, { systemActions: systemActionsConfig });
+            } catch (error) {
+              log('Failed to save settings', error);
+            }
+          }
+          pushActivity('security', describeSystemActionsChange(parsed.update), {
+            outcome: 'ok'
+          });
+          broadcastAuthenticated({
+            type: 'system_actions',
+            payload: { actions: listEnabledActions(systemActionsConfig) }
+          });
+        }
         emitDesktopState();
         return { ok: true, data: getSettingsSnapshot() };
       }
@@ -967,6 +1218,52 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     }
   };
 
+  /**
+   * Control actions that wait on the PC (media and volume). The desktop app's tray uses them.
+   * They are for the PC owner, so they skip the phone-facing on/off switches. Arguments are
+   * validated here as well, because this channel is also reachable from tests and tools.
+   */
+  const handleControlRequestAsync = async (
+    req: ControlRequest
+  ): Promise<{ ok: boolean; data?: unknown; error?: string }> => {
+    switch (req.action) {
+      case 'media.list': {
+        const listed = await mediaControl.list();
+        return listed.ok
+          ? { ok: true, data: { players: listed.value } }
+          : { ok: false, error: listed.message };
+      }
+      case 'media.control': {
+        if (!isValidPlayerId(req.playerId) || !isMediaCommand(req.command)) {
+          return { ok: false, error: 'Invalid media request' };
+        }
+        const controlled = await mediaControl.control(req.playerId, req.command);
+        if (!controlled.ok) return { ok: false, error: controlled.message };
+        const listed: MediaResult<MediaPlayer[]> = controlled.value
+          ? { ok: true, value: controlled.value }
+          : await mediaControl.list();
+        return listed.ok
+          ? { ok: true, data: { players: listed.value } }
+          : { ok: false, error: listed.message };
+      }
+      case 'volume.get':
+      case 'volume.set': {
+        if (req.action === 'volume.set' && !isValidVolumeLevel(req.level)) {
+          return { ok: false, error: 'Invalid volume level' };
+        }
+        const result =
+          req.action === 'volume.set'
+            ? await volumeControl.set(req.level)
+            : await volumeControl.get();
+        return result.ok
+          ? { ok: true, data: result.reading }
+          : { ok: false, error: result.message };
+      }
+      default:
+        return handleControlRequest(req);
+    }
+  };
+
   let refreshTimer: ReturnType<typeof setInterval> | null = null;
   if (!options.disableAutoRefresh) {
     void getDiscoveredApps(true).catch((error) => {
@@ -980,6 +1277,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const close = () =>
     new Promise<void>((resolve) => {
       pairingManager.dispose();
+      activityStore.flush();
       if (refreshTimer) {
         clearInterval(refreshTimer);
         refreshTimer = null;
@@ -1007,6 +1305,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     pairingManager,
     authMiddleware,
     handleControlRequest,
+    handleControlRequestAsync,
     getDesktopStateSnapshot,
     close
   };
@@ -1020,18 +1319,27 @@ if (require.main === module) {
         if (!msg || typeof msg !== 'object') return;
         const req = msg as ControlRequest;
         if (!req.requestId || !req.action) return;
-        const res = server.handleControlRequest(req);
-        try {
-          process.send?.({
-            type: 'control.response',
-            requestId: req.requestId,
-            ...res
-          });
-        } catch {
-          // ignore IPC error
-        }
+        void server.handleControlRequestAsync(req).then((res) => {
+          try {
+            process.send?.({
+              type: 'control.response',
+              requestId: req.requestId,
+              ...res
+            });
+          } catch {
+            // ignore IPC error
+          }
+        });
       });
     }
+    process.on('uncaughtException', (error) => {
+      logger.error('server', 'Uncaught exception, exiting', { error });
+      process.exit(1);
+    });
+    process.on('unhandledRejection', (reason) => {
+      logger.error('server', 'Unhandled promise rejection, exiting', { error: reason });
+      process.exit(1);
+    });
     process.on('SIGINT', () => {
       log('Shutting down...');
       void server.close().then(() => process.exit(0));

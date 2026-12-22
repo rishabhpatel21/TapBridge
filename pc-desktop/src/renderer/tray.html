@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TapBridge</title>
+    <script src="./theme.js"></script>
+    <style>
+      @font-face {
+        font-family: 'Geist';
+        src: url('./fonts/geist-latin-wght-normal.woff2') format('woff2');
+        font-weight: 100 900;
+      }
+      :root {
+        color-scheme: dark;
+        --bg: #1c1c1c;
+        --neu-raised: 5px 5px 11px rgba(0, 0, 0, 0.7), -4px -4px 9px rgba(250, 249, 245, 0.06);
+        --neu-raised-sm: 3px 3px 7px rgba(0, 0, 0, 0.7), -2px -2px 6px rgba(250, 249, 245, 0.07);
+        --neu-inset:
+          inset 3px 3px 7px rgba(0, 0, 0, 0.7), inset -2px -2px 6px rgba(250, 249, 245, 0.06);
+        --glass: rgba(255, 255, 255, 0.06);
+        --glass-strong: rgba(255, 255, 255, 0.1);
+        --text: #faf9f5;
+        --muted: #9b9a95;
+        --accent: #dbfac4;
+        --accent-2: #9cc188;
+        --on-accent: #080808;
+        --border: rgba(255, 255, 255, 0.12);
+        --border-strong: rgba(255, 255, 255, 0.24);
+      }
+      :root[data-theme='light'] {
+        color-scheme: light;
+        --bg: #ecebe5;
+        --neu-raised:
+          5px 5px 11px rgba(143, 140, 128, 0.35), -5px -5px 11px rgba(255, 255, 255, 0.95);
+        --neu-raised-sm:
+          3px 3px 7px rgba(143, 140, 128, 0.4), -3px -3px 7px rgba(255, 255, 255, 0.95);
+        --neu-inset:
+          inset 3px 3px 7px rgba(143, 140, 128, 0.4), inset -3px -3px 7px rgba(255, 255, 255, 0.95);
+        --glass: rgba(8, 8, 8, 0.05);
+        --glass-strong: rgba(8, 8, 8, 0.09);
+        --text: #080808;
+        --muted: #6a6a64;
+        --accent: #080808;
+        --accent-2: #285718;
+        --on-accent: #dbfac4;
+        --border: rgba(8, 8, 8, 0.12);
+        --border-strong: rgba(8, 8, 8, 0.28);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 20px;
+        font-family:
+          'Geist',
+          'Segoe UI',
+          -apple-system,
+          sans-serif;
+        font-size: 13px;
+        color: var(--text);
+        background: var(--bg);
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        overflow: hidden;
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .pin {
+        margin-left: auto;
+        width: auto;
+        padding: 4px 10px;
+        font-size: 12px;
+        border-radius: 999px;
+        background: var(--bg);
+        color: var(--text);
+        cursor: pointer;
+      }
+      .pin[aria-pressed='true'] {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--muted);
+        flex: none;
+      }
+      .dot.ok {
+        background: var(--accent-2);
+        box-shadow: 0 0 0 4px rgba(156, 193, 136, 0.2);
+      }
+      .dot.err {
+        background: #f87171;
+      }
+      .title {
+        font-weight: 700;
+        font-size: 15px;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 2px;
+      }
+      #tray-qr-area {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+      .qr-box {
+        align-self: center;
+        width: 156px;
+        height: 156px;
+        border-radius: 14px;
+        background: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .qr-box img {
+        width: 140px;
+        height: 140px;
+        image-rendering: pixelated;
+      }
+      .qr-caption {
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 8px;
+      }
+      .media[hidden] {
+        display: none;
+      }
+      .media {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 16px;
+        border-radius: 20px;
+        background: var(--bg);
+        border: 0;
+        box-shadow: var(--neu-raised);
+      }
+      .media-app {
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .media-track {
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-height: 18px;
+      }
+      .media-controls {
+        display: flex;
+        justify-content: center;
+        gap: 12px;
+      }
+      button.round {
+        flex: none;
+        width: 38px;
+        height: 38px;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      button.round svg {
+        width: 16px;
+        height: 16px;
+        fill: currentColor;
+      }
+      button.round.main {
+        width: 48px;
+        height: 48px;
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      button.round.main svg {
+        width: 20px;
+        height: 20px;
+      }
+      .media-switch {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .media-switch button {
+        flex: none;
+        padding: 4px 10px;
+        font-size: 11.5px;
+      }
+      .media-switch button[aria-pressed='true'] {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .volume {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .volume input {
+        flex: 1;
+        accent-color: var(--accent-2);
+      }
+      .volume #tray-volume-value {
+        width: 34px;
+        text-align: right;
+      }
+      .devices {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        /* room for the raised shadows, which a scrolling box would otherwise cut off */
+        padding: 6px 8px 10px;
+        margin: -6px -8px -10px;
+      }
+      .device {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 14px;
+        background: var(--bg);
+        box-shadow: var(--neu-raised-sm);
+      }
+      .glyph {
+        flex: none;
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        background: linear-gradient(145deg, var(--accent), var(--accent-2));
+        color: var(--on-accent);
+        box-shadow: var(--neu-inset);
+      }
+      .device-name {
+        font-weight: 600;
+      }
+      .device-state {
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .device-state.online {
+        color: var(--accent-2);
+      }
+      .empty {
+        color: var(--muted);
+        text-align: center;
+        padding: 12px;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+      }
+      button {
+        flex: 1;
+        font: inherit;
+        font-weight: 600;
+        padding: 10px 12px;
+        border-radius: 999px;
+        cursor: pointer;
+        color: var(--text);
+        background: var(--bg);
+        border: 0;
+        box-shadow: var(--neu-raised-sm);
+      }
+      button:active:not(:disabled) {
+        box-shadow: var(--neu-inset);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      button.primary {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      button.wide {
+        flex: none;
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="head">
+      <span class="dot" id="tray-dot"></span>
+      <div>
+        <div class="title" id="tray-title">TapBridge is starting</div>
+        <div class="sub" id="tray-sub">-</div>
+      </div>
+      <button
+        class="pin"
+        id="tray-pin"
+        type="button"
+        aria-pressed="false"
+        title="Keep this panel open"
+      >
+        Pin
+      </button>
+    </div>
+
+    <section class="media" id="tray-media" hidden aria-label="Now playing">
+      <div class="media-app" id="tray-media-app"></div>
+      <div class="media-track" id="tray-media-track"></div>
+      <div class="media-controls">
+        <button class="round" id="tray-prev" type="button" aria-label="Previous track">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 5h2.5v14H6zM20 5v14L9.5 12z" />
+          </svg>
+        </button>
+        <button class="round main" id="tray-playpause" type="button" aria-label="Play">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15L19.5 12z" /></svg>
+        </button>
+        <button class="round" id="tray-next" type="button" aria-label="Next track">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M15.5 5H18v14h-2.5zM4 5v14l10.5-7z" />
+          </svg>
+        </button>
+      </div>
+      <div class="media-switch" id="tray-media-switch" hidden></div>
+      <label class="volume">
+        <span>Volume</span>
+        <input id="tray-volume" type="range" min="0" max="100" step="1" value="0" />
+        <span id="tray-volume-value">-</span>
+      </label>
+    </section>
+
+    <div id="tray-qr-area"></div>
+
+    <div class="devices" id="tray-devices"></div>
+
+    <div class="actions">
+      <button class="primary" id="tray-open">Open TapBridge</button>
+      <button id="tray-pause">Pause pairing</button>
+    </div>
+
+    <script src="./trayMedia.js"></script>
+    <script src="./tray.js"></script>
+  </body>
+</html>

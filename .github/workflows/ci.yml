@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [development]
+  pull_request:
+    branches: [development]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  pc-client:
+    name: pc-client (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # Linux is the required gate. Windows and macOS report results without blocking
+    # until they have run green a few times.
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        working-directory: pc-client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: pc-client/package-lock.json
+      - run: npm ci
+      # Lint and format checks run once, on Linux (Windows checkouts convert line endings).
+      - run: npm run lint
+        if: matrix.os == 'ubuntu-latest'
+      - run: npm run format:check
+        if: matrix.os == 'ubuntu-latest'
+      - run: npm test
+
+  pc-desktop:
+    name: pc-desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            pc-client/package-lock.json
+            pc-desktop/package-lock.json
+      # The desktop build compiles the server first, so it needs the server's dependencies.
+      - run: npm ci
+        working-directory: pc-client
+      - run: npm ci
+        working-directory: pc-desktop
+        env:
+          # Tests do not launch Electron, so skip its large binary download.
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run lint
+        working-directory: pc-desktop
+        if: matrix.os == 'ubuntu-latest'
+      - run: npm run format:check
+        working-directory: pc-desktop
+        if: matrix.os == 'ubuntu-latest'
+      - run: npm test
+        working-directory: pc-desktop
+
+  mobile:
+    name: mobile (typecheck and tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test

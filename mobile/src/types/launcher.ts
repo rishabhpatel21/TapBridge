@@ -1,5 +1,10 @@
 export type LauncherKind = 'app' | 'website';
 
+/** Id of the group a tile belongs to. Groups are user-defined; see services/launcherGroups.ts. */
+export type LauncherCategory = string;
+
+export type LauncherGroup = { id: string; name: string };
+
 export type IconSet = 'Ionicons' | 'MaterialCommunityIcons' | 'FontAwesome5';
 
 export type VectorIconSpec = {
@@ -24,4 +29,5 @@ export type LauncherItem = {
   kind: LauncherKind;
   target: string;
   icon: IconSpec;
+  category?: LauncherCategory;
 };

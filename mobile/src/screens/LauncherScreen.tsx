@@ -1,70 +1,66 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import DraggableFlatList, { ScaleDecorator } from 'react-native-draggable-flatlist';
+import { ReorderableGrid } from '../components/ReorderableGrid';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../App';
 import { AddEditModal } from '../components/AddEditModal';
-import { FloatingActionButton } from '../components/FloatingActionButton';
+import { AppPickerModal } from '../components/AppPickerModal';
+import { SkeletonGrid } from '../components/SkeletonGrid';
+import { StateView } from '../components/StateView';
+import { formatRelativeTime } from '../services/relativeTime';
+import { ControlsPanel } from '../components/ControlsPanel';
+import { RunningCard } from '../components/RunningCard';
+import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
+import { groupIdsByItem, resolveTargetGroup } from '../services/appPickerGroups';
+import { ManageGroupsModal } from '../components/ManageGroupsModal';
+import { SceneTiles } from '../components/SceneTiles';
+import { SceneEditorModal } from '../components/SceneEditorModal';
+import { Scene, planSceneRun, runScene, sceneResultMessage } from '../services/scenes';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
-import { StatusPill } from '../components/StatusPill';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
-import { IconSpec, LauncherItem } from '../types/launcher';
+import { IconSpec, LauncherCategory, LauncherItem } from '../types/launcher';
+import {
+  DEFAULT_CATEGORY,
+  filterByCategory,
+  mergeCategoryOrder,
+  searchItems
+} from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
+import { useScreenLayout } from '../hooks/useScreenLayout';
+import { NAV_RAIL_WIDTH } from '../services/screenLayout';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { Ionicons } from '@expo/vector-icons';
 
-const NUM_COLUMNS = 3;
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
+const RUNNING_POLL_MS = 10_000;
 const KNOWN_APPS_KEY = 'tapbridge_known_apps_v1';
 const AUTO_ADD_APPS = true;
 const defaultAutoIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5ff' };
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Launcher'>;
 
-type AnimatedTileProps = {
-  delay: number;
-  style?: StyleProp<ViewStyle>;
-  children: React.ReactNode;
-};
-
-const AnimatedTile = ({ delay, style, children }: AnimatedTileProps) => {
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(12)).current;
-
-  useEffect(() => {
-    const animation = Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 200,
-        delay,
-        useNativeDriver: true
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 200,
-        delay,
-        useNativeDriver: true
-      })
-    ]);
-
-    animation.start();
-
-    return () => animation.stop();
-  }, [delay, opacity, translateY]);
-
-  return (
-    <Animated.View style={[style, { opacity, transform: [{ translateY }] }]}>
-      {children}
-    </Animated.View>
-  );
-};
-
 const LauncherScreen = ({ navigation }: Props) => {
-  const { items, loading, upsertItem, updateItem, removeItem, reorderItems } = useLauncherItemsContext();
+  const {
+    items,
+    loading,
+    upsertItem,
+    updateItem,
+    removeItem,
+    reorderItems,
+    groups,
+    addGroup,
+    renameGroup,
+    removeGroup,
+    moveGroup,
+    scenes,
+    addScene,
+    removeScene
+  } = useLauncherItemsContext();
   const {
     status,
     connectionPhase,
@@ -72,22 +68,53 @@ const LauncherScreen = ({ navigation }: Props) => {
     send,
     ip,
     apps,
+    runningIds,
+    appsLoading,
+    iconsLoading,
+    iconsTotal,
+    appsError,
+    requestApps,
     activePc,
+    connect,
+    disconnect,
     isRevoked,
     lastLaunchStatus,
     forgetPc,
     renamePc
   } = useConnectionContext();
   const [showModal, setShowModal] = useState(false);
+  const [showSceneEditor, setShowSceneEditor] = useState(false);
+  const [runningSceneId, setRunningSceneId] = useState<string | null>(null);
+  const [showPicker, setShowPicker] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [editingItem, setEditingItem] = useState<LauncherItem | undefined>(undefined);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const { colors, scheme, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { landscape, columns, insetLeft, insetRight, insetTop } = useScreenLayout();
   const knownAppsRef = useRef<Set<string> | null>(null);
   const [knownLoaded, setKnownLoaded] = useState(false);
 
-  const gridData = useMemo(() => items, [items]);
+  const [selectedCategory, setActiveCategory] = useState<LauncherCategory>(DEFAULT_CATEGORY);
+  const [showGroups, setShowGroups] = useState(false);
+  const [pickerGroupId, setPickerGroupId] = useState<string | null>(null);
+  // The selected group may have just been deleted; fall back to the first one.
+  const activeCategory = groups.some((group) => group.id === selectedCategory)
+    ? selectedCategory
+    : (groups[0]?.id ?? DEFAULT_CATEGORY);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState(false);
+  const searching = searchOpen && query.trim().length > 0;
+  const gridData = useMemo(
+    () => (searching ? searchItems(items, query) : filterByCategory(items, activeCategory, groups)),
+    [items, activeCategory, searching, query, groups]
+  );
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery('');
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -184,69 +211,228 @@ const LauncherScreen = ({ navigation }: Props) => {
     });
   };
 
+  const sendLaunch = (item: LauncherItem) =>
+    Promise.resolve(
+      send({
+        type: 'launch',
+        payload: { id: item.id, name: item.name, kind: item.kind, target: item.target }
+      })
+    );
+
+  const handleRunScene = async (scene: Scene) => {
+    if (runningSceneId) return;
+    if (isRevoked) {
+      setActionNotice('Access revoked by PC owner. Pair this device again to reconnect.');
+      return;
+    }
+    if (status !== 'connected') {
+      setActionNotice('Not authenticated with PC yet. Reconnect from the Connection screen.');
+      return;
+    }
+    setRunningSceneId(scene.id);
+    setActionNotice(null);
+    const plan = planSceneRun(scene, items);
+    const result = await runScene(
+      plan,
+      sendLaunch,
+      (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+    );
+    setRunningSceneId(null);
+    setActionNotice(sceneResultMessage(result, items, scene.itemIds.length));
+  };
+
+  const confirmRemoveScene = (scene: Scene) =>
+    Alert.alert(`Delete ${scene.name}?`, 'Its tiles stay in your launcher.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => removeScene(scene.id) }
+    ]);
+
+  const runningItems = useMemo(
+    () => items.filter((item) => item.kind === 'app' && runningIds.includes(item.id)),
+    [items, runningIds]
+  );
+
+  useEffect(() => {
+    if (status !== 'connected') return;
+    send({ type: 'list_running' });
+    const timer = setInterval(() => send({ type: 'list_running' }), RUNNING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [status, send]);
+
   const openAdd = () => {
     if (isRevoked) {
       navigation.replace('Connection');
       return;
     }
+    setPickerGroupId(null);
+    setShowPicker(true);
+    if (apps.length === 0) requestApps(false, true);
+  };
+
+  const openCustom = () => {
+    setShowPicker(false);
     setEditingItem(undefined);
     setShowModal(true);
   };
+
+  const addedIds = useMemo(() => items.map((item) => item.id), [items]);
+  const addedGroupIds = useMemo(() => groupIdsByItem(items, groups), [items, groups]);
+  const targetGroupId = resolveTargetGroup(groups, pickerGroupId ?? activeCategory);
 
   const openEdit = (item: LauncherItem) => {
     setEditingItem(item);
     setShowModal(true);
   };
 
+  const statusDotColor =
+    status === 'connected'
+      ? colors.success
+      : status === 'connecting'
+        ? colors.warning
+        : colors.danger;
+  const connectionLabel =
+    connectionPhase === 'authenticated'
+      ? 'authenticated'
+      : connectionPhase === 'revoked'
+        ? 'revoked'
+        : status;
+
+  const offline = status === 'disconnected' && !isRevoked;
+  const pcLabel = activePc?.pcName ?? 'your PC';
+  const stateView =
+    isRevoked || loading ? null : status === 'connecting' ? (
+      <StateView
+        icon="radio-outline"
+        title="Looking for your PC"
+        body="Make sure TapBridge is open on your PC and both devices are on the same Wi-Fi."
+        secondary={{
+          label: 'Cancel',
+          onPress: () => {
+            disconnect();
+            navigation.replace('Connection');
+          }
+        }}
+      />
+    ) : status === 'error' ? (
+      <StateView
+        icon="alert"
+        tone="danger"
+        title="Connection lost"
+        body={`We could not reach ${pcLabel}. Last seen ${formatRelativeTime(activePc?.lastConnectedAt)}.`}
+        hint="Check that the PC is awake and on Wi-Fi"
+        primary={{ label: 'Reconnect', onPress: connect }}
+        secondary={{ label: 'Use another PC', onPress: () => navigation.replace('Connection') }}
+      />
+    ) : null;
+
+  const topControls = searchOpen ? (
+    <View style={[styles.searchField, landscape && styles.inHeader]}>
+      <Ionicons name="search" size={16} color={colors.textSecondary} />
+      <TextInput
+        autoFocus
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Search apps and websites"
+        placeholderTextColor={colors.textSecondary}
+        style={styles.searchInput}
+        returnKeyType="search"
+        autoCorrect={false}
+      />
+    </View>
+  ) : (
+    <View style={[styles.tabs, landscape && styles.inHeader]}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.tabsContent}
+      >
+        {groups.map(({ id, name: label }) => {
+          const active = !controlsOpen && id === activeCategory;
+          return (
+            <Pressable
+              key={id}
+              onPress={() => {
+                setEditing(false);
+                setControlsOpen(false);
+                setActiveCategory(id);
+              }}
+              style={[styles.tab, active && styles.tabActive]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          onPress={() => setControlsOpen(true)}
+          style={[styles.tab, controlsOpen && styles.tabActive]}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: controlsOpen }}
+        >
+          <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>Controls</Text>
+        </Pressable>
+      </ScrollView>
+      <Pressable
+        onPress={() => setShowGroups(true)}
+        style={styles.manageGroups}
+        accessibilityRole="button"
+        accessibilityLabel="Manage groups"
+      >
+        <Ionicons name="options-outline" size={18} color={colors.textPrimary} />
+      </Pressable>
+    </View>
+  );
+
   return (
-    <LinearGradient colors={[colors.bg, colors.bgElevated]} style={styles.container}>
+    <LinearGradient
+      colors={[colors.bg, colors.bgElevated]}
+      style={[
+        styles.container,
+        { paddingTop: Math.max(insetTop + spacing.xs, landscape ? spacing.md : spacing.xl) },
+        landscape && {
+          paddingLeft: insetLeft,
+          paddingRight: insetRight + NAV_RAIL_WIDTH
+        }
+      ]}
+    >
       <View style={styles.orb} />
       <View style={styles.orbAccent} />
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Your Launchpad</Text>
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {activePc ? `${activePc.pcName} (${activePc.ip})` : ip ? `Connected to ${ip}` : 'No PC selected'}
-          </Text>
+      <View style={[styles.header, landscape && styles.headerLandscape]}>
+        <View style={[styles.pcPill, landscape && styles.pcPillLandscape]}>
+          <View style={[styles.pcDot, { backgroundColor: statusDotColor }]} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.pcName} numberOfLines={1}>
+              {activePc ? activePc.pcName : ip ? `Connected to ${ip}` : 'No PC selected'}
+            </Text>
+            {activePc ? (
+              <Text style={styles.pcMeta} numberOfLines={1}>
+                {connectionLabel} · {activePc.ip}
+              </Text>
+            ) : null}
+          </View>
         </View>
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={() => setShowSecurityModal(true)}
-            style={styles.themeToggle}
-            accessibilityLabel="Security & Pairing Settings"
-          >
-            <Ionicons name="shield-checkmark-outline" size={18} color={colors.accent} />
-          </Pressable>
-          <Pressable onPress={toggleTheme} style={styles.themeToggle}>
-            <Ionicons
-              name={scheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
-              size={18}
-              color={colors.textPrimary}
-            />
-          </Pressable>
-          <StatusPill
-            status={
-              status === 'error'
-                ? 'error'
-                : status === 'connected'
-                ? 'connected'
-                : status === 'connecting'
-                ? 'connecting'
-                : 'disconnected'
-            }
-            label={
-              connectionPhase === 'authenticated'
-                ? 'authenticated'
-                : connectionPhase === 'revoked'
-                  ? 'revoked'
-                  : status
-            }
-          />
-        </View>
+        {landscape ? <View style={styles.headerTabs}>{topControls}</View> : null}
+        <Pressable
+          onPress={() => {
+            if (searchOpen) return closeSearch();
+            setControlsOpen(false);
+            setSearchOpen(true);
+          }}
+          style={styles.searchButton}
+          accessibilityLabel={searchOpen ? 'Close search' : 'Search shortcuts'}
+        >
+          <Ionicons name={searchOpen ? 'close' : 'search'} size={18} color={colors.textPrimary} />
+        </Pressable>
       </View>
 
       {isRevoked ? (
-        <View style={[styles.disconnectedBanner, { borderColor: colors.danger, backgroundColor: 'rgba(255, 107, 107, 0.14)' }]}>
+        <View
+          style={[
+            styles.disconnectedBanner,
+            { borderColor: colors.danger, backgroundColor: 'rgba(255, 107, 107, 0.14)' }
+          ]}
+        >
           <Text style={styles.disconnectedText}>
             Access revoked by PC owner. Pair this device again to reconnect.
           </Text>
@@ -257,10 +443,12 @@ const LauncherScreen = ({ navigation }: Props) => {
       ) : status !== 'connected' ? (
         <View style={styles.disconnectedBanner}>
           <Text style={styles.disconnectedText}>
-            {status === 'connecting' ? 'Authenticating with PC...' : 'Not authenticated with PC.'}
+            {status === 'connecting'
+              ? 'Authenticating with PC...'
+              : 'You are offline. Showing last saved apps.'}
           </Text>
-          <Text style={styles.disconnectedLink} onPress={() => navigation.replace('Connection')}>
-            Manage PC
+          <Text style={styles.disconnectedLink} onPress={connect}>
+            Reconnect
           </Text>
         </View>
       ) : null}
@@ -273,42 +461,154 @@ const LauncherScreen = ({ navigation }: Props) => {
         </View>
       )}
 
-      {loading ? (
-        <Text style={styles.subtitle}>Loading...</Text>
+      {stateView ? (
+        stateView
       ) : (
-        <DraggableFlatList
-          data={gridData}
-          keyExtractor={(item) => item.id}
-          numColumns={NUM_COLUMNS}
-          onDragEnd={({ data }) => reorderItems(data)}
-          contentContainerStyle={styles.list}
-          columnWrapperStyle={styles.row}
-          renderItem={({ item, getIndex, drag }) => {
-            const index = getIndex() ?? 0;
-            return (
-              <ScaleDecorator>
-                <AnimatedTile delay={index * 40} style={styles.tileWrap}>
-                  <LauncherTile
-                    item={item}
-                    index={index}
-                    onPress={() => handleLaunch(item)}
-                    onLongPress={() => openEdit(item)}
-                    onDrag={drag}
-                  />
-                </AnimatedTile>
-              </ScaleDecorator>
-            );
-          }}
-          ListEmptyComponent={() => (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>No shortcuts yet</Text>
-              <Text style={styles.subtitle}>Tap + to add your first app or website.</Text>
-            </View>
+        <View
+          style={[styles.content, offline && styles.contentOffline]}
+          pointerEvents={offline ? 'none' : 'auto'}
+        >
+          {landscape ? null : topControls}
+
+          {controlsOpen && !searchOpen ? (
+            <ControlsPanel />
+          ) : loading ? (
+            <SkeletonGrid
+              title="Loading your apps"
+              subtitle={`Reading saved apps for ${pcLabel}`}
+              footnote="This usually takes a few seconds"
+            />
+          ) : (
+            <ScrollView
+              contentContainerStyle={[styles.list, landscape && styles.listLandscape]}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {editing ? (
+                <View style={styles.editBar}>
+                  <Text style={styles.editHint}>Drag to rearrange · tap a tile to edit</Text>
+                  <Pressable
+                    onPress={() => setEditing(false)}
+                    style={styles.doneButton}
+                    accessibilityRole="button"
+                    accessibilityLabel="Done editing"
+                  >
+                    <Text style={styles.doneText}>Done</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {gridData.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptyTitle}>
+                    {searching ? 'No matches' : 'Nothing in this tab yet'}
+                  </Text>
+                  <Text style={styles.subtitle}>
+                    {searching
+                      ? 'Try a different name.'
+                      : 'Use Add apps to create a shortcut, or move one here from Edit.'}
+                  </Text>
+                </View>
+              ) : (
+                <ReorderableGrid
+                  items={gridData}
+                  columns={columns}
+                  editing={editing && !searching}
+                  onReorder={(next) =>
+                    reorderItems(mergeCategoryOrder(items, next, activeCategory, groups))
+                  }
+                  renderItem={(item) => (
+                    <LauncherTile
+                      item={item}
+                      index={0}
+                      editing={editing && !searching}
+                      onPress={() => (editing ? openEdit(item) : handleLaunch(item))}
+                      onLongPress={() => {
+                        if (!searching) setEditing(true);
+                      }}
+                      onRemove={() => removeItem(item.id)}
+                    />
+                  )}
+                />
+              )}
+              {searching ? null : (
+                <SceneTiles
+                  scenes={scenes}
+                  busySceneId={runningSceneId}
+                  columns={columns}
+                  centered={gridData.length === 0}
+                  onRun={handleRunScene}
+                  onDelete={confirmRemoveScene}
+                  onNew={() => setShowSceneEditor(true)}
+                />
+              )}
+            </ScrollView>
           )}
+
+          {controlsOpen && !searchOpen ? null : <RunningCard running={runningItems} />}
+        </View>
+      )}
+      {offline && !stateView ? (
+        <Text style={[styles.offlineFootnote, landscape && styles.offlineFootnoteLandscape]}>
+          Tiles unlock when you reconnect
+        </Text>
+      ) : null}
+
+      {stateView ? null : (
+        <BottomBar
+          actions={[
+            {
+              key: 'home',
+              label: 'Home',
+              icon: 'home-outline',
+              active: true,
+              onPress: () => undefined
+            },
+            { key: 'apps', label: 'Add apps', icon: 'grid-outline', onPress: openAdd },
+            {
+              key: 'security',
+              label: 'Security and pairing',
+              icon: 'shield-checkmark-outline',
+              onPress: () => setShowSecurityModal(true)
+            },
+            {
+              key: 'theme',
+              label: scheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+              icon: scheme === 'dark' ? 'sunny-outline' : 'moon-outline',
+              onPress: toggleTheme
+            }
+          ]}
         />
       )}
 
-      <FloatingActionButton onPress={openAdd} />
+      <AppPickerModal
+        visible={showPicker}
+        apps={apps}
+        loading={appsLoading}
+        iconsLoading={iconsLoading}
+        iconsTotal={iconsTotal}
+        error={appsError}
+        addedIds={addedIds}
+        runningIds={runningIds}
+        closeOnSelect={false}
+        groups={groups}
+        targetGroupId={targetGroupId}
+        onTargetGroupChange={setPickerGroupId}
+        addedGroupIds={addedGroupIds}
+        onRemove={(app) => removeItem(app.id)}
+        onCreateCustom={openCustom}
+        onClose={() => setShowPicker(false)}
+        onRefresh={() => requestApps(true, true)}
+        onSelect={(app) =>
+          upsertItem({
+            id: app.id,
+            name: app.name,
+            kind: 'app',
+            target: app.target,
+            icon: app.icon?.dataUri ? { type: 'image', uri: app.icon.dataUri } : defaultAutoIcon,
+            category: targetGroupId
+          })
+        }
+      />
 
       <AddEditModal
         visible={showModal}
@@ -327,6 +627,23 @@ const LauncherScreen = ({ navigation }: Props) => {
         }}
       />
 
+      <SceneEditorModal
+        visible={showSceneEditor}
+        items={items}
+        onClose={() => setShowSceneEditor(false)}
+        onSave={addScene}
+      />
+
+      <ManageGroupsModal
+        visible={showGroups}
+        groups={groups}
+        items={items}
+        onClose={() => setShowGroups(false)}
+        onAdd={addGroup}
+        onRename={renameGroup}
+        onRemove={removeGroup}
+        onMove={moveGroup}
+      />
       <SecuritySettingsModal
         visible={showSecurityModal}
         pc={activePc}
@@ -350,107 +667,234 @@ const LauncherScreen = ({ navigation }: Props) => {
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingTop: spacing.xl
-  },
-  orb: {
-    position: 'absolute',
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    backgroundColor: 'rgba(93, 228, 199, 0.08)',
-    top: -80,
-    left: -60
-  },
-  orbAccent: {
-    position: 'absolute',
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    backgroundColor: 'rgba(255, 180, 84, 0.08)',
-    bottom: -60,
-    right: -40
-  },
-  header: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between'
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm
-  },
-  themeToggle: {
-    height: 36,
-    width: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    backgroundColor: colors.glass
-  },
-  title: {
-    ...typography.title,
-    color: colors.textPrimary
-  },
-  subtitle: {
-    ...typography.body,
-    color: colors.textSecondary
-  },
-  disconnectedBanner: {
-    marginHorizontal: spacing.xl,
-    marginBottom: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.warning,
-    backgroundColor: 'rgba(246, 196, 83, 0.12)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm
-  },
-  disconnectedText: {
-    ...typography.body,
-    color: colors.textPrimary,
-    flex: 1
-  },
-  disconnectedLink: {
-    ...typography.label,
-    color: colors.accentWarm
-  },
-  list: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: 120
-  },
-  row: {
-    gap: spacing.md
-  },
-  tileWrap: {
-    flex: 1,
-    marginBottom: spacing.md
-  },
-  emptyState: {
-    padding: spacing.xl,
-    alignItems: 'center'
-  },
-  emptyTitle: {
-    ...typography.subtitle,
-    color: colors.textPrimary,
-    marginBottom: spacing.sm
-  },
-  disconnectedHint: {
-    paddingHorizontal: spacing.xl,
-    paddingBottom: spacing.sm,
-    color: colors.warning,
-    ...typography.body
-  }
+    container: {
+      flex: 1
+    },
+    orb: {
+      position: 'absolute',
+      width: 240,
+      height: 240,
+      borderRadius: 120,
+      backgroundColor: colors.glassStrong,
+      top: -80,
+      left: -60
+    },
+    orbAccent: {
+      position: 'absolute',
+      width: 200,
+      height: 200,
+      borderRadius: 100,
+      backgroundColor: colors.glass,
+      bottom: -60,
+      right: -40
+    },
+    header: {
+      paddingHorizontal: spacing.xl,
+      paddingBottom: spacing.lg,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between'
+    },
+    headerLandscape: {
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.sm,
+      gap: spacing.sm
+    },
+    headerTabs: {
+      flex: 2
+    },
+    inHeader: {
+      marginHorizontal: 0,
+      marginBottom: 0
+    },
+    pcPillLandscape: {
+      flex: 1,
+      maxWidth: 260,
+      marginRight: 0
+    },
+    offlineFootnoteLandscape: {
+      marginBottom: spacing.sm
+    },
+    headerActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm
+    },
+    themeToggle: {
+      height: 36,
+      width: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...neuRaisedStyle(colors)
+    },
+    searchButton: {
+      height: 44,
+      width: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...neuRaisedStyle(colors)
+    },
+    searchField: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginHorizontal: spacing.md,
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.md,
+      minHeight: 44,
+      borderRadius: radius.pill,
+      ...neuInsetStyle(colors)
+    },
+    searchInput: {
+      flex: 1,
+      ...typography.body,
+      color: colors.textPrimary,
+      paddingVertical: spacing.xs
+    },
+    content: {
+      flex: 1
+    },
+    contentOffline: {
+      opacity: 0.45
+    },
+    offlineFootnote: {
+      ...typography.caption,
+      textAlign: 'center',
+      color: colors.textSecondary,
+      marginBottom: 96
+    },
+    tabs: {
+      flexDirection: 'row',
+      marginHorizontal: spacing.md,
+      marginBottom: spacing.md,
+      padding: 4,
+      borderRadius: radius.pill,
+      ...neuInsetStyle(colors)
+    },
+    tabsContent: {
+      flexGrow: 1
+    },
+    manageGroups: {
+      width: 32,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
+    tab: {
+      flexGrow: 1,
+      minWidth: 72,
+      paddingHorizontal: spacing.sm,
+      alignItems: 'center',
+      paddingVertical: spacing.xs,
+      borderRadius: radius.pill
+    },
+    tabActive: {
+      backgroundColor: colors.accent
+    },
+    tabText: {
+      ...typography.label,
+      color: colors.textSecondary
+    },
+    tabTextActive: {
+      color: colors.onAccent
+    },
+    pcPill: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginRight: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+      minHeight: 44,
+      borderRadius: radius.pill,
+      ...neuRaisedStyle(colors)
+    },
+    pcDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4
+    },
+    pcName: {
+      ...typography.subtitle,
+      color: colors.textPrimary
+    },
+    pcMeta: {
+      ...typography.caption,
+      color: colors.textSecondary
+    },
+    subtitle: {
+      ...typography.body,
+      color: colors.textSecondary
+    },
+    disconnectedBanner: {
+      marginHorizontal: spacing.xl,
+      marginBottom: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: colors.warning,
+      backgroundColor: 'rgba(246, 196, 83, 0.12)',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm
+    },
+    disconnectedText: {
+      ...typography.body,
+      color: colors.textPrimary,
+      flex: 1
+    },
+    disconnectedLink: {
+      ...typography.label,
+      color: colors.accentWarm
+    },
+    list: {
+      paddingHorizontal: spacing.md,
+      paddingBottom: 110
+    },
+    listLandscape: {
+      paddingBottom: spacing.md
+    },
+    editBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.sm
+    },
+    editHint: {
+      ...typography.caption,
+      color: colors.textSecondary
+    },
+    doneButton: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accent
+    },
+    doneText: {
+      ...typography.label,
+      color: colors.onAccent
+    },
+    emptyState: {
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.xl,
+      paddingBottom: spacing.sm,
+      alignItems: 'center'
+    },
+    emptyTitle: {
+      ...typography.subtitle,
+      color: colors.textPrimary,
+      marginBottom: spacing.sm
+    },
+    disconnectedHint: {
+      paddingHorizontal: spacing.xl,
+      paddingBottom: spacing.sm,
+      color: colors.warning,
+      ...typography.body
+    }
   });
 
 export default LauncherScreen;

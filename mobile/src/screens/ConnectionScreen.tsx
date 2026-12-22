@@ -1,38 +1,28 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View
-} from 'react-native';
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import { RootStackParamList } from '../../App';
-import { ManualPairModal } from '../components/ManualPairModal';
+import { CodePairModal } from '../components/CodePairModal';
+import { PairingHelpSheet } from '../components/PairingHelpSheet';
 import { PairingProgressModal } from '../components/PairingProgressModal';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
+import { WelcomeHero } from '../components/WelcomeHero';
 import { StatusPill } from '../components/StatusPill';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
-import { typography } from '../theme/typography';
+import { fontFamily, typography } from '../theme/typography';
+import { formatPairedAt } from '../services/relativeTime';
+import { describePcTrust } from '../services/pcTrust';
+import { LANDSCAPE_CONTENT_MAX_WIDTH } from '../services/screenLayout';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { PairingQrPayload, SavedPcRecord } from '../types/pairing';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList, 'Connection'>;
-
-const formatTimestamp = (ts: number | null): string => {
-  if (!ts) return 'Never connected';
-  try {
-    return new Date(ts).toLocaleString();
-  } catch {
-    return 'Paired';
-  }
-};
 
 export default function ConnectionScreen() {
   const navigation = useNavigation<NavProp>();
@@ -67,7 +57,9 @@ export default function ConnectionScreen() {
   const lift = useRef(new Animated.Value(14)).current;
 
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [manualOpen, setManualOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const { landscape, insetLeft, insetRight, insetTop } = useScreenLayout();
+  const [helpOpen, setHelpOpen] = useState(false);
   const [securityTarget, setSecurityTarget] = useState<SavedPcRecord | null>(null);
 
   useEffect(() => {
@@ -85,10 +77,10 @@ export default function ConnectionScreen() {
     ]).start();
   }, [fade, lift]);
 
-  const startPairing = (payload: PairingQrPayload) => {
+  const startPairing = (payload: PairingQrPayload, code?: string) => {
     setScannerOpen(false);
-    setManualOpen(false);
-    void pairNewPc(payload);
+    setCodeOpen(false);
+    void pairNewPc(payload, code);
   };
 
   const pillLabel =
@@ -104,36 +96,51 @@ export default function ConnectionScreen() {
               ? 'Authenticating'
               : status;
 
+  const isFirstRun = savedPcs.length === 0 && !activePc;
+
   return (
     <LinearGradient colors={[colors.bg, colors.bgElevated]} style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: Math.max(insetTop + spacing.sm, landscape ? spacing.lg : spacing.xl + 10) },
+          landscape && {
+            paddingLeft: spacing.md + insetLeft,
+            paddingRight: spacing.md + insetRight
+          }
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         <Animated.View
           style={[
             styles.container,
+            landscape && styles.containerLandscape,
             { opacity: fade, transform: [{ translateY: lift }] }
           ]}
         >
-          <View style={styles.topBar}>
-            <View style={styles.brandRow}>
-              <View style={styles.brandMark}>
-                <Ionicons name="hardware-chip-outline" size={20} color="#06141a" />
+          {!isFirstRun && (
+            <View style={styles.topBar}>
+              <View style={styles.brandRow}>
+                <View style={styles.brandMark}>
+                  <Ionicons name="hardware-chip-outline" size={20} color={colors.onAccent} />
+                </View>
+                <View>
+                  <Text style={styles.brandTitle}>TapBridge</Text>
+                  <Text style={styles.brandSub}>Authenticated Device Remote</Text>
+                </View>
               </View>
-              <View>
-                <Text style={styles.brandTitle}>TapBridge</Text>
-                <Text style={styles.brandSub}>Authenticated Device Remote</Text>
+              <View style={styles.topRight}>
+                <StatusPill status={status} label={pillLabel} />
+                <Pressable onPress={toggleTheme} style={styles.themeToggle}>
+                  <Ionicons
+                    name={scheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
+                    size={18}
+                    color={colors.textPrimary}
+                  />
+                </Pressable>
               </View>
             </View>
-            <View style={styles.topRight}>
-              <StatusPill status={status} label={pillLabel} />
-              <Pressable onPress={toggleTheme} style={styles.themeToggle}>
-                <Ionicons
-                  name={scheme === 'dark' ? 'sunny-outline' : 'moon-outline'}
-                  size={18}
-                  color={colors.textPrimary}
-                />
-              </Pressable>
-            </View>
-          </View>
+          )}
 
           {legacyMigration.migrated && (
             <View style={styles.noticeCard}>
@@ -192,7 +199,9 @@ export default function ConnectionScreen() {
               <View style={styles.errorActions}>
                 <Pressable style={styles.smallAccentBtn} onPress={() => setScannerOpen(true)}>
                   <Text style={styles.smallAccentBtnText}>
-                    {tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH' ? 'Re-pair with New QR' : 'Scan New QR'}
+                    {tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH'
+                      ? 'Re-pair with New QR'
+                      : 'Scan New QR'}
                   </Text>
                 </Pressable>
                 {activePc && !isRevoked && tlsErrorCode !== 'CERTIFICATE_PIN_MISMATCH' && (
@@ -204,31 +213,30 @@ export default function ConnectionScreen() {
             </View>
           )}
 
-          <LinearGradient colors={[colors.panel, colors.glass]} style={styles.heroCard}>
-            <View style={styles.heroTop}>
-              <View style={styles.heroIcon}>
-                <Ionicons name="qr-code-outline" size={26} color={colors.accent} />
+          {isFirstRun ? (
+            <WelcomeHero onPair={() => setScannerOpen(true)} onHelp={() => setHelpOpen(true)} />
+          ) : (
+            <LinearGradient colors={[colors.panel, colors.glass]} style={styles.heroCard}>
+              <View style={styles.heroTop}>
+                <View style={styles.heroIcon}>
+                  <Ionicons name="qr-code-outline" size={26} color={colors.accent} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.heroTitle}>Pair with a PC</Text>
+                  <Text style={styles.heroSub}>
+                    Scan the QR code shown in TapBridge Desktop, then approve this phone on your PC.
+                  </Text>
+                </View>
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.heroTitle}>Pair with a PC</Text>
-                <Text style={styles.heroSub}>
-                  Scan the temporary QR code in TapBridge Desktop, verify its certificate
-                  fingerprint, and approve on your PC.
-                </Text>
-              </View>
-            </View>
 
-            <View style={styles.heroButtons}>
-              <Pressable style={styles.primaryBtn} onPress={() => setScannerOpen(true)}>
-                <Ionicons name="scan-outline" size={18} color="#06141a" />
-                <Text style={styles.primaryBtnText}>Scan Pairing QR</Text>
-              </Pressable>
-              <Pressable style={styles.secondaryBtn} onPress={() => setManualOpen(true)}>
-                <Ionicons name="keypad-outline" size={18} color={colors.textPrimary} />
-                <Text style={styles.secondaryBtnText}>Manual Pair</Text>
-              </Pressable>
-            </View>
-          </LinearGradient>
+              <View style={styles.heroButtons}>
+                <Pressable style={styles.primaryBtn} onPress={() => setScannerOpen(true)}>
+                  <Ionicons name="scan-outline" size={18} color={colors.onAccent} />
+                  <Text style={styles.primaryBtnText}>Scan Pairing QR</Text>
+                </Pressable>
+              </View>
+            </LinearGradient>
+          )}
 
           {activePc && status === 'connected' && (
             <Pressable
@@ -241,45 +249,47 @@ export default function ConnectionScreen() {
                   <Text style={styles.launcherBannerTitle}>
                     Authenticated with {activePc.pcName}
                   </Text>
-                  <Text style={styles.launcherBannerSub}>
-                    Tap to open your PC Launcher Grid ({activePc.useTls ? 'TLS' : 'Dev WS'})
-                  </Text>
+                  <Text style={styles.launcherBannerSub}>Tap to open your launcher</Text>
                 </View>
               </View>
               <Ionicons name="arrow-forward-circle" size={26} color={colors.accent} />
             </Pressable>
           )}
 
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Paired PCs ({savedPcs.length})</Text>
-            {activePc && status === 'connected' && (
-              <Pressable onPress={() => navigation.navigate('Launcher')}>
-                <Text style={styles.sectionLink}>Open Launcher →</Text>
-              </Pressable>
-            )}
-          </View>
+          {!isFirstRun && (
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Paired PCs ({savedPcs.length})</Text>
+              {activePc && status === 'connected' && (
+                <Pressable onPress={() => navigation.navigate('Launcher')}>
+                  <Text style={styles.sectionLink}>Open Launcher →</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
 
           {savedPcs.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
-              <Text style={styles.emptyTitle}>No paired PCs yet</Text>
-              <Text style={styles.emptyBody}>
-                Open TapBridge Desktop on your computer, click Pair New Device, and scan the QR
-                code with your phone.
-              </Text>
-            </View>
+            isFirstRun ? null : (
+              <View style={styles.emptyCard}>
+                <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
+                <Text style={styles.emptyTitle}>No paired PCs yet</Text>
+                <Text style={styles.emptyBody}>
+                  Open TapBridge Desktop on your computer, click Pair New Device, and scan the QR
+                  code with your phone.
+                </Text>
+              </View>
+            )
           ) : (
             <View style={styles.pcList}>
               {savedPcs.map((pc) => {
                 const isActive = activePc?.pcId === pc.pcId;
                 const isPcConnected = isActive && status === 'connected';
                 const isPcConnecting = isActive && status === 'connecting';
+                const trust = describePcTrust(pc);
+                const trustColor = colors[trust.tone];
+                const trustLabel = trust.label;
 
                 return (
-                  <View
-                    key={pc.pcId}
-                    style={[styles.pcCard, isActive && styles.pcCardActive]}
-                  >
+                  <View key={pc.pcId} style={[styles.pcCard, isActive && styles.pcCardActive]}>
                     <View style={styles.pcCardTop}>
                       <View style={styles.pcIconWrap}>
                         <Ionicons
@@ -292,55 +302,33 @@ export default function ConnectionScreen() {
                         <Text style={styles.pcName} numberOfLines={1}>
                           {pc.pcName}
                         </Text>
-                        <Text style={styles.pcEndpoint} numberOfLines={1}>
-                          {pc.useTls ? 'wss://' : 'ws://'}
-                          {pc.ip}:{pc.port}
-                        </Text>
                         <Text style={styles.pcSub} numberOfLines={1}>
-                          Last connected: {formatTimestamp(pc.lastConnectedAt)}
+                          Last connected: {formatPairedAt(pc.lastConnectedAt)}
                         </Text>
                       </View>
                       <Pressable
                         style={styles.infoIconBtn}
                         onPress={() => setSecurityTarget(pc)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Security details"
                       >
-                        <Ionicons
-                          name="shield-checkmark-outline"
-                          size={18}
-                          color={colors.accent}
-                        />
+                        <Ionicons name="shield-checkmark-outline" size={18} color={colors.accent} />
                       </Pressable>
                     </View>
 
                     <View style={styles.pcCardBottom}>
                       <View style={styles.badgeRow}>
-                        <View
-                          style={[
-                            styles.badge,
-                            { borderColor: pc.useTls ? colors.success : colors.warning }
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.badgeText,
-                              { color: pc.useTls ? colors.success : colors.warning }
-                            ]}
-                          >
-                            {pc.useTls ? 'TLS' : 'DEV WS'}
+                        <View style={[styles.badge, { borderColor: trustColor }]}>
+                          <Text style={[styles.badgeText, { color: trustColor }]}>
+                            {trustLabel}
                           </Text>
                         </View>
-                        <Text style={styles.fpText}>
-                          {pc.spkiPin ? `PIN ${pc.spkiPin.slice(0, 12)}…` : 'RE-PAIR REQ'}
-                        </Text>
                       </View>
 
                       <View style={styles.pcActions}>
                         {isPcConnected ? (
                           <>
-                            <Pressable
-                              style={styles.smallGhostBtn}
-                              onPress={disconnect}
-                            >
+                            <Pressable style={styles.smallGhostBtn} onPress={disconnect}>
                               <Text style={styles.smallGhostBtnText}>Disconnect</Text>
                             </Pressable>
                             <Pressable
@@ -374,12 +362,13 @@ export default function ConnectionScreen() {
         visible={scannerOpen}
         onClose={() => setScannerOpen(false)}
         onScanned={startPairing}
-        onManualFallback={() => setManualOpen(true)}
+        onUseCode={() => setCodeOpen(true)}
       />
 
-      <ManualPairModal
-        visible={manualOpen}
-        onClose={() => setManualOpen(false)}
+      <PairingHelpSheet visible={helpOpen} onClose={() => setHelpOpen(false)} />
+      <CodePairModal
+        visible={codeOpen}
+        onClose={() => setCodeOpen(false)}
         onSubmit={startPairing}
       />
 
@@ -402,7 +391,7 @@ export default function ConnectionScreen() {
         visible={Boolean(securityTarget)}
         pc={
           securityTarget
-            ? savedPcs.find((item) => item.pcId === securityTarget.pcId) ?? securityTarget
+            ? (savedPcs.find((item) => item.pcId === securityTarget.pcId) ?? securityTarget)
             : null
         }
         isConnected={
@@ -410,11 +399,7 @@ export default function ConnectionScreen() {
           activePc?.pcId === securityTarget?.pcId &&
           status === 'connected'
         }
-        isRevoked={
-          Boolean(securityTarget) &&
-          activePc?.pcId === securityTarget?.pcId &&
-          isRevoked
-        }
+        isRevoked={Boolean(securityTarget) && activePc?.pcId === securityTarget?.pcId && isRevoked}
         tlsPinMismatch={
           Boolean(securityTarget) &&
           activePc?.pcId === securityTarget?.pcId &&
@@ -429,6 +414,7 @@ export default function ConnectionScreen() {
   );
 }
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     screen: {
@@ -436,22 +422,29 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     scrollContent: {
       paddingHorizontal: spacing.md,
-      paddingTop: spacing.xl + 10,
       paddingBottom: spacing.xxl
     },
     container: {
       gap: spacing.md
     },
+    containerLandscape: {
+      alignSelf: 'center',
+      width: '100%',
+      maxWidth: LANDSCAPE_CONTENT_MAX_WIDTH
+    },
     topBar: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: spacing.sm
+      flexWrap: 'wrap',
+      rowGap: spacing.sm,
+      columnGap: spacing.sm
     },
     brandRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm
+      gap: spacing.sm,
+      flexShrink: 1
     },
     brandMark: {
       width: 38,
@@ -472,7 +465,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     topRight: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.xs
+      gap: spacing.xs,
+      marginLeft: 'auto',
+      flexShrink: 0
     },
     themeToggle: {
       height: 36,
@@ -480,15 +475,13 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: 18,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: 1,
-      borderColor: colors.outlineStrong,
-      backgroundColor: colors.glass
+      ...neuRaisedStyle(colors)
     },
     noticeCard: {
       borderRadius: radius.lg,
       borderWidth: 1,
       borderColor: colors.warning,
-      backgroundColor: 'rgba(246, 193, 119, 0.1)',
+      backgroundColor: colors.glass,
       padding: spacing.md,
       gap: spacing.xs
     },
@@ -548,9 +541,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: 48,
       height: 48,
       borderRadius: radius.md,
-      backgroundColor: 'rgba(93, 228, 199, 0.14)',
-      borderWidth: 1,
-      borderColor: colors.outline,
+      ...neuRaisedStyle(colors),
       alignItems: 'center',
       justifyContent: 'center'
     },
@@ -580,23 +571,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     primaryBtnText: {
       ...typography.label,
-      color: '#06141a'
-    },
-    secondaryBtn: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-      borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
-      paddingVertical: spacing.sm + 2
-    },
-    secondaryBtnText: {
-      ...typography.label,
-      color: colors.textPrimary
+      color: colors.onAccent
     },
     launcherBanner: {
       flexDirection: 'row',
@@ -605,7 +580,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: radius.lg,
       borderWidth: 1,
       borderColor: colors.accent,
-      backgroundColor: 'rgba(93, 228, 199, 0.1)',
+      backgroundColor: colors.glass,
       padding: spacing.md,
       gap: spacing.sm
     },
@@ -645,9 +620,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     emptyCard: {
       borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       padding: spacing.xl,
       alignItems: 'center',
       gap: spacing.xs
@@ -667,9 +640,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     pcCard: {
       borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.panel,
+      ...neuRaisedStyle(colors),
       padding: spacing.md,
       gap: spacing.sm
     },
@@ -685,9 +656,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: 42,
       height: 42,
       borderRadius: radius.md,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       alignItems: 'center',
       justifyContent: 'center'
     },
@@ -699,10 +668,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       ...typography.subtitle,
       color: colors.textPrimary
     },
-    pcEndpoint: {
-      ...typography.caption,
-      color: colors.textSecondary
-    },
     pcSub: {
       ...typography.caption,
       color: colors.textSecondary
@@ -711,9 +676,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       width: 34,
       height: 34,
       borderRadius: radius.pill,
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuRaisedStyle(colors),
       alignItems: 'center',
       justifyContent: 'center'
     },
@@ -741,11 +704,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     badgeText: {
       ...typography.caption
     },
-    fpText: {
-      ...typography.caption,
-      color: colors.textSecondary,
-      fontFamily: 'monospace'
-    },
     pcActions: {
       flexDirection: 'row',
       gap: spacing.xs
@@ -758,13 +716,11 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     smallAccentBtnText: {
       ...typography.caption,
-      color: '#06141a',
-      fontWeight: '700'
+      color: colors.onAccent,
+      fontFamily: fontFamily.bold
     },
     smallGhostBtn: {
-      borderWidth: 1,
-      borderColor: colors.outline,
-      backgroundColor: colors.glass,
+      ...neuInsetStyle(colors),
       paddingHorizontal: spacing.sm,
       paddingVertical: 6,
       borderRadius: radius.sm

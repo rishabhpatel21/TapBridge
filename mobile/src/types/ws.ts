@@ -1,5 +1,6 @@
 import { LauncherKind } from './launcher';
 import { LaunchOutcome } from './pairing';
+import type { SystemAction } from '../services/systemActions';
 
 export type AppEntry = {
   id: string;
@@ -18,6 +19,61 @@ export type LaunchMessage = {
     kind: LauncherKind;
     target?: string;
   };
+};
+
+export type ListRunningMessage = {
+  type: 'list_running';
+};
+
+export type ListSystemActionsMessage = {
+  type: 'list_system_actions';
+};
+
+export type SystemActionMessage = {
+  type: 'system_action';
+  payload: { action: SystemAction };
+};
+
+export type VolumeGetMessage = {
+  type: 'volume.get';
+};
+
+/** `level` is an integer from 0 to 100. */
+export type VolumeSetMessage = {
+  type: 'volume.set';
+  payload: { level: number };
+};
+
+export type MediaPlayState = 'playing' | 'paused' | 'stopped' | 'unknown';
+
+export type MediaPlayer = {
+  id: string;
+  app: string;
+  title: string;
+  artist: string;
+  state: MediaPlayState;
+  /** Seconds into the track, or null when unknown. */
+  positionSec: number | null;
+  /** Track length in seconds, or null when unknown. */
+  durationSec: number | null;
+  /** https URL or small data: image, or '' when there is no cover. */
+  artwork: string;
+};
+
+export type MediaCommand = 'play_pause' | 'play' | 'pause' | 'next' | 'previous';
+
+export type MediaListMessage = {
+  type: 'media.list';
+};
+
+export type MediaControlMessage = {
+  type: 'media.control';
+  payload: { playerId: string; command: MediaCommand };
+};
+
+export type MediaSeekMessage = {
+  type: 'media.seek';
+  payload: { playerId: string; positionSec: number };
 };
 
 export type PingMessage = {
@@ -57,6 +113,14 @@ export type ClientMessage =
   | LaunchMessage
   | PingMessage
   | ListAppsMessage
+  | ListRunningMessage
+  | ListSystemActionsMessage
+  | SystemActionMessage
+  | VolumeGetMessage
+  | VolumeSetMessage
+  | MediaListMessage
+  | MediaControlMessage
+  | MediaSeekMessage
   | PairingRequestMessage
   | AuthResponseMessage;
 
@@ -112,6 +176,10 @@ export type ServerMessage =
       };
     }
   | {
+      type: 'pairing.code_params';
+      payload: { sessionId: string; salt: string; iterations: number };
+    }
+  | {
       type: 'pairing.complete';
       payload: {
         sessionId: string;
@@ -137,5 +205,9 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: AppEntry[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
+  | { type: 'running'; payload: { ids: string[] } }
+  | { type: 'system_actions'; payload: { actions: SystemAction[] } }
+  | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
+  | { type: 'media.players'; payload: { players: MediaPlayer[] } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };

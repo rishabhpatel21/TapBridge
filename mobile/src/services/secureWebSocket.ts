@@ -65,11 +65,7 @@ export const getPinningRuntimeSupport = (): {
   return { supported: true, isExpoGo: false };
 };
 
-export const formatWebSocketUrl = (
-  scheme: 'ws' | 'wss',
-  host: string,
-  port: number
-): string => {
+export const formatWebSocketUrl = (scheme: 'ws' | 'wss', host: string, port: number): string => {
   const trimmed = host.trim();
   const formattedHost =
     trimmed.includes(':') && !(trimmed.startsWith('[') && trimmed.endsWith(']'))

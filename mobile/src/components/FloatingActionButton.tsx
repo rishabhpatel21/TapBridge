@@ -44,31 +44,31 @@ export const FloatingActionButton = ({ onPress }: Props) => {
   );
 };
 
-const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const createStyles = (_colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-  button: {
-    position: 'absolute',
-    right: 20,
-    bottom: 28,
-    height: 56,
-    width: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...softShadow
-  },
-  gradient: {
-    height: 56,
-    width: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  glow: {
-    position: 'absolute',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.25)'
-  }
+    button: {
+      position: 'absolute',
+      right: 20,
+      bottom: 28,
+      height: 56,
+      width: 56,
+      borderRadius: 28,
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...softShadow
+    },
+    gradient: {
+      height: 56,
+      width: 56,
+      borderRadius: 28,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
+    glow: {
+      position: 'absolute',
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: 'rgba(255,255,255,0.25)'
+    }
   });

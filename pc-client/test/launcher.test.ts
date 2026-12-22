@@ -5,11 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
-import {
-  parseDesktopExec,
-  parseWindowsArguments,
-  unescapeDesktopString
-} from '../src/execParser';
+import { parseDesktopExec, parseWindowsArguments, unescapeDesktopString } from '../src/execParser';
 import {
   canLoadIcon,
   discoverLinuxApps,
@@ -108,7 +104,8 @@ const sampleDiscovered: DiscoveredAppInternal[] = [
   {
     id: 'win-clickonce',
     name: 'ClickOnce App',
-    target: 'C:\\Users\\demo\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\App.appref-ms'
+    target:
+      'C:\\Users\\demo\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\App.appref-ms'
   }
 ];
 
@@ -117,7 +114,12 @@ test('rejects arbitrary executable targets even if config allowUnregistered were
   const res = resolveLauncher(
     {
       type: 'launch',
-      payload: { id: 'evil-id', name: 'Evil', kind: 'app', target: 'C:\\Windows\\System32\\cmd.exe' }
+      payload: {
+        id: 'evil-id',
+        name: 'Evil',
+        kind: 'app',
+        target: 'C:\\Windows\\System32\\cmd.exe'
+      }
     },
     { config: permissiveConfig, discoveredApps: sampleDiscovered }
   );
@@ -200,7 +202,9 @@ test('Windows command injection regression: blocks metacharacters and never uses
   );
   assert.equal(goodAppsFolder.status, 'unknown');
   assert.equal(calls[0].command, 'explorer.exe');
-  assert.deepEqual(calls[0].args, ['shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App']);
+  assert.deepEqual(calls[0].args, [
+    'shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'
+  ]);
   assert.equal(calls[0].options.shell, false);
 });
 
@@ -396,7 +400,12 @@ test('SEC-01: blocks env-wrapped shell invocations and configured shell -c launc
 
 test('Linux shell metacharacters are rejected during execution', async () => {
   const { spawnFn, calls } = createMockSpawn('spawn');
-  for (const cmd of ['/usr/bin/app;id', '/usr/bin/app|sh', '/usr/bin/app$(id)', '/usr/bin/app`id`']) {
+  for (const cmd of [
+    '/usr/bin/app;id',
+    '/usr/bin/app|sh',
+    '/usr/bin/app$(id)',
+    '/usr/bin/app`id`'
+  ]) {
     const res = await executeLauncher(
       {
         kind: 'app',
@@ -416,14 +425,20 @@ test('Linux shell metacharacters are rejected during execution', async () => {
 test('SEC-02: website authorization policy, local/loopback restrictions, and URL validation', () => {
   // Unregistered websites rejected by default (allowUnregisteredWebsites: false).
   const unregPublic = resolveLauncher(
-    { type: 'launch', payload: { id: 'custom-web', kind: 'website', target: 'https://example.com' } },
+    {
+      type: 'launch',
+      payload: { id: 'custom-web', kind: 'website', target: 'https://example.com' }
+    },
     { config: baseConfig, discoveredApps: sampleDiscovered }
   );
   assert.equal(unregPublic.ok, false);
 
   // Configured private-LAN website is permitted when resolved via trusted configured ID.
   const configuredLan = resolveLauncher(
-    { type: 'launch', payload: { id: 'local-router', kind: 'website', target: 'http://192.168.1.1/' } },
+    {
+      type: 'launch',
+      payload: { id: 'local-router', kind: 'website', target: 'http://192.168.1.1/' }
+    },
     { config: baseConfig, discoveredApps: sampleDiscovered }
   );
   assert.equal(configuredLan.ok, true);
@@ -431,7 +446,10 @@ test('SEC-02: website authorization policy, local/loopback restrictions, and URL
   // When unregistered websites are enabled, public URLs pass while loopback/link-local/unspecified/private fail by default.
   const openWebConfig: ServerConfig = { ...baseConfig, allowUnregisteredWebsites: true };
   const allowedPublic = resolveLauncher(
-    { type: 'launch', payload: { id: 'custom-web', kind: 'website', target: 'https://example.com' } },
+    {
+      type: 'launch',
+      payload: { id: 'custom-web', kind: 'website', target: 'https://example.com' }
+    },
     { config: openWebConfig, discoveredApps: sampleDiscovered }
   );
   assert.equal(allowedPublic.ok, true);
@@ -463,14 +481,20 @@ test('SEC-02: website authorization policy, local/loopback restrictions, and URL
   };
   assert.equal(
     resolveLauncher(
-      { type: 'launch', payload: { id: 'lan-web', kind: 'website', target: 'http://192.168.1.50:8080' } },
+      {
+        type: 'launch',
+        payload: { id: 'lan-web', kind: 'website', target: 'http://192.168.1.50:8080' }
+      },
       { config: lanEnabledConfig, discoveredApps: sampleDiscovered }
     ).ok,
     true
   );
   assert.equal(
     resolveLauncher(
-      { type: 'launch', payload: { id: 'loop-web', kind: 'website', target: 'http://127.0.0.1:8080' } },
+      {
+        type: 'launch',
+        payload: { id: 'loop-web', kind: 'website', target: 'http://127.0.0.1:8080' }
+      },
       { config: lanEnabledConfig, discoveredApps: sampleDiscovered }
     ).ok,
     false
@@ -571,8 +595,13 @@ test('valid website launches open via platform handlers with shell: false', asyn
   if (!resolved.ok) return;
 
   assert.equal(
-    (await executeLauncher(resolved.launcher, { platform: 'win32', spawnFn: win.spawnFn, spawnObserveMs: 0 }))
-      .status,
+    (
+      await executeLauncher(resolved.launcher, {
+        platform: 'win32',
+        spawnFn: win.spawnFn,
+        spawnObserveMs: 0
+      })
+    ).status,
     'accepted'
   );
   assert.equal(win.calls[0].command, 'rundll32.exe');
@@ -580,8 +609,13 @@ test('valid website launches open via platform handlers with shell: false', asyn
   assert.equal(win.calls[0].options.shell, false);
 
   assert.equal(
-    (await executeLauncher(resolved.launcher, { platform: 'darwin', spawnFn: mac.spawnFn, spawnObserveMs: 0 }))
-      .status,
+    (
+      await executeLauncher(resolved.launcher, {
+        platform: 'darwin',
+        spawnFn: mac.spawnFn,
+        spawnObserveMs: 0
+      })
+    ).status,
     'accepted'
   );
   assert.equal(mac.calls[0].command, 'open');
@@ -589,8 +623,13 @@ test('valid website launches open via platform handlers with shell: false', asyn
   assert.equal(mac.calls[0].options.shell, false);
 
   assert.equal(
-    (await executeLauncher(resolved.launcher, { platform: 'linux', spawnFn: lin.spawnFn, spawnObserveMs: 0 }))
-      .status,
+    (
+      await executeLauncher(resolved.launcher, {
+        platform: 'linux',
+        spawnFn: lin.spawnFn,
+        spawnObserveMs: 0
+      })
+    ).status,
     'accepted'
   );
   assert.equal(lin.calls[0].command, 'xdg-open');
@@ -625,7 +664,14 @@ test('SEC-06: child-process sync throw, ENOENT, EACCES, immediate/delayed exits,
 
   const exit1 = createMockSpawn('exit1');
   const res3 = await executeLauncher(
-    { kind: 'app', id: 'mac', name: 'Missing', command: 'NoSuchApp.app', args: [], source: 'discovered' },
+    {
+      kind: 'app',
+      id: 'mac',
+      name: 'Missing',
+      command: 'NoSuchApp.app',
+      args: [],
+      source: 'discovered'
+    },
     { platform: 'darwin', spawnFn: exit1.spawnFn, spawnObserveMs: 50 }
   );
   assert.equal(res3.status, 'failed');
@@ -633,7 +679,14 @@ test('SEC-06: child-process sync throw, ENOENT, EACCES, immediate/delayed exits,
   // Delayed non-zero exit within observe window (e.g. open -a / xdg-open taking 80ms to fail).
   const delayed = createMockSpawn('delayed-exit1', 40);
   const res4 = await executeLauncher(
-    { kind: 'app', id: 'mac', name: 'Missing', command: 'NoSuchApp.app', args: [], source: 'discovered' },
+    {
+      kind: 'app',
+      id: 'mac',
+      name: 'Missing',
+      command: 'NoSuchApp.app',
+      args: [],
+      source: 'discovered'
+    },
     { platform: 'darwin', spawnFn: delayed.spawnFn, spawnObserveMs: 120 }
   );
   assert.equal(res4.status, 'failed');
@@ -712,10 +765,10 @@ test('SEC-05A: parses Linux .desktop Exec field codes (%i, %c, %k, %% and file c
     args: []
   });
 
-  assert.deepEqual(
-    parseDesktopExec('"/opt/My App/my-app" --flag="hello world" --pct=100%% %U'),
-    { command: '/opt/My App/my-app', args: ['--flag=hello world', '--pct=100%'] }
-  );
+  assert.deepEqual(parseDesktopExec('"/opt/My App/my-app" --flag="hello world" --pct=100%% %U'), {
+    command: '/opt/My App/my-app',
+    args: ['--flag=hello world', '--pct=100%']
+  });
 
   assert.deepEqual(
     parseDesktopExec('/usr/bin/app --arg="quoted \\"inner\\" \\\\slash" \\escaped\\ space %f'),
@@ -746,7 +799,10 @@ test('SEC-05A: parses Linux .desktop Exec field codes (%i, %c, %k, %% and file c
     ),
     {
       command: 'env',
-      args: ['BAMF_DESKTOP_FILE_HINT=/var/lib/snapd/desktop/applications/spotify.desktop', '/snap/bin/spotify']
+      args: [
+        'BAMF_DESKTOP_FILE_HINT=/var/lib/snapd/desktop/applications/spotify.desktop',
+        '/snap/bin/spotify'
+      ]
     }
   );
 
@@ -786,7 +842,11 @@ test('SEC-03: restricts Linux icon resolution and icon loading to approved roots
 
     const resolvedValid = resolveLinuxIconPath(validPng, { iconDirs: [approvedDir] });
     assert.equal(resolvedValid, fs.realpathSync(validPng));
-    assert.ok(iconPathToDataUri(validPng, { approvedRoots: [approvedDir] })?.startsWith('data:image/png;base64,'));
+    assert.ok(
+      iconPathToDataUri(validPng, { approvedRoots: [approvedDir] })?.startsWith(
+        'data:image/png;base64,'
+      )
+    );
 
     // Outside path & traversal rejected.
     assert.equal(resolveLinuxIconPath('/etc/secret.png', { iconDirs: [approvedDir] }), undefined);
@@ -800,7 +860,10 @@ test('SEC-03: restricts Linux icon resolution and icon loading to approved roots
 
     // Oversized & missing icons rejected without throwing.
     assert.equal(canLoadIcon(oversizedPng, { approvedRoots: [approvedDir] }), false);
-    assert.equal(resolveLinuxIconPath(path.join(approvedDir, 'missing.png'), { iconDirs: [approvedDir] }), undefined);
+    assert.equal(
+      resolveLinuxIconPath(path.join(approvedDir, 'missing.png'), { iconDirs: [approvedDir] }),
+      undefined
+    );
 
     // Symlink escape vs symlink inside approved root (using mock realpathSync so it runs deterministically on Windows/Linux).
     const symlinkInside = path.join(approvedDir, 'link-inside.png');

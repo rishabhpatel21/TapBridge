@@ -8,6 +8,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
+import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const ICON_OPTIONS: VectorIconSpec[] = [
   { set: 'Ionicons', name: 'logo-chrome', color: '#f7b500' },
   { set: 'Ionicons', name: 'logo-github', color: '#ffffff' },
@@ -77,50 +78,48 @@ export const IconPicker = ({ visible, onClose, onSelect }: Props) => {
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end'
-  },
-  sheet: {
-    backgroundColor: colors.panel,
-    borderTopLeftRadius: radius.xl,
-    borderTopRightRadius: radius.xl,
-    paddingBottom: spacing.xl
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 48,
-    height: 5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.outline,
-    marginTop: spacing.sm
-  },
-  header: {
-    padding: spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between'
-  },
-  title: {
-    ...typography.subtitle,
-    color: colors.textPrimary
-  },
-  grid: {
-    paddingHorizontal: spacing.lg
-  },
-  iconButton: {
-    flex: 1,
-    padding: spacing.sm
-  },
-  iconWrap: {
-    height: 54,
-    width: 54,
-    borderRadius: 16,
-    backgroundColor: colors.glass,
-    borderWidth: 1,
-    borderColor: colors.outlineStrong,
-    alignItems: 'center',
-    justifyContent: 'center'
-  }
+    backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.5)',
+      justifyContent: 'flex-end'
+    },
+    sheet: {
+      backgroundColor: colors.panel,
+      borderTopLeftRadius: radius.xl,
+      borderTopRightRadius: radius.xl,
+      paddingBottom: spacing.xl
+    },
+    handle: {
+      alignSelf: 'center',
+      width: 48,
+      height: 5,
+      borderRadius: radius.pill,
+      backgroundColor: colors.outline,
+      marginTop: spacing.sm
+    },
+    header: {
+      padding: spacing.lg,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between'
+    },
+    title: {
+      ...typography.subtitle,
+      color: colors.textPrimary
+    },
+    grid: {
+      paddingHorizontal: spacing.lg
+    },
+    iconButton: {
+      flex: 1,
+      padding: spacing.sm
+    },
+    iconWrap: {
+      height: 54,
+      width: 54,
+      borderRadius: 16,
+      ...neuRaisedStyle(colors),
+      alignItems: 'center',
+      justifyContent: 'center'
+    }
   });

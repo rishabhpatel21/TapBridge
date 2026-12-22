@@ -9,17 +9,25 @@
     "build:server": "npm --prefix ../pc-client run build",
     "build": "npm run build:server && tsc -p .",
     "test": "npm run build && node --test -r ts-node/register/transpile-only test/*.test.ts",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder",
+    "lint": "eslint .",
+    "format": "prettier --write \"src/**/*.{ts,js,cjs}\" \"test/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.{ts,js,cjs}\" \"test/**/*.ts\""
   },
   "dependencies": {
-    "electron": "^31.2.0",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^20.12.12",
+    "electron": "^31.2.0",
     "electron-builder": "^24.13.3",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
     "ts-node": "^10.9.2",
-    "typescript": "^5.4.2"
+    "typescript": "^5.4.2",
+    "typescript-eslint": "^8.76.0"
   },
   "build": {
     "appId": "com.tapbridge.desktop",
@@ -30,12 +38,21 @@
     "files": [
       "dist/**/*",
       "src/renderer/**/*",
+      "src/assets/**/*",
       "src/preload.js"
     ],
     "extraResources": [
       {
         "from": "../pc-client/dist",
         "to": "server/dist"
+      },
+      {
+        "from": "../pc-client/node_modules",
+        "to": "server/node_modules",
+        "filter": [
+          "ws/**/*",
+          "qrcode-terminal/**/*"
+        ]
       },
       {
         "from": "../pc-client/config.json",

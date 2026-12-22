@@ -32,9 +32,7 @@ export type ResolvedWebsiteLauncher = {
 
 export type ResolvedLauncher = ResolvedAppLauncher | ResolvedWebsiteLauncher;
 
-export type ResolveResult =
-  | { ok: true; launcher: ResolvedLauncher }
-  | { ok: false; error: string };
+export type ResolveResult = { ok: true; launcher: ResolvedLauncher } | { ok: false; error: string };
 
 export type LaunchResult = {
   status: LaunchOutcome;
@@ -105,7 +103,6 @@ const classifyHostname = (rawHost: string): NetworkClass => {
     const hexMapped = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
     if (hexMapped) {
       const hi = parseInt(hexMapped[1], 16);
-      const lo = parseInt(hexMapped[2], 16);
       return classifyIpv4Octets((hi >> 8) & 0xff, hi & 0xff);
     }
 
@@ -401,7 +398,8 @@ export const defaultResolveWindowsShortcut = (
           resolve({
             targetPath: typeof parsed.targetPath === 'string' ? parsed.targetPath : '',
             arguments: typeof parsed.arguments === 'string' ? parsed.arguments : '',
-            workingDirectory: typeof parsed.workingDirectory === 'string' ? parsed.workingDirectory : ''
+            workingDirectory:
+              typeof parsed.workingDirectory === 'string' ? parsed.workingDirectory : ''
           });
         } catch {
           resolve(null);
@@ -489,7 +487,10 @@ const spawnDetachedSafe = (
         if (spawned) {
           settle(successResult());
         } else {
-          settle({ status: 'failed', message: `Shell delegation exited with code ${code ?? 'unknown'}` });
+          settle({
+            status: 'failed',
+            message: `Shell delegation exited with code ${code ?? 'unknown'}`
+          });
         }
         return;
       }
@@ -584,7 +585,11 @@ const executeWindowsApp = async (
     }
     const resolved = await resolveShortcut(command);
     if (!resolved) {
-      return { status: 'failed', code: 'ENOENT', message: `Failed to resolve shortcut: ${command}` };
+      return {
+        status: 'failed',
+        code: 'ENOENT',
+        message: `Failed to resolve shortcut: ${command}`
+      };
     }
     if (!resolved.targetPath) {
       return spawnDetachedSafe(
@@ -602,7 +607,11 @@ const executeWindowsApp = async (
       return { status: 'failed', message: 'Invalid shortcut target path' };
     }
     if (!path.win32.isAbsolute(targetPath) || !existsSync(targetPath)) {
-      return { status: 'failed', code: 'ENOENT', message: `Shortcut target not found: ${targetPath}` };
+      return {
+        status: 'failed',
+        code: 'ENOENT',
+        message: `Shortcut target not found: ${targetPath}`
+      };
     }
     if (isShellInvocation(targetPath, [])) {
       return { status: 'failed', message: 'Shell interpreter shortcut targets are not allowed' };
@@ -724,7 +733,8 @@ export const executeLauncher = async (
   if (launcher.kind === 'website') {
     const validated = validateWebsiteUrl(launcher.url, {
       allowLoopback: launcher.source === 'config',
-      allowPrivateNetwork: launcher.source === 'config' || Boolean(deps.allowPrivateNetworkWebsites),
+      allowPrivateNetwork:
+        launcher.source === 'config' || Boolean(deps.allowPrivateNetworkWebsites),
       allowLinkLocal: launcher.source === 'config',
       allowUnspecified: launcher.source === 'config'
     });

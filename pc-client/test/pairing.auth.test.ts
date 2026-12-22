@@ -13,7 +13,13 @@ import { DeviceRegistry } from '../src/deviceRegistry';
 import { PairingManager, PROTOCOL_VERSION } from '../src/pairingManager';
 import { normalizeClientIp } from '../src/authMiddleware';
 import { executeLauncher } from '../src/launcher';
-import { computeSpkiPin, formatFingerprint, generateSelfSignedTlsIdentity, loadOrCreateTlsIdentity } from '../src/tlsIdentity';
+import {
+  computeSpkiPin,
+  formatFingerprint,
+  generateSelfSignedTlsIdentity,
+  loadOrCreateTlsIdentity
+} from '../src/tlsIdentity';
+import { computeCodeProof } from '../src/codePairing';
 import { ServerConfig, ServerMessage } from '../src/types';
 
 const makeTestConfig = (overrides: Partial<ServerConfig> = {}): ServerConfig => ({
@@ -28,8 +34,16 @@ const makeTestConfig = (overrides: Partial<ServerConfig> = {}): ServerConfig => 
   ...overrides
 });
 
-const computeProof = (credential: string, nonce: string, deviceId: string, certFingerprint: string) =>
-  crypto.createHmac('sha256', credential).update(`${nonce}|${deviceId}|${certFingerprint}`).digest('hex');
+const computeProof = (
+  credential: string,
+  nonce: string,
+  deviceId: string,
+  certFingerprint: string
+) =>
+  crypto
+    .createHmac('sha256', credential)
+    .update(`${nonce}|${deviceId}|${certFingerprint}`)
+    .digest('hex');
 
 const connectPinnedWss = (url: string, certPem: string, expectedFingerprint: string) =>
   new Promise<{ ws: WebSocket; messages: ServerMessage[] }>((resolve, reject) => {
@@ -42,7 +56,9 @@ const connectPinnedWss = (url: string, certPem: string, expectedFingerprint: str
         if (!raw) return new Error('Missing server certificate');
         const actual = formatFingerprint(raw);
         if (actual !== expectedFingerprint) {
-          return new Error(`Certificate fingerprint mismatch: ${actual} !== ${expectedFingerprint}`);
+          return new Error(
+            `Certificate fingerprint mismatch: ${actual} !== ${expectedFingerprint}`
+          );
         }
         return undefined;
       }
@@ -226,7 +242,12 @@ test('DeviceRegistry supports listing without secrets, rename, credential rotati
 
     const proof1 = computeProof(credential, 'nonce-1', device.deviceId, 'FP');
     assert.equal(
-      registry.verifyProof({ deviceId: device.deviceId, nonce: 'nonce-1', certFingerprint: 'FP', proofHex: proof1 }).ok,
+      registry.verifyProof({
+        deviceId: device.deviceId,
+        nonce: 'nonce-1',
+        certFingerprint: 'FP',
+        proofHex: proof1
+      }).ok,
       true
     );
 
@@ -235,12 +256,22 @@ test('DeviceRegistry supports listing without secrets, rename, credential rotati
     assert.equal(rotated.device.credentialVersion, 2);
     // Previous credential immediately fails verification.
     assert.equal(
-      registry.verifyProof({ deviceId: device.deviceId, nonce: 'nonce-1', certFingerprint: 'FP', proofHex: proof1 }).ok,
+      registry.verifyProof({
+        deviceId: device.deviceId,
+        nonce: 'nonce-1',
+        certFingerprint: 'FP',
+        proofHex: proof1
+      }).ok,
       false
     );
     const proof2 = computeProof(rotated.credential, 'nonce-2', device.deviceId, 'FP');
     assert.equal(
-      registry.verifyProof({ deviceId: device.deviceId, nonce: 'nonce-2', certFingerprint: 'FP', proofHex: proof2 }).ok,
+      registry.verifyProof({
+        deviceId: device.deviceId,
+        nonce: 'nonce-2',
+        certFingerprint: 'FP',
+        proofHex: proof2
+      }).ok,
       true
     );
 
@@ -270,7 +301,12 @@ test('DeviceRegistry supports listing without secrets, rename, credential rotati
 
     const proof3 = computeProof(repaired.credential, 'nonce-4', repaired.device.deviceId, 'FP');
     assert.equal(
-      registry.verifyProof({ deviceId: repaired.device.deviceId, nonce: 'nonce-4', certFingerprint: 'FP', proofHex: proof3 }).ok,
+      registry.verifyProof({
+        deviceId: repaired.device.deviceId,
+        nonce: 'nonce-4',
+        certFingerprint: 'FP',
+        proofHex: proof3
+      }).ok,
       true
     );
 
@@ -301,7 +337,11 @@ test('End-to-end wss:// pairing, pinned cert verification, launch, and live revo
     disableAutoRefresh: true,
     quiet: true,
     discoverAppsFn: async () => [
-      { id: 'calc-1', name: 'Calculator', target: 'shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App' }
+      {
+        id: 'calc-1',
+        name: 'Calculator',
+        target: 'shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'
+      }
     ],
     executeLauncherFn: async (launcher) => {
       executedCommands.push(launcher.kind === 'app' ? launcher.command : launcher.url);
@@ -377,7 +417,11 @@ test('End-to-end wss:// pairing, pinned cert verification, launch, and live revo
       sessionId: sid
     });
     assert.equal(approveRes.ok, true);
-    const completeMsg = await waitForMessageType(pairConn.ws, pairConn.messages, 'pairing.complete');
+    const completeMsg = await waitForMessageType(
+      pairConn.ws,
+      pairConn.messages,
+      'pairing.complete'
+    );
     const { deviceId, credential } = completeMsg.payload;
     pairConn.ws.close();
 
@@ -477,7 +521,9 @@ test('Rejects unauthenticated connection after authTimeoutMs and enforces connec
     const idleWs = new WebSocket(url);
     const msgs: ServerMessage[] = [];
     idleWs.on('message', (raw) => msgs.push(JSON.parse(raw.toString()) as ServerMessage));
-    const closeCode = await new Promise<number>((resolve) => idleWs.once('close', (code) => resolve(code)));
+    const closeCode = await new Promise<number>((resolve) =>
+      idleWs.once('close', (code) => resolve(code))
+    );
     assert.equal(closeCode, 1008);
     assert.ok(msgs.some((m) => m.type === 'auth.failed' && m.payload.code === 'timeout'));
 
@@ -489,7 +535,9 @@ test('Rejects unauthenticated connection after authTimeoutMs and enforces connec
       new Promise((r) => c2.once('open', r))
     ]);
     const c3 = new WebSocket(url);
-    const c3Close = await new Promise<number>((resolve) => c3.once('close', (code) => resolve(code)));
+    const c3Close = await new Promise<number>((resolve) =>
+      c3.once('close', (code) => resolve(code))
+    );
     assert.equal(c3Close, 1008);
     c1.close();
     c2.close();
@@ -616,7 +664,11 @@ test('AUD-01/AUD-03: blocks async launch execution if revoked mid-flight, cancel
     // Pairing socket disconnecting during pending_approval must auto-cancel session.
     server.handleControlRequest({ requestId: 'p1', action: 'pairing.start' });
     const qrUrl = new URL(server.pairingManager.getStatus().qrPayload!);
-    const pairConn = await connectPinnedWss(wssUrl, server.tlsIdentity.certPem, server.tlsIdentity.certFingerprint);
+    const pairConn = await connectPinnedWss(
+      wssUrl,
+      server.tlsIdentity.certPem,
+      server.tlsIdentity.certFingerprint
+    );
     pairConn.ws.send(
       JSON.stringify({
         type: 'pairing.request',
@@ -644,7 +696,11 @@ test('AUD-01/AUD-03: blocks async launch execution if revoked mid-flight, cancel
       platform: 'android',
       deviceFingerprint: 'fp-toctou'
     });
-    const authConn = await connectPinnedWss(wssUrl, server.tlsIdentity.certPem, server.tlsIdentity.certFingerprint);
+    const authConn = await connectPinnedWss(
+      wssUrl,
+      server.tlsIdentity.certPem,
+      server.tlsIdentity.certFingerprint
+    );
     const ch = await waitForMessageType(authConn.ws, authConn.messages, 'auth.challenge');
     authConn.ws.send(
       JSON.stringify({
@@ -652,7 +708,12 @@ test('AUD-01/AUD-03: blocks async launch execution if revoked mid-flight, cancel
         payload: {
           deviceId: device.deviceId,
           nonce: ch.payload.nonce,
-          proof: computeProof(credential, ch.payload.nonce, device.deviceId, server.tlsIdentity.spkiPin)
+          proof: computeProof(
+            credential,
+            ch.payload.nonce,
+            device.deviceId,
+            server.tlsIdentity.spkiPin
+          )
         }
       })
     );
@@ -661,7 +722,11 @@ test('AUD-01/AUD-03: blocks async launch execution if revoked mid-flight, cancel
     // Send launch (which awaits discoverWaiting), revoke device mid-flight, then release discovery.
     authConn.ws.send(JSON.stringify({ type: 'launch', payload: { id: 'vscode', kind: 'app' } }));
     await new Promise((r) => setTimeout(r, 20));
-    server.handleControlRequest({ requestId: 'rev-1', action: 'devices.revoke', deviceId: device.deviceId });
+    server.handleControlRequest({
+      requestId: 'rev-1',
+      action: 'devices.revoke',
+      deviceId: device.deviceId
+    });
     releaseDiscover();
     await new Promise((r) => setTimeout(r, 40));
     assert.equal(executedCount, 0);
@@ -697,7 +762,10 @@ test('TLS identity refreshes SANs on LAN IP change while preserving SPKI pin and
     assert.ok(/IP Address:fd00(:0)+:12/i.test(x2.subjectAltName ?? ''));
     assert.equal(second.spkiPin, first.spkiPin);
     assert.equal(second.pcId, first.pcId);
-    assert.equal(second.spkiPin, computeSpkiPin(x2.publicKey.export({ type: 'spki', format: 'der' })));
+    assert.equal(
+      second.spkiPin,
+      computeSpkiPin(x2.publicKey.export({ type: 'spki', format: 'der' }))
+    );
 
     // Key rotation without reusing private key produces a distinct SPKI pin.
     const rotated = generateSelfSignedTlsIdentity({ pcName: 'WorkPC', ips: ['192.168.1.99'] });
@@ -868,7 +936,10 @@ test('Instrumented TLS server blocks SPKI mismatch, rogue trusted cert, SAN mism
   });
 
   // 4. Rogue cert trusted by CA store but wrong SPKI pin is rejected before HTTP upgrade
-  const rogueTrusted = generateSelfSignedTlsIdentity({ pcName: 'RogueTrusted', ips: ['127.0.0.1'] });
+  const rogueTrusted = generateSelfSignedTlsIdentity({
+    pcName: 'RogueTrusted',
+    ips: ['127.0.0.1']
+  });
   await withInstrumentedWss(rogueTrusted, async ({ url, getCounters }) => {
     const res = await hostPinConn(url, {
       caPem: rogueTrusted.certPem,
@@ -931,4 +1002,85 @@ test('Instrumented TLS server blocks SPKI mismatch, rogue trusted cert, SAN mism
     assert.equal(res.code, 'CERT_NOT_YET_VALID');
     assert.deepEqual(getCounters(), { upgrades: 0, wsConnections: 0, receivedMessages: 0 });
   });
+});
+
+test('Pairing with a typed code over wss:// ends in owner approval and a device credential', async () => {
+  const server = createTapBridgeServer({
+    config: makeTestConfig(),
+    host: '127.0.0.1',
+    port: 0,
+    ephemeralSecrets: true,
+    disableAutoRefresh: true,
+    quiet: true,
+    discoverAppsFn: async () => []
+  });
+  try {
+    await new Promise<void>((resolve) => {
+      if (server.wss.address()) resolve();
+      else server.wss.once('listening', () => resolve());
+    });
+    const addr = server.wss.address();
+    assert.ok(addr && typeof addr === 'object');
+    const url = `wss://127.0.0.1:${addr.port}`;
+    const fingerprint = server.tlsIdentity.certFingerprint;
+
+    // No code is showing yet, so a phone gets a plain refusal.
+    const early = await connectPinnedWss(url, server.tlsIdentity.certPem, fingerprint);
+    early.ws.send(JSON.stringify({ type: 'pairing.code_start' }));
+    const refused = await waitForMessageType(early.ws, early.messages, 'error');
+    assert.equal(refused.payload.code, 'no_code_session');
+    early.ws.close();
+
+    server.handleControlRequest({ requestId: 'c1', action: 'pairing.start' });
+    const code = server.pairingManager.getStatus().pairingCode!;
+    assert.match(code, /^[A-Z0-9]{8}$/);
+
+    const conn = await connectPinnedWss(url, server.tlsIdentity.certPem, fingerprint);
+    conn.ws.send(JSON.stringify({ type: 'pairing.code_start' }));
+    const params = await waitForMessageType(conn.ws, conn.messages, 'pairing.code_params');
+
+    // A request carrying a proof for the wrong code is refused.
+    const deviceFingerprint = 'client-fp-code-1';
+    const send = (usedCode: string) =>
+      conn.ws.send(
+        JSON.stringify({
+          type: 'pairing.code_request',
+          payload: {
+            protocolVersion: PROTOCOL_VERSION,
+            sessionId: params.payload.sessionId,
+            proof: computeCodeProof({
+              code: usedCode,
+              saltHex: params.payload.salt,
+              iterations: params.payload.iterations,
+              spkiPin: server.tlsIdentity.spkiPin,
+              sessionId: params.payload.sessionId,
+              deviceFingerprint
+            }),
+            deviceName: 'Pixel 9 Pro',
+            devicePlatform: 'android',
+            deviceFingerprint
+          }
+        })
+      );
+    send(code === 'AAAAAAAA' ? 'CCCCCCCC' : 'AAAAAAAA');
+    const wrong = await waitForMessageType(conn.ws, conn.messages, 'error');
+    assert.equal(wrong.payload.code, 'invalid_code');
+
+    send(code);
+    const pending = await waitForMessageType(conn.ws, conn.messages, 'pairing.status');
+    assert.equal(pending.payload.state, 'pending_approval');
+
+    const approved = server.handleControlRequest({
+      requestId: 'c2',
+      action: 'pairing.approve',
+      sessionId: params.payload.sessionId
+    });
+    assert.equal(approved.ok, true);
+    const complete = await waitForMessageType(conn.ws, conn.messages, 'pairing.complete');
+    assert.equal(complete.payload.spkiPin, server.tlsIdentity.spkiPin);
+    assert.ok(complete.payload.credential.length > 20);
+    conn.ws.close();
+  } finally {
+    await server.close();
+  }
 });

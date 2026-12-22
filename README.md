@@ -50,10 +50,26 @@ npx expo run:ios
 npx expo start --dev-client
 ```
 
+### Cloud builds with EAS (no Android SDK needed)
+
+TapBridge uses a native TLS-pinning module, so it cannot run in Expo Go. Besides the local Dev Client above, you can build installable apps in Expo's cloud with `mobile/eas.json`:
+
+```bash
+npm install -g eas-cli
+eas login
+cd mobile
+eas init                                              # first time only: links the project to your Expo account
+eas build --platform android --profile preview        # installable APK for testing
+eas build --platform android --profile development    # Dev Client APK (live reload)
+eas build --platform android --profile production     # AAB for Google Play
+```
+
+When the build finishes, open the link EAS prints on your phone to download and install the APK. iOS builds need a paid Apple Developer account. Pairing still requires the phone and PC to be on the same network.
+
 ## Pairing & Authentication Workflow
 
 1. Open **TapBridge Desktop** and go to **Pair New Device** -> click **Generate Pairing QR**.
-2. Open **TapBridge Mobile** -> tap **Scan Pairing QR** (or **Manual Pair** -> paste `tapbridge://pair?v=2&...` URI).
+2. Open **TapBridge Mobile** -> tap **Scan Pairing QR** (no camera? Choose **Can't scan?** on both sides, then type the last number of the PC address and the code).
 3. Mobile verifies the PC identity & TLS certificate fingerprint (`fp`) embedded in the 2-minute single-use QR payload and submits an approval request.
 4. On **TapBridge Desktop**, verify the device name/platform/fingerprint in the incoming approval modal and click **Approve** (or **Reject**).
 5. The PC issues a unique per-device credential, which Mobile stores in OS **SecureStore** (Android Keystore / iOS Keychain). Subsequent connections use HMAC-SHA256 challenge-response authentication.
@@ -68,7 +84,6 @@ npx expo start --dev-client
 ```json
 {
   "port": 5050,
-  "allowUnregistered": false,
   "allowUnregisteredWebsites": false,
   "pairingEnabled": true,
   "pairingTtlMs": 120000,
@@ -79,6 +94,7 @@ npx expo start --dev-client
 
 Key options (`ServerConfig`):
 - `port`: WebSocket server listening port (default `5050`).
+- `allowUnregisteredWebsites`: Allow websites that are not listed in `launchers` (arbitrary application targets are always disabled).
 - `pairingEnabled`: Enables or disables new pairing sessions cleanly.
 - `pairingTtlMs`: QR pairing session lifetime in milliseconds (`30000`–`600000`, default `120000` / 2 minutes).
 - `insecureDevTransport`: Must remain `false` for encrypted `wss://`. Set `true` (or env `TAPBRIDGE_DEV_INSECURE_WS=1`) **only** for explicit local `ws://` development when self-signed cert installation on mobile is impractical.

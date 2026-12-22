@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { ComponentProps } from 'react';
 import { Image, StyleSheet } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-icons';
@@ -17,17 +17,37 @@ export const Icon = ({ icon, size }: { icon: IconSpec; size: number }) => {
         return null;
       }
     }
-    return <Image source={{ uri: icon.uri }} style={[styles.image, { width: size, height: size }]} />;
+    return (
+      <Image source={{ uri: icon.uri }} style={[styles.image, { width: size, height: size }]} />
+    );
   }
 
   switch (icon.set) {
     case 'MaterialCommunityIcons':
-      return <MaterialCommunityIcons name={icon.name as any} size={size} color={icon.color} />;
+      return (
+        <MaterialCommunityIcons
+          name={icon.name as ComponentProps<typeof MaterialCommunityIcons>['name']}
+          size={size}
+          color={icon.color}
+        />
+      );
     case 'FontAwesome5':
-      return <FontAwesome5 name={icon.name as any} size={size} color={icon.color} />;
+      return (
+        <FontAwesome5
+          name={icon.name as ComponentProps<typeof FontAwesome5>['name']}
+          size={size}
+          color={icon.color}
+        />
+      );
     case 'Ionicons':
     default:
-      return <Ionicons name={icon.name as any} size={size} color={icon.color} />;
+      return (
+        <Ionicons
+          name={icon.name as ComponentProps<typeof Ionicons>['name']}
+          size={size}
+          color={icon.color}
+        />
+      );
   }
 };
 

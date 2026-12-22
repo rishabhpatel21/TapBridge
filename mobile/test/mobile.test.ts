@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { parsePairingQr } from '../src/services/qrParser';
+import { describePcTrust } from '../src/services/pcTrust';
 import { hmacSha256Hex } from '../src/services/cryptoHmac';
-import { createSecureCredentialStore, SecureStoreBackend } from '../src/services/secureCredentialStore';
+import {
+  createSecureCredentialStore,
+  SecureStoreBackend
+} from '../src/services/secureCredentialStore';
 import {
   AsyncStorageBackend,
   createSavedPcsStore,
@@ -12,6 +16,11 @@ import {
 } from '../src/services/savedPcsStore';
 import { startPairingWithPc } from '../src/services/pairingService';
 import {
+  reconnectDelayMs,
+  RECONNECT_MAX_DELAY_MS,
+  shouldResumeOnForeground
+} from '../src/services/reconnectPolicy';
+import {
   createSecureWebSocketClient,
   formatWebSocketUrl,
   SecureWebSocketClient,
@@ -19,6 +28,17 @@ import {
 } from '../src/services/secureWebSocket';
 import type { NativeTlsWsEvents } from '../modules/tapbridge-tls-ws/src';
 import { PairingProgressStep, PairingQrPayload, SecureSocketError } from '../src/types/pairing';
+
+import {
+  filterByCategory,
+  itemCategory,
+  mergeCategoryOrder,
+  searchItems
+} from '../src/services/launcherCategories';
+import { buildAppRows, filterApps } from '../src/services/appPickerList';
+import { formatFingerprint } from '../src/services/fingerprint';
+import { formatRelativeTime } from '../src/services/relativeTime';
+import type { LauncherItem } from '../src/types/launcher';
 
 const SAMPLE_SPKI_PIN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
@@ -165,7 +185,10 @@ test('parsePairingQr validates v3 SPKI URIs and rejects legacy, tampered, or ins
   if (!expired.ok) assert.equal(expired.code, 'expired');
 
   // Authority injection rejected
-  const authInject = parsePairingQr(validUri.replace('ip=192.168.1.25', 'ip=evil@192.168.1.25'), now);
+  const authInject = parsePairingQr(
+    validUri.replace('ip=192.168.1.25', 'ip=evil@192.168.1.25'),
+    now
+  );
   assert.equal(authInject.ok, false);
 
   // Plaintext ws:// rejected when disallowed
@@ -394,7 +417,11 @@ test('startPairingWithPc enforces native TLS verification before sending credent
   }
 
   // 2. Native TLS handshake errors block before any credentials/pairing messages are sent
-  for (const code of ['CERTIFICATE_PIN_MISMATCH', 'CERTIFICATE_EXPIRED', 'HOSTNAME_MISMATCH'] as const) {
+  for (const code of [
+    'CERTIFICATE_PIN_MISMATCH',
+    'CERTIFICATE_EXPIRED',
+    'HOSTNAME_MISMATCH'
+  ] as const) {
     const credStore = createSecureCredentialStore(makeMemorySecureStore());
     const pcStore = createSavedPcsStore(makeMemoryAsyncStorage(), credStore);
     const socket = new MockSecureSocket();
@@ -482,11 +509,18 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
   assert.equal(formatWebSocketUrl('wss', 'fd00::12', 8443), 'wss://[fd00::12]:8443');
   assert.equal(formatWebSocketUrl('wss', '[::1]', 8443), 'wss://[::1]:8443');
 
-  type AnyListener = (ev: { connectionId: string; code?: string | number; message?: string; reason?: string; data?: string }) => void;
+  type AnyListener = (ev: {
+    connectionId: string;
+    code?: string | number;
+    message?: string;
+    reason?: string;
+    data?: string;
+  }) => void;
   const listeners = new Map<keyof NativeTlsWsEvents, Set<AnyListener>>();
   let removedCount = 0;
 
   setNativeTlsWsModuleForTest({
+    probeCertificate: () => {},
     connect: (connectionId: string) => {
       queueMicrotask(() => {
         for (const fn of listeners.get('onError') ?? []) {
@@ -496,10 +530,7 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
     },
     send: () => false,
     close: () => {},
-    addListener: <K extends keyof NativeTlsWsEvents>(
-      event: K,
-      listener: NativeTlsWsEvents[K]
-    ) => {
+    addListener: <K extends keyof NativeTlsWsEvents>(event: K, listener: NativeTlsWsEvents[K]) => {
       const set = listeners.get(event) ?? new Set<AnyListener>();
       const wrapped = listener as AnyListener;
       set.add(wrapped);
@@ -533,5 +564,294 @@ test('formatWebSocketUrl brackets IPv6 literals and NativePinnedWebSocketClient 
     assert.equal(removedCount, 4);
   } finally {
     setNativeTlsWsModuleForTest(null);
+  }
+});
+
+test('reconnectDelayMs doubles per attempt and caps at the maximum', () => {
+  assert.equal(reconnectDelayMs(0), 1_000);
+  assert.equal(reconnectDelayMs(1), 2_000);
+  assert.equal(reconnectDelayMs(3), 8_000);
+  assert.equal(reconnectDelayMs(20), RECONNECT_MAX_DELAY_MS);
+});
+
+test('reconnectDelayMs treats invalid attempts as the first attempt', () => {
+  assert.equal(reconnectDelayMs(-4), 1_000);
+  assert.equal(reconnectDelayMs(Number.NaN), 1_000);
+});
+
+test('shouldResumeOnForeground only fires on a background-to-active change while unauthenticated', () => {
+  const base = {
+    appState: 'active',
+    previousAppState: 'background',
+    wantsConnection: true,
+    authenticated: false
+  };
+  assert.equal(shouldResumeOnForeground(base), true);
+  assert.equal(shouldResumeOnForeground({ ...base, previousAppState: 'active' }), false);
+  assert.equal(shouldResumeOnForeground({ ...base, appState: 'background' }), false);
+  assert.equal(shouldResumeOnForeground({ ...base, wantsConnection: false }), false);
+  assert.equal(shouldResumeOnForeground({ ...base, authenticated: true }), false);
+});
+
+const makeItem = (id: string, category?: LauncherItem['category']): LauncherItem => ({
+  id,
+  name: id,
+  kind: 'app',
+  target: id,
+  icon: { set: 'Ionicons', name: 'apps', color: '#fff' },
+  category
+});
+
+test('items without a category belong to Work', () => {
+  assert.equal(itemCategory(makeItem('a')), 'work');
+  assert.equal(itemCategory({ ...makeItem('a'), category: 'bogus' as never }), 'work');
+  assert.deepEqual(
+    filterByCategory([makeItem('a'), makeItem('b', 'games')], 'work').map((i) => i.id),
+    ['a']
+  );
+});
+
+test('reordering one category keeps other categories in place', () => {
+  const all = [
+    makeItem('w1', 'work'),
+    makeItem('g1', 'games'),
+    makeItem('w2', 'work'),
+    makeItem('m1', 'media')
+  ];
+  const merged = mergeCategoryOrder(all, [all[2], all[0]], 'work');
+  assert.deepEqual(
+    merged.map((i) => i.id),
+    ['w2', 'g1', 'w1', 'm1']
+  );
+});
+
+test('search matches name or target across categories and ignores case', () => {
+  const all = [
+    { ...makeItem('Chrome', 'work'), target: '/usr/bin/chrome' },
+    { ...makeItem('Spotify', 'media'), target: 'spotify' }
+  ];
+  assert.deepEqual(
+    searchItems(all, ' SPOT ').map((i) => i.id),
+    ['Spotify']
+  );
+  assert.deepEqual(
+    searchItems(all, 'bin/chr').map((i) => i.id),
+    ['Chrome']
+  );
+  assert.equal(searchItems(all, '   ').length, 2);
+  assert.equal(searchItems(all, 'zzz').length, 0);
+});
+
+const pickerApps = [
+  { id: 'z', name: 'Zoom', target: 'zoom' },
+  { id: 'a', name: 'arc', target: '/opt/arc' },
+  { id: '1', name: '1Password', target: 'op' },
+  { id: 'c', name: 'Chrome', target: 'chrome' }
+];
+
+test('app picker groups apps alphabetically with a hash group last', () => {
+  const rows = buildAppRows(pickerApps);
+  assert.deepEqual(
+    rows.map((r) => (r.kind === 'header' ? r.letter : r.app.id)),
+    ['A', 'a', 'C', 'c', 'Z', 'z', '#', '1']
+  );
+});
+
+test('app picker filters by query, running and added state', () => {
+  const added = new Set(['c']);
+  const running = new Set(['z', 'c']);
+  assert.deepEqual(
+    filterApps(pickerApps, 'ARC', 'all', added, running).map((a) => a.id),
+    ['a']
+  );
+  assert.deepEqual(
+    filterApps(pickerApps, '', 'running', added, running).map((a) => a.id),
+    ['z', 'c']
+  );
+  assert.deepEqual(
+    filterApps(pickerApps, '', 'added', added, running).map((a) => a.id),
+    ['c']
+  );
+  assert.deepEqual(
+    filterApps(pickerApps, '', 'new', added, running).map((a) => a.id),
+    ['z', 'a', '1']
+  );
+});
+
+test('formatFingerprint shortens a fingerprint for display', () => {
+  assert.equal(formatFingerprint('a4:9f:12:7c:88:1d:00:ff'), 'A4 9F 12 7C · 88 1D');
+  assert.equal(formatFingerprint('a49f'), 'A4 9F');
+  assert.equal(formatFingerprint(undefined), 'Not available');
+});
+
+test('formatRelativeTime describes elapsed time', () => {
+  const now = 1_000_000_000;
+  assert.equal(formatRelativeTime(now - 10_000, now), 'just now');
+  assert.equal(formatRelativeTime(now - 2 * 60_000, now), '2 minutes ago');
+  assert.equal(formatRelativeTime(now - 60 * 60_000, now), '1 hour ago');
+  assert.equal(formatRelativeTime(now - 3 * 86_400_000, now), '3 days ago');
+  assert.equal(formatRelativeTime(null, now), 'a while ago');
+});
+
+test('describePcTrust gives a plain label without exposing pin or address', () => {
+  assert.deepEqual(describePcTrust({ useTls: true, spkiPin: 'abc' }), {
+    label: 'Secure',
+    tone: 'success'
+  });
+  assert.deepEqual(describePcTrust({ useTls: true, spkiPin: '' }), {
+    label: 'Re-pair needed',
+    tone: 'danger'
+  });
+  assert.deepEqual(describePcTrust({ useTls: false, spkiPin: 'abc' }), {
+    label: 'Not encrypted (dev)',
+    tone: 'warning'
+  });
+});
+
+const codeModeQr = (): PairingQrPayload =>
+  sampleQr({
+    pcId: '',
+    pcName: 'your PC',
+    spkiPin: '',
+    certFingerprint: '',
+    sessionId: '',
+    challenge: ''
+  });
+
+test('pairing with a code probes the PC pin, pins to it and sends a proof bound to it', async () => {
+  const credStore = createSecureCredentialStore(makeMemorySecureStore());
+  const pcStore = createSavedPcsStore(makeMemoryAsyncStorage(), credStore);
+  const socket = new MockSecureSocket();
+  const steps: PairingProgressStep[] = [];
+  const probed: string[] = [];
+
+  const handle = startPairingWithPc(
+    {
+      qr: codeModeQr(),
+      code: 'K7M39QXP',
+      deviceName: 'Pixel',
+      devicePlatform: 'android',
+      onStep: (s) => steps.push(s)
+    },
+    {
+      probePin: async (host, port) => {
+        probed.push(`${host}:${port}`);
+        return { ok: true, spkiPin: SAMPLE_SPKI_PIN };
+      },
+      createSocket: (opts) => {
+        assert.equal(opts.expectedPin, SAMPLE_SPKI_PIN);
+        return socket;
+      },
+      credStore,
+      pcStore
+    }
+  );
+
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(probed, ['192.168.1.42:5050']);
+  socket.emitOpen();
+  socket.emitMessage({
+    type: 'connection.status',
+    payload: {
+      state: 'connected',
+      pcId: 'pc-learned',
+      pcName: 'Studio Desktop',
+      certFingerprint: 'AA:BB',
+      spkiPin: SAMPLE_SPKI_PIN,
+      pinFormat: 'spki-sha256',
+      protocolVersion: 3,
+      transport: 'wss'
+    }
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(JSON.parse(socket.sent[0]).type, 'pairing.code_start');
+
+  socket.emitMessage({
+    type: 'pairing.code_params',
+    payload: { sessionId: 'sess-code', salt: '00112233445566778899aabbccddeeff', iterations: 20 }
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  const request = JSON.parse(socket.sent[1]);
+  assert.equal(request.type, 'pairing.code_request');
+  assert.equal(request.payload.sessionId, 'sess-code');
+  const key = crypto.pbkdf2Sync(
+    'K7M39QXP',
+    Buffer.from('00112233445566778899aabbccddeeff', 'hex'),
+    20,
+    32,
+    'sha256'
+  );
+  const expected = crypto
+    .createHmac('sha256', key)
+    .update(
+      ['tapbridge-code-v1', SAMPLE_SPKI_PIN, 'sess-code', request.payload.deviceFingerprint].join(
+        '|'
+      )
+    )
+    .digest('hex');
+  assert.equal(request.payload.proof, expected);
+  assert.equal(JSON.stringify(request).includes('K7M39QXP'), false, 'the code is never sent');
+
+  socket.emitMessage({
+    type: 'pairing.complete',
+    payload: {
+      sessionId: 'sess-code',
+      deviceId: 'dev-1',
+      credential: 'secret-credential-xyz',
+      pcId: 'pc-learned',
+      pcName: 'Studio Desktop',
+      certFingerprint: 'AA:BB',
+      spkiPin: SAMPLE_SPKI_PIN,
+      pinFormat: 'spki-sha256',
+      protocolVersion: 3
+    }
+  });
+  const result = await handle.promise;
+  assert.equal(result.ok, true);
+  const saved = await pcStore.loadSavedPcs();
+  assert.equal(saved[0]?.pcId, 'pc-learned');
+});
+
+test('pairing with a code fails closed when the pin cannot be read or the PC answers with another pin', async () => {
+  {
+    const handle = startPairingWithPc(
+      { qr: codeModeQr(), code: 'K7M39QXP', deviceName: 'P', devicePlatform: 'android' },
+      {
+        probePin: async () => ({ ok: false, message: 'no native module' }),
+        createSocket: () => {
+          throw new Error('must not connect without a pin');
+        }
+      }
+    );
+    const result = await handle.promise;
+    assert.equal(result.ok, false);
+  }
+  {
+    const socket = new MockSecureSocket();
+    const handle = startPairingWithPc(
+      { qr: codeModeQr(), code: 'K7M39QXP', deviceName: 'P', devicePlatform: 'android' },
+      {
+        probePin: async () => ({ ok: true, spkiPin: SAMPLE_SPKI_PIN }),
+        createSocket: () => socket
+      }
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    socket.emitOpen();
+    socket.emitMessage({
+      type: 'connection.status',
+      payload: {
+        state: 'connected',
+        pcId: 'pc-x',
+        pcName: 'X',
+        certFingerprint: 'AA',
+        spkiPin: 'Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYg==',
+        pinFormat: 'spki-sha256',
+        protocolVersion: 3,
+        transport: 'wss'
+      }
+    });
+    const result = await handle.promise;
+    assert.equal(result.ok, false);
+    assert.equal(socket.sent.length, 0);
   }
 });

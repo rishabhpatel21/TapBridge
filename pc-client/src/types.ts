@@ -1,3 +1,5 @@
+import type { SystemAction, SystemActionsConfig } from './systemActions';
+import type { MediaCommand, MediaPlayer } from './mediaSessions';
 import { DevicePlatform, PairedDeviceRecord } from './deviceRegistry';
 import { PublicPairingStatus } from './pairingManager';
 
@@ -25,6 +27,8 @@ export type ServerConfig = {
   allowUnregistered?: boolean;
   allowUnregisteredWebsites?: boolean;
   allowPrivateNetworkWebsites?: boolean;
+  /** Which built-in PC actions phones may trigger. Lock and sleep are off by default. */
+  systemActions?: SystemActionsConfig;
   insecureDevTransport?: boolean;
   pairingTtlMs?: number;
   pairingEnabled?: boolean;
@@ -61,6 +65,18 @@ export type ClientMessage =
         deviceFingerprint: string;
       };
     }
+  | { type: 'pairing.code_start' }
+  | {
+      type: 'pairing.code_request';
+      payload: {
+        protocolVersion: number;
+        sessionId: string;
+        proof: string;
+        deviceName: string;
+        devicePlatform: DevicePlatform;
+        deviceFingerprint: string;
+      };
+    }
   | {
       type: 'auth.response';
       payload: {
@@ -78,7 +94,15 @@ export type ClientMessage =
         target?: string;
       };
     }
-  | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } };
+  | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } }
+  | { type: 'list_running' }
+  | { type: 'list_system_actions' }
+  | { type: 'system_action'; payload: { action: SystemAction } }
+  | { type: 'volume.get' }
+  | { type: 'volume.set'; payload: { level: number } }
+  | { type: 'media.list' }
+  | { type: 'media.control'; payload: { playerId: string; command: MediaCommand } }
+  | { type: 'media.seek'; payload: { playerId: string; positionSec: number } };
 
 export type LaunchOutcome = 'accepted' | 'failed' | 'unknown';
 
@@ -134,6 +158,10 @@ export type ServerMessage =
       };
     }
   | {
+      type: 'pairing.code_params';
+      payload: { sessionId: string; salt: string; iterations: number };
+    }
+  | {
       type: 'pairing.complete';
       payload: {
         sessionId: string;
@@ -159,6 +187,10 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: DiscoveredApp[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
+  | { type: 'running'; payload: { ids: string[] } }
+  | { type: 'system_actions'; payload: { actions: SystemAction[] } }
+  | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
+  | { type: 'media.players'; payload: { players: MediaPlayer[] } }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };
 
@@ -169,6 +201,7 @@ export type ActivityEntry = {
   message: string;
   deviceId?: string;
   deviceName?: string;
+  outcome?: 'ok' | 'failed';
 };
 
 export type DesktopSettingsSnapshot = {
@@ -180,6 +213,8 @@ export type DesktopSettingsSnapshot = {
   transportMode: 'wss' | 'ws-dev';
   pairingEnabled: boolean;
   pairingTtlMs: number;
+  /** Which phone action groups are on. Media and volume default on, power off. */
+  systemActions: { media: boolean; volume: boolean; power: boolean };
   maxConnectionsPerDevice: number;
   maxGlobalConnections: number;
   secretStorageBackend: string;
@@ -205,9 +240,14 @@ export type ControlRequest =
         pairingEnabled?: boolean;
         pairingTtlMs?: number;
         insecureDevTransport?: boolean;
+        systemActions?: SystemActionsConfig;
       };
     }
-  | { requestId: string; action: 'server.shutdown' };
+  | { requestId: string; action: 'server.shutdown' }
+  | { requestId: string; action: 'media.list' }
+  | { requestId: string; action: 'media.control'; playerId: string; command: MediaCommand }
+  | { requestId: string; action: 'volume.get' }
+  | { requestId: string; action: 'volume.set'; level: number };
 
 export type DesktopStateSnapshot = {
   serverStatus: 'starting' | 'running' | 'error' | 'stopped';

@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LauncherItem } from '../types/launcher';
-import { defaultItems } from '../data/defaultItems';
+import {
+  parseStoredItems,
+  removeLauncherItem,
+  updateLauncherItem,
+  upsertLauncherItem
+} from '../services/launcherItems';
 
 const STORAGE_KEY = 'tapbridge_launcher_items_v1';
+// A fresh install starts empty; the owner adds their own apps and links.
+const EMPTY_ITEMS: LauncherItem[] = [];
 
 export const useLauncherItems = () => {
   const [items, setItems] = useState<LauncherItem[]>([]);
@@ -15,14 +22,15 @@ export const useLauncherItems = () => {
       try {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
         if (!mounted) return;
-        if (raw) {
-          setItems(JSON.parse(raw));
+        const stored = raw ? parseStoredItems(raw) : null;
+        if (stored) {
+          setItems(stored);
         } else {
-          setItems(defaultItems);
-          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(defaultItems));
+          setItems(EMPTY_ITEMS);
+          await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(EMPTY_ITEMS));
         }
-      } catch (error) {
-        setItems(defaultItems);
+      } catch {
+        setItems(EMPTY_ITEMS);
       } finally {
         if (mounted) setLoading(false);
       }
@@ -48,26 +56,21 @@ export const useLauncherItems = () => {
 
   const upsertItem = useCallback(
     async (item: LauncherItem) => {
-      const exists = items.some((existing) => existing.id === item.id);
-      if (exists) {
-        await persist(items.map((existing) => (existing.id === item.id ? item : existing)));
-      } else {
-        await persist([...items, item]);
-      }
+      await persist(upsertLauncherItem(items, item));
     },
     [items, persist]
   );
 
   const updateItem = useCallback(
     async (item: LauncherItem) => {
-      await persist(items.map((existing) => (existing.id === item.id ? item : existing)));
+      await persist(updateLauncherItem(items, item));
     },
     [items, persist]
   );
 
   const removeItem = useCallback(
     async (id: string) => {
-      await persist(items.filter((item) => item.id !== id));
+      await persist(removeLauncherItem(items, id));
     },
     [items, persist]
   );

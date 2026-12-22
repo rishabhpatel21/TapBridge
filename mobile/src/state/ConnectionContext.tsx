@@ -20,7 +20,13 @@ import {
   SavedPcRecord,
   SecureSocketErrorCode
 } from '../types/pairing';
-import { AppEntry, ClientMessage, ServerMessage } from '../types/ws';
+import { AppEntry, ClientMessage, MediaCommand, ServerMessage } from '../types/ws';
+import {
+  ControlsState,
+  INITIAL_CONTROLS_STATE,
+  reduceControlsMessage
+} from '../services/controlsState';
+import type { SystemAction } from '../services/systemActions';
 
 type ConnectionContextValue = {
   ip: string;
@@ -41,18 +47,26 @@ type ConnectionContextValue = {
   connect: () => void;
   connectToPc: (pcId: string) => Promise<void>;
   disconnect: () => void;
-  pairNewPc: (qr: PairingQrPayload) => Promise<SavedPcRecord | null>;
+  pairNewPc: (qr: PairingQrPayload, code?: string) => Promise<SavedPcRecord | null>;
   cancelPairing: () => void;
   dismissPairing: () => void;
   forgetPc: (pcId: string) => Promise<void>;
   renamePc: (pcId: string, pcName: string) => Promise<void>;
   dismissLegacyNotice: () => void;
   send: (message: ClientMessage) => boolean;
+  controls: ControlsState;
+  requestControls: () => void;
+  sendSystemAction: (action: SystemAction) => boolean;
+  setVolumeLevel: (level: number) => boolean;
+  requestMediaPlayers: () => boolean;
+  controlMediaPlayer: (playerId: string, command: MediaCommand) => boolean;
+  seekMediaPlayer: (playerId: string, positionSec: number) => boolean;
   apps: AppEntry[];
   appsLoading: boolean;
   iconsLoading: boolean;
   iconsTotal: number;
   appsError: string | undefined;
+  runningIds: string[];
   requestApps: (
     optionsOrRefresh?: boolean | { refresh?: boolean; includeIcons?: boolean },
     includeIcons?: boolean
@@ -67,10 +81,14 @@ const resolveDeviceInfo = (): {
 } => {
   const platform: 'android' | 'ios' | 'unknown' =
     Platform.OS === 'android' || Platform.OS === 'ios' ? Platform.OS : 'unknown';
-  let deviceName = platform === 'ios' ? 'iPhone' : platform === 'android' ? 'Android Device' : 'Mobile Device';
+  let deviceName =
+    platform === 'ios' ? 'iPhone' : platform === 'android' ? 'Android Device' : 'Mobile Device';
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const Device = require('expo-device') as { deviceName?: string | null; modelName?: string | null };
+    const Device = require('expo-device') as {
+      deviceName?: string | null;
+      modelName?: string | null;
+    };
     const candidate = (Device.deviceName || Device.modelName || '').trim();
     if (candidate) {
       deviceName = candidate.slice(0, 64);
@@ -95,9 +113,12 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
 
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [appsLoading, setAppsLoading] = useState(false);
+  const [runningIds, setRunningIds] = useState<string[]>([]);
   const [iconsLoading, setIconsLoading] = useState(false);
   const [iconsTotal, setIconsTotal] = useState(0);
   const [appsError, setAppsError] = useState<string | undefined>(undefined);
+
+  const [controls, setControls] = useState<ControlsState>(INITIAL_CONTROLS_STATE);
 
   const [pairingStep, setPairingStep] = useState<PairingProgressStep>('idle');
   const [pairingMessage, setPairingMessage] = useState<string | null>(null);
@@ -129,11 +150,13 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     clearAppsTimeouts();
     iconCacheRef.current = new Map();
     setApps([]);
+    setRunningIds([]);
     setAppsLoading(false);
     setIconsLoading(false);
     setIconsTotal(0);
     setAppsError(undefined);
     setLastLaunchStatus(null);
+    setControls(INITIAL_CONTROLS_STATE);
   }, [clearAppsTimeouts]);
 
   useEffect(() => {
@@ -159,6 +182,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
 
   const handleServerMessage = useCallback(
     (msg: ServerMessage) => {
+      setControls((prev) => reduceControlsMessage(prev, msg));
+
       if (msg.type === 'apps') {
         if (appsTimeoutRef.current) {
           clearTimeout(appsTimeoutRef.current);
@@ -211,6 +236,11 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
           iconsTimeoutRef.current = null;
         }
         setIconsLoading(false);
+        return;
+      }
+
+      if (msg.type === 'running') {
+        setRunningIds(msg.payload.ids);
         return;
       }
 
@@ -308,8 +338,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
           : Boolean(optionsOrRefresh?.refresh);
       const includeIcons =
         typeof optionsOrRefresh === 'boolean'
-          ? includeIconsArg ?? true
-          : optionsOrRefresh?.includeIcons ?? includeIconsArg ?? true;
+          ? (includeIconsArg ?? true)
+          : (optionsOrRefresh?.includeIcons ?? includeIconsArg ?? true);
 
       setAppsError(undefined);
       setAppsLoading(true);
@@ -332,6 +362,37 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       }, 15_000);
     },
     [send, status]
+  );
+
+  const requestControls = useCallback(() => {
+    if (status !== 'connected') return;
+    send({ type: 'list_system_actions' });
+    send({ type: 'volume.get' });
+    send({ type: 'media.list' });
+  }, [send, status]);
+
+  const sendSystemAction = useCallback(
+    (action: SystemAction) => send({ type: 'system_action', payload: { action } }),
+    [send]
+  );
+
+  const setVolumeLevel = useCallback(
+    (level: number) => send({ type: 'volume.set', payload: { level: Math.round(level) } }),
+    [send]
+  );
+
+  const requestMediaPlayers = useCallback(() => send({ type: 'media.list' }), [send]);
+
+  const controlMediaPlayer = useCallback(
+    (playerId: string, command: MediaCommand) =>
+      send({ type: 'media.control', payload: { playerId, command } }),
+    [send]
+  );
+
+  const seekMediaPlayer = useCallback(
+    (playerId: string, positionSec: number) =>
+      send({ type: 'media.seek', payload: { playerId, positionSec } }),
+    [send]
   );
 
   const connect = useCallback(() => {
@@ -358,7 +419,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   }, [wsDisconnect, resetAppsState]);
 
   const pairNewPc = useCallback(
-    async (qr: PairingQrPayload): Promise<SavedPcRecord | null> => {
+    async (qr: PairingQrPayload, code?: string): Promise<SavedPcRecord | null> => {
       pairingHandleRef.current?.cancel();
       setIsRevoked(false);
       setPairingTargetName(qr.pcName);
@@ -368,6 +429,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       const { deviceName, devicePlatform } = resolveDeviceInfo();
       const handle = startPairingWithPc({
         qr,
+        code,
         deviceName,
         devicePlatform,
         onStep: (step, message) => {
@@ -466,11 +528,19 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       renamePc,
       dismissLegacyNotice,
       send,
+      controls,
+      requestControls,
+      sendSystemAction,
+      setVolumeLevel,
+      requestMediaPlayers,
+      controlMediaPlayer,
+      seekMediaPlayer,
       apps,
       appsLoading,
       iconsLoading,
       iconsTotal,
       appsError,
+      runningIds,
       requestApps
     }),
     [
@@ -497,11 +567,19 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       renamePc,
       dismissLegacyNotice,
       send,
+      controls,
+      requestControls,
+      sendSystemAction,
+      setVolumeLevel,
+      requestMediaPlayers,
+      controlMediaPlayer,
+      seekMediaPlayer,
       apps,
       appsLoading,
       iconsLoading,
       iconsTotal,
       appsError,
+      runningIds,
       requestApps
     ]
   );

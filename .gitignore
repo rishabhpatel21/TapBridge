@@ -140,3 +140,38 @@ vite.config.ts.timestamp-*
 
 # Local documentation
 doc/
+
+# Local documentation (plural form)
+docs/
+
+# Expo / React Native
+.expo/
+.expo-shared/
+expo-env.d.ts
+
+# Generated native projects (expo prebuild)
+mobile/android/
+mobile/ios/
+
+# Android / Gradle build output
+.gradle/
+.cxx/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Native build artifacts
+Pods/
+*.hprof
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+
+# Native module build output (Gradle / Kotlin)
+**/android/build/
+**/android/app/build/
+.kotlin/

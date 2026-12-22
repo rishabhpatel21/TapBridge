@@ -92,6 +92,8 @@
   overflow: hidden;
 }
 
+/* Screens are stacked and only the current one shows. The swap is instant and happens while
+   the phone is turned edge-on, the same way the screen changes between steps. */
 .shot {
   position: absolute;
   inset: 0;
@@ -136,67 +138,4 @@
     transparent 66%
   );
   opacity: var(--sheen, 0);
-}
-
-.waiting,
-.toast {
-  position: absolute;
-  left: 50%;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  background: #1c1c1c;
-  color: #faf9f5;
-  font-size: calc(var(--phone-w) * 0.052);
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
-  opacity: 0;
-  transform: translate(-50%, 12px);
-  transition:
-    opacity var(--duration-base) var(--ease-out),
-    transform var(--duration-base) var(--ease-out);
-}
-
-.waiting {
-  bottom: 20%;
-}
-
-.toast {
-  bottom: 11%;
-}
-
-.waiting[data-shown='true'],
-.toast[data-shown='true'] {
-  opacity: 1;
-  transform: translate(-50%, 0);
-  transition-delay: 160ms;
-}
-
-.spinner {
-  width: 12px;
-  height: 12px;
-  border: 2px solid rgb(250 249 245 / 0.25);
-  border-top-color: #dbfac4;
-  border-radius: 50%;
-  animation: spin 900ms linear infinite;
-}
-
-.check {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #dbfac4;
-  color: #080808;
-  font-size: 0.7rem;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
 }

@@ -1,27 +1,26 @@
-import { app, BrowserWindow, ipcMain, safeStorage, session } from 'electron';
+import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import crypto from 'crypto';
 import { spawn, spawnSync } from 'child_process';
-import {
-  DesktopStatePayload,
-  PairingActionGuard,
-  clampPairingTtlMs,
-  enrichStateWithQr,
-  validateDeviceId,
-  validateDeviceRenameInput,
-  validateSessionId
-} from './desktopBridge';
+import { DesktopStatePayload, PairingActionGuard, enrichStateWithQr } from './desktopBridge';
+import { createIpcHandlers } from './ipcHandlers';
+import { TrayController, createTray, defaultAssetPath } from './tray';
+import { HIDDEN_LAUNCH_FLAG, canConfigureLoginItem, isHiddenLaunch } from './backgroundMode';
 
 let mainWindow: BrowserWindow | null = null;
+let trayController: TrayController | null = null;
+let isQuitting = false;
 let serverProcess: ReturnType<typeof spawn> | null = null;
 let serverGeneration = 0;
 let serverReady = false;
-let serverReadyResolvers: Array<(ready: boolean) => void> = [];
+const serverReadyResolvers: Array<(ready: boolean) => void> = [];
 let restartQueue: Promise<void> = Promise.resolve();
 let lastState: DesktopStatePayload | null = null;
 let devInsecureOverride = false;
+// Longer than the server's 20 s volume command limit, so a cold PowerShell start is not cut off here.
+const CONTROL_REQUEST_TIMEOUT_MS = 30_000;
 let reqCounter = 0;
 
 const pendingControls = new Map<
@@ -35,7 +34,6 @@ const pendingControls = new Map<
 const pairingGuard = new PairingActionGuard();
 
 const log = (...args: unknown[]) => {
-  // eslint-disable-next-line no-console
   console.log('[TapBridge Desktop]', ...args);
 };
 
@@ -63,7 +61,10 @@ const loadOrCreateElectronMasterKey = (dataDir: string): string | undefined => {
         return rawHex.trim();
       }
     } catch (err) {
-      log('Failed to decrypt safeStorage master key:', err instanceof Error ? err.message : String(err));
+      log(
+        'Failed to decrypt safeStorage master key:',
+        err instanceof Error ? err.message : String(err)
+      );
       return undefined;
     }
   }
@@ -92,9 +93,12 @@ const buildFallbackState = (
     transportMode: devInsecureOverride ? 'ws-dev' : 'wss',
     pairingEnabled: true,
     pairingTtlMs: 120_000,
+    systemActions: { media: true, volume: true, power: false },
     maxConnectionsPerDevice: 3,
     maxGlobalConnections: 24,
-    secretStorageBackend: safeStorage.isEncryptionAvailable() ? 'electron-safeStorage' : 'os-native',
+    secretStorageBackend: safeStorage.isEncryptionAvailable()
+      ? 'electron-safeStorage'
+      : 'os-native',
     port: 5050,
     ips: getLocalIps()
   }
@@ -105,6 +109,7 @@ const pushStateToRenderer = (state: DesktopStatePayload) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('state-update', state);
   }
+  trayController?.sendState(state);
 };
 
 const resolveWaiters = (ready: boolean) => {
@@ -133,7 +138,10 @@ const waitForServerIpc = (timeoutMs = 3500): Promise<boolean> => {
 const sendControlRequest = async (
   payload: Record<string, unknown>
 ): Promise<{ ok: boolean; data?: unknown; error?: string }> => {
-  if ((!serverProcess || !serverProcess.connected || !serverReady) && payload.action !== 'state.get') {
+  if (
+    (!serverProcess || !serverProcess.connected || !serverReady) &&
+    payload.action !== 'state.get'
+  ) {
     await restartQueue;
     if (!serverProcess || !serverProcess.connected || !serverReady) {
       await waitForServerIpc(3500);
@@ -151,7 +159,7 @@ const sendControlRequest = async (
     const timer = setTimeout(() => {
       pendingControls.delete(requestId);
       reject(new Error('Control request timed out'));
-    }, 10_000);
+    }, CONTROL_REQUEST_TIMEOUT_MS);
 
     pendingControls.set(requestId, { resolve, reject, timer });
     try {
@@ -390,135 +398,47 @@ const startServer = (): Promise<void> => {
   return restartQueue;
 };
 
+const showMainWindow = () => {
+  trayController?.hidePopover();
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+};
+
 const registerIpcHandlers = () => {
-  ipcMain.handle('tapbridge:get-state', async () => {
-    const res = await sendControlRequest({ action: 'state.get' });
-    if (res.ok && res.data) {
-      const enriched = await enrichStateWithQr(res.data as DesktopStatePayload);
-      lastState = enriched;
-      return { ok: true, state: enriched };
-    }
-    return { ok: false, state: lastState ?? buildFallbackState('starting'), error: res.error };
-  });
-
-  ipcMain.handle('tapbridge:pairing-start', async (_evt, ttlMs?: unknown) => {
-    let safeTtl: number | undefined;
-    try {
-      safeTtl = clampPairingTtlMs(ttlMs);
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid pairing TTL' };
-    }
-    const res = await sendControlRequest({ action: 'pairing.start', ttlMs: safeTtl });
-    if (!res.ok) return res;
-    const stateRes = await sendControlRequest({ action: 'state.get' });
-    if (stateRes.ok && stateRes.data) {
-      pushStateToRenderer(await enrichStateWithQr(stateRes.data as DesktopStatePayload));
-    }
-    return res;
-  });
-
-  ipcMain.handle('tapbridge:pairing-cancel', async (_evt, sessionId?: unknown) => {
-    let sid: string | undefined;
-    if (sessionId !== undefined && sessionId !== null && sessionId !== '') {
-      try {
-        sid = validateSessionId(sessionId);
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : 'Invalid session ID' };
-      }
-    }
-    return sendControlRequest({ action: 'pairing.cancel', sessionId: sid });
-  });
-
-  ipcMain.handle('tapbridge:pairing-approve', async (_evt, sessionId: unknown) => {
-    let sid: string;
-    try {
-      sid = validateSessionId(sessionId);
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid session ID' };
-    }
-    return pairingGuard.runOnce(sid, () =>
-      sendControlRequest({ action: 'pairing.approve', sessionId: sid })
-    );
-  });
-
-  ipcMain.handle('tapbridge:pairing-reject', async (_evt, sessionId: unknown) => {
-    let sid: string;
-    try {
-      sid = validateSessionId(sessionId);
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid session ID' };
-    }
-    return pairingGuard.runOnce(sid, () =>
-      sendControlRequest({ action: 'pairing.reject', sessionId: sid })
-    );
-  });
-
-  ipcMain.handle('tapbridge:devices-rename', async (_evt, deviceId: unknown, name: unknown) => {
-    try {
-      const validated = validateDeviceRenameInput(String(deviceId ?? ''), String(name ?? ''));
-      return sendControlRequest({ action: 'devices.rename', ...validated });
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid input' };
+  const handlers = createIpcHandlers({
+    sendControlRequest,
+    pairingGuard,
+    getLastState: () => lastState,
+    setLastState: (state) => {
+      lastState = state;
+    },
+    buildFallbackState,
+    pushStateToRenderer,
+    showMainWindow,
+    setTrayPinned: (pinned) => trayController?.setPinned(pinned),
+    isPackaged: () => app.isPackaged,
+    getInsecureDevOverride: () => devInsecureOverride,
+    setInsecureDevOverride: (value) => {
+      devInsecureOverride = value;
+    },
+    restartServer: async () => {
+      await startServer();
+      await waitForServerIpc(4000);
+    },
+    openLogsFolder: async () => {
+      const logsDir = path.join(app.getPath('userData'), 'logs');
+      fs.mkdirSync(logsDir, { recursive: true });
+      return shell.openPath(logsDir);
     }
   });
-
-  ipcMain.handle('tapbridge:devices-revoke', async (_evt, deviceId: unknown) => {
-    try {
-      const validId = validateDeviceId(deviceId);
-      return sendControlRequest({ action: 'devices.revoke', deviceId: validId });
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid device ID' };
-    }
-  });
-
-  ipcMain.handle('tapbridge:devices-delete', async (_evt, deviceId: unknown) => {
-    try {
-      const validId = validateDeviceId(deviceId);
-      return sendControlRequest({ action: 'devices.delete', deviceId: validId });
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid device ID' };
-    }
-  });
-
-  ipcMain.handle('tapbridge:devices-rotate', async (_evt, deviceId: unknown) => {
-    try {
-      const validId = validateDeviceId(deviceId);
-      return sendControlRequest({ action: 'devices.rotate_credential', deviceId: validId });
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid device ID' };
-    }
-  });
-
-  ipcMain.handle('tapbridge:settings-update', async (_evt, settings: unknown) => {
-    if (!settings || typeof settings !== 'object') {
-      return { ok: false, error: 'Invalid settings' };
-    }
-    const s = settings as Record<string, unknown>;
-    if (typeof s.insecureDevTransport === 'boolean') {
-      if (s.insecureDevTransport && app.isPackaged) {
-        return { ok: false, error: 'Insecure ws:// dev transport is disabled in packaged production builds' };
-      }
-      if (s.insecureDevTransport !== devInsecureOverride) {
-        devInsecureOverride = s.insecureDevTransport;
-        await startServer();
-        await waitForServerIpc(4000);
-        return { ok: true, restarted: true };
-      }
-    }
-    let clampedTtl: number | undefined;
-    try {
-      clampedTtl = clampPairingTtlMs(s.pairingTtlMs);
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : 'Invalid pairing TTL' };
-    }
-    return sendControlRequest({
-      action: 'settings.update',
-      settings: {
-        pairingEnabled: typeof s.pairingEnabled === 'boolean' ? s.pairingEnabled : undefined,
-        pairingTtlMs: clampedTtl
-      }
-    });
-  });
+  for (const [channel, handler] of Object.entries(handlers)) {
+    ipcMain.handle(channel, (_evt, ...args) => handler(...args));
+  }
 };
 
 const createWindow = () => {
@@ -541,6 +461,14 @@ const createWindow = () => {
     event.preventDefault();
   });
 
+  // With a tray icon, closing the window keeps the server running in the tray.
+  mainWindow.on('close', (event) => {
+    if (trayController && !isQuitting) {
+      event.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+
   const page = path.join(__dirname, '../src/renderer/index.html');
   mainWindow.loadFile(page);
   mainWindow.webContents.on('did-finish-load', () => {
@@ -557,7 +485,36 @@ app.whenReady().then(() => {
     callback(false);
   });
   registerIpcHandlers();
-  createWindow();
+  let startHidden = false;
+  try {
+    trayController = createTray({
+      preloadPath: path.join(__dirname, '../src/preload.js'),
+      pagePath: path.join(__dirname, '../src/renderer/tray.html'),
+      iconPath: defaultAssetPath('tray.png'),
+      showMain: showMainWindow,
+      quit: () => app.quit(),
+      loginItem: canConfigureLoginItem({ platform: process.platform, isPackaged: app.isPackaged })
+        ? {
+            isEnabled: () => app.getLoginItemSettings().openAtLogin,
+            setEnabled: (enabled) =>
+              app.setLoginItemSettings({
+                openAtLogin: enabled,
+                args: enabled ? [HIDDEN_LAUNCH_FLAG] : []
+              })
+          }
+        : undefined
+    });
+    startHidden = isHiddenLaunch(process.argv);
+  } catch (error) {
+    log(
+      'Tray unavailable, closing the window will quit:',
+      error instanceof Error ? error.message : error
+    );
+    trayController = null;
+  }
+  if (!startHidden) {
+    createWindow();
+  }
   startServer();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -573,8 +530,17 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
+  trayController?.destroy();
   stopServer();
 });
+
+// Keep a single running copy; a second launch brings the existing window forward.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showMainWindow);
+}
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {

@@ -1,4 +1,7 @@
 import { ClientMessage } from './types';
+import { isSystemAction } from './systemActions';
+import { isValidVolumeLevel } from './volumeControl';
+import { isMediaCommand, isValidPlayerId, isValidSeekPosition } from './mediaSessions';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -51,6 +54,44 @@ export const parseClientMessage = (
     };
   }
 
+  if (type === 'pairing.code_start') {
+    return { ok: true, message: { type: 'pairing.code_start' } };
+  }
+
+  if (type === 'pairing.code_request') {
+    if (!isObject(value.payload)) {
+      return { ok: false, error: 'Invalid pairing.code_request payload' };
+    }
+    const p = value.payload;
+    if (
+      typeof p.protocolVersion !== 'number' ||
+      !Number.isInteger(p.protocolVersion) ||
+      !isNonEmptyString(p.sessionId, 128) ||
+      typeof p.proof !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(p.proof) ||
+      !isNonEmptyString(p.deviceName, 120) ||
+      !isNonEmptyString(p.deviceFingerprint, 256)
+    ) {
+      return { ok: false, error: 'Invalid pairing.code_request fields' };
+    }
+    const platform =
+      p.devicePlatform === 'android' || p.devicePlatform === 'ios' ? p.devicePlatform : 'unknown';
+    return {
+      ok: true,
+      message: {
+        type: 'pairing.code_request',
+        payload: {
+          protocolVersion: p.protocolVersion,
+          sessionId: p.sessionId,
+          proof: p.proof,
+          deviceName: p.deviceName,
+          devicePlatform: platform,
+          deviceFingerprint: p.deviceFingerprint
+        }
+      }
+    };
+  }
+
   if (type === 'auth.response') {
     if (!isObject(value.payload)) {
       return { ok: false, error: 'Invalid auth.response payload' };
@@ -92,6 +133,73 @@ export const parseClientMessage = (
       return { ok: false, error: 'Invalid list_apps payload' };
     }
     return { ok: true, message: { type: 'list_apps', payload: { includeIcons, refresh } } };
+  }
+
+  if (type === 'list_running') {
+    return { ok: true, message: { type: 'list_running' } };
+  }
+
+  if (type === 'list_system_actions') {
+    return { ok: true, message: { type: 'list_system_actions' } };
+  }
+
+  if (type === 'system_action') {
+    if (!isObject(value.payload) || !isSystemAction(value.payload.action)) {
+      return { ok: false, error: 'Invalid system action' };
+    }
+    return {
+      ok: true,
+      message: { type: 'system_action', payload: { action: value.payload.action } }
+    };
+  }
+
+  if (type === 'volume.get') {
+    return { ok: true, message: { type: 'volume.get' } };
+  }
+
+  if (type === 'volume.set') {
+    if (!isObject(value.payload) || !isValidVolumeLevel(value.payload.level)) {
+      return { ok: false, error: 'Invalid volume level' };
+    }
+    return { ok: true, message: { type: 'volume.set', payload: { level: value.payload.level } } };
+  }
+
+  if (type === 'media.list') {
+    return { ok: true, message: { type: 'media.list' } };
+  }
+
+  if (type === 'media.control') {
+    if (
+      !isObject(value.payload) ||
+      !isValidPlayerId(value.payload.playerId) ||
+      !isMediaCommand(value.payload.command)
+    ) {
+      return { ok: false, error: 'Invalid media command' };
+    }
+    return {
+      ok: true,
+      message: {
+        type: 'media.control',
+        payload: { playerId: value.payload.playerId, command: value.payload.command }
+      }
+    };
+  }
+
+  if (type === 'media.seek') {
+    if (
+      !isObject(value.payload) ||
+      !isValidPlayerId(value.payload.playerId) ||
+      !isValidSeekPosition(value.payload.positionSec)
+    ) {
+      return { ok: false, error: 'Invalid media seek' };
+    }
+    return {
+      ok: true,
+      message: {
+        type: 'media.seek',
+        payload: { playerId: value.payload.playerId, positionSec: value.payload.positionSec }
+      }
+    };
   }
 
   if (type === 'launch') {

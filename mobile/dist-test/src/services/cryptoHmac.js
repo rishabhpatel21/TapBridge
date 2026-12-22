@@ -2,7 +2,7 @@
 // Pure TypeScript SHA-256 + RFC 2104 HMAC-SHA256 for consistent synchronous execution
 // across Expo Go (Hermes), React Native, and Node.js unit tests without extra dependencies.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.hmacSha256Hex = exports.sha256Bytes = void 0;
+exports.utf8Bytes = exports.hexToBytes = exports.bytesToHex = exports.pbkdf2Sha256Block = exports.hmacSha256Bytes = exports.hmacSha256Hex = exports.sha256Bytes = void 0;
 const K = new Uint32Array([
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -140,3 +140,52 @@ const hmacSha256Hex = (keyStr, msgStr) => {
     return hex;
 };
 exports.hmacSha256Hex = hmacSha256Hex;
+const BLOCK_SIZE = 64;
+/** HMAC-SHA256 over raw bytes, as used inside PBKDF2. */
+const hmacSha256Bytes = (keyBytes, msg) => {
+    const key = keyBytes.length > BLOCK_SIZE ? (0, exports.sha256Bytes)(keyBytes) : keyBytes;
+    const iPad = new Uint8Array(BLOCK_SIZE + msg.length);
+    const oPad = new Uint8Array(BLOCK_SIZE + 32);
+    for (let i = 0; i < BLOCK_SIZE; i += 1) {
+        const k = i < key.length ? key[i] : 0;
+        iPad[i] = k ^ 0x36;
+        oPad[i] = k ^ 0x5c;
+    }
+    iPad.set(msg, BLOCK_SIZE);
+    oPad.set((0, exports.sha256Bytes)(iPad), BLOCK_SIZE);
+    return (0, exports.sha256Bytes)(oPad);
+};
+exports.hmacSha256Bytes = hmacSha256Bytes;
+/** PBKDF2-HMAC-SHA256 producing a single 32-byte block, matching Node's pbkdf2Sync(..., 32). */
+const pbkdf2Sha256Block = (password, salt, iterations) => {
+    const first = new Uint8Array(salt.length + 4);
+    first.set(salt);
+    first[salt.length + 3] = 1; // block index 1, big endian
+    let u = (0, exports.hmacSha256Bytes)(password, first);
+    const result = Uint8Array.from(u);
+    for (let i = 1; i < iterations; i += 1) {
+        u = (0, exports.hmacSha256Bytes)(password, u);
+        for (let j = 0; j < 32; j += 1)
+            result[j] ^= u[j];
+    }
+    return result;
+};
+exports.pbkdf2Sha256Block = pbkdf2Sha256Block;
+const bytesToHex = (bytes) => {
+    let hex = '';
+    for (let i = 0; i < bytes.length; i += 1)
+        hex += bytes[i].toString(16).padStart(2, '0');
+    return hex;
+};
+exports.bytesToHex = bytesToHex;
+const hexToBytes = (hex) => {
+    if (hex.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hex))
+        return null;
+    const out = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < out.length; i += 1)
+        out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    return out;
+};
+exports.hexToBytes = hexToBytes;
+const utf8Bytes = (value) => utf8ToBytes(value);
+exports.utf8Bytes = utf8Bytes;

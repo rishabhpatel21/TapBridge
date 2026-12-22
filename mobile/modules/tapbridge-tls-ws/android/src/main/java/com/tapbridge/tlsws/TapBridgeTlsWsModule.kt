@@ -48,7 +48,7 @@ class TapBridgeTlsWsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("TapBridgeTlsWs")
 
-    Events("onOpen", "onMessage", "onError", "onClose")
+    Events("onOpen", "onMessage", "onError", "onClose", "onCertificateProbe")
 
     Function("connect") { connectionId: String, url: String, expectedSpkiPin: String, timeoutMs: Int ->
       closeInternal(connectionId, 1000, "replaced")
@@ -185,7 +185,7 @@ class TapBridgeTlsWsModule : Module() {
         .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
         .sslSocketFactory(sslContext.socketFactory, pinnedTrustManager)
         .hostnameVerifier(HostnameVerifier { hostname, session ->
-          val verified = OkHostnameVerifier.INSTANCE.verify(hostname, session)
+          val verified = OkHostnameVerifier.verify(hostname, session)
           if (!verified) {
             holderRef[0]?.terminalErrorCode = "HOSTNAME_MISMATCH"
           }
@@ -244,6 +244,10 @@ class TapBridgeTlsWsModule : Module() {
       holder.webSocket = ws
     }
 
+    Function("probeCertificate") { probeId: String, host: String, port: Int, timeoutMs: Int ->
+      probeCertificate(probeId, host, port, timeoutMs)
+    }
+
     Function("send") { connectionId: String, message: String ->
       val holder = connections[connectionId] ?: return@Function false
       val ws = holder.webSocket ?: return@Function false
@@ -259,6 +263,67 @@ class TapBridgeTlsWsModule : Module() {
         closeInternal(id, 1001, "module_destroyed")
       }
     }
+  }
+
+  /**
+   * Reads the server's SPKI SHA-256 pin from a TLS handshake and closes the socket without
+   * sending any data. The trust manager here accepts any certificate only because nothing is
+   * transmitted over this socket; the pairing connection that follows is pinned to the result.
+   */
+  private fun probeCertificate(probeId: String, host: String, port: Int, timeoutMs: Int) {
+    Thread {
+      if (host.isBlank() || port !in 1..65535) {
+        emitProbe(probeId, null, "TLS_UNSUPPORTED", "Invalid PC address")
+        return@Thread
+      }
+      val captured = arrayOfNulls<ByteArray>(1)
+      val readOnlyTrustManager = object : X509TrustManager {
+        override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+          throw CertificateException("Client certificates are not supported")
+        }
+
+        override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+
+        override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+          val leaf = chain?.firstOrNull()
+            ?: throw CertificateException("Server presented an empty certificate chain")
+          captured[0] = MessageDigest.getInstance("SHA-256").digest(leaf.publicKey.encoded)
+        }
+      }
+      try {
+        val sslContext = SSLContext.getInstance("TLS")
+        sslContext.init(null, arrayOf(readOnlyTrustManager), SecureRandom())
+        val safeTimeoutMs = timeoutMs.coerceIn(2000, 60000)
+        val socket = sslContext.socketFactory.createSocket() as javax.net.ssl.SSLSocket
+        try {
+          socket.soTimeout = safeTimeoutMs
+          socket.connect(java.net.InetSocketAddress(host, port), safeTimeoutMs)
+          socket.startHandshake()
+        } finally {
+          try {
+            socket.close()
+          } catch (_: Exception) {
+          }
+        }
+        val digest = captured[0]
+        if (digest == null) {
+          emitProbe(probeId, null, "CERTIFICATE_INVALID", "PC did not present a certificate")
+        } else {
+          emitProbe(probeId, Base64.encodeToString(digest, Base64.NO_WRAP), null, null)
+        }
+      } catch (e: Exception) {
+        val mapped = mapThrowableToError(e, null)
+        emitProbe(probeId, null, mapped.first, mapped.second)
+      }
+    }.start()
+  }
+
+  private fun emitProbe(probeId: String, spkiPin: String?, errorCode: String?, message: String?) {
+    val event = mutableMapOf<String, Any>("probeId" to probeId)
+    if (spkiPin != null) event["spkiPin"] = spkiPin
+    if (errorCode != null) event["errorCode"] = errorCode
+    if (message != null) event["message"] = message
+    sendEvent("onCertificateProbe", event)
   }
 
   private fun defaultPlatformTrustManager(): X509TrustManager {

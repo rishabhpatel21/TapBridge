@@ -4,37 +4,117 @@
     <meta charset="UTF-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
     <title>TapBridge Desktop</title>
+    <script src="./theme.js"></script>
     <style>
-      :root {
-        color-scheme: dark;
-        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
-        --bg: #080d14;
-        --bg-elevated: #0f1724;
-        --panel: rgba(20, 29, 44, 0.78);
-        --panel-solid: #131c2b;
-        --glass: rgba(255, 255, 255, 0.04);
-        --glass-strong: rgba(255, 255, 255, 0.08);
-        --text: #f3f6fb;
-        --muted: #8ea0b8;
-        --accent: #5de4c7;
-        --accent-blue: #5aa9ff;
-        --warn: #f6c453;
-        --danger: #ff6b6b;
-        --success: #3dd68c;
-        --border: rgba(255, 255, 255, 0.1);
-        --border-strong: rgba(255, 255, 255, 0.18);
+      @font-face {
+        font-family: 'Geist';
+        src: url('./fonts/geist-latin-wght-normal.woff2') format('woff2');
+        font-weight: 100 900;
+        font-display: swap;
       }
 
-      * { box-sizing: border-box; }
+      @font-face {
+        font-family: 'Geist Mono';
+        src: url('./fonts/geist-mono-latin-wght-normal.woff2') format('woff2');
+        font-weight: 100 900;
+        font-display: swap;
+      }
+
+      /* Mint design tokens. Dark is the default; light is opt-in via data-theme.
+         Palette: Mint #dbfac4, Ink #080808, Paper #faf9f5, Forest #285718, Graphite #1c1c1c. */
+      :root {
+        color-scheme: dark;
+        font-family:
+          'Geist',
+          'Segoe UI',
+          -apple-system,
+          BlinkMacSystemFont,
+          'Helvetica Neue',
+          Arial,
+          sans-serif;
+        --font-heading: 'Geist', 'Segoe UI', sans-serif;
+        --neu-surface: #1c1c1c;
+        --neu-raised: 8px 8px 18px rgba(0, 0, 0, 0.7), -6px -6px 14px rgba(250, 249, 245, 0.06);
+        --neu-raised-sm: 5px 5px 11px rgba(0, 0, 0, 0.7), -4px -4px 9px rgba(250, 249, 245, 0.06);
+        --neu-inset:
+          inset 5px 5px 10px rgba(0, 0, 0, 0.75), inset -4px -4px 9px rgba(250, 249, 245, 0.05);
+        --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --bg: #080808;
+        --bg-elevated: #1c1c1c;
+        --panel: rgba(255, 255, 255, 0.05);
+        --panel-solid: #1c1c1c;
+        --sidebar-bg: rgba(8, 8, 8, 0.86);
+        --glass: rgba(255, 255, 255, 0.05);
+        --glass-strong: rgba(255, 255, 255, 0.09);
+        --hover: rgba(255, 255, 255, 0.14);
+        --text: #faf9f5;
+        --muted: #9b9a95;
+        --accent: #dbfac4;
+        --accent-rgb: 219, 250, 196;
+        --accent-blue: #9cc188;
+        --accent-blue-rgb: 156, 193, 136;
+        --on-accent: #080808;
+        --warn: #fbbf24;
+        --danger: #f87171;
+        --success: #34d399;
+        --border: rgba(255, 255, 255, 0.11);
+        --border-strong: rgba(255, 255, 255, 0.22);
+        --qr-card-bg: linear-gradient(145deg, rgba(255, 255, 255, 0.07), rgba(28, 28, 28, 0.85));
+        --qr-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 18px 42px rgba(0, 0, 0, 0.45);
+        --glow-a: rgba(219, 250, 196, 0.1);
+        --glow-b: rgba(156, 193, 136, 0.08);
+      }
+
+      :root[data-theme='light'] {
+        color-scheme: light;
+        --neu-surface: #ecebe5;
+        --neu-raised:
+          8px 8px 18px rgba(143, 140, 128, 0.35), -8px -8px 18px rgba(255, 255, 255, 0.95);
+        --neu-raised-sm:
+          5px 5px 11px rgba(143, 140, 128, 0.35), -5px -5px 11px rgba(255, 255, 255, 0.95);
+        --neu-inset:
+          inset 5px 5px 10px rgba(143, 140, 128, 0.32),
+          inset -5px -5px 10px rgba(255, 255, 255, 0.95);
+        --bg: #faf9f5;
+        --bg-elevated: #ffffff;
+        --panel: rgba(255, 255, 255, 0.95);
+        --panel-solid: #ffffff;
+        --sidebar-bg: rgba(250, 249, 245, 0.88);
+        --glass: rgba(8, 8, 8, 0.04);
+        --glass-strong: rgba(8, 8, 8, 0.08);
+        --hover: rgba(8, 8, 8, 0.12);
+        --text: #080808;
+        --muted: #6a6a64;
+        --accent: #080808;
+        --accent-rgb: 8, 8, 8;
+        --accent-blue: #285718;
+        --accent-blue-rgb: 40, 87, 24;
+        --on-accent: #dbfac4;
+        --warn: #d97706;
+        --danger: #dc2626;
+        --success: #16a34a;
+        --border: rgba(8, 8, 8, 0.12);
+        --border-strong: rgba(8, 8, 8, 0.26);
+        --qr-card-bg: #ffffff;
+        --qr-card-shadow: 0 18px 42px rgba(8, 8, 8, 0.12);
+        --glow-a: rgba(219, 250, 196, 0.7);
+        --glow-b: rgba(156, 193, 136, 0.25);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
 
       body {
         margin: 0;
         background:
-          radial-gradient(900px circle at 85% -10%, rgba(90, 169, 255, 0.14), transparent 55%),
-          radial-gradient(700px circle at 15% 110%, rgba(93, 228, 199, 0.12), transparent 55%),
-          var(--bg);
+          radial-gradient(900px circle at 85% -10%, var(--glow-a), transparent 55%),
+          radial-gradient(700px circle at 15% 110%, var(--glow-b), transparent 55%), var(--bg);
         color: var(--text);
         height: 100vh;
         overflow: hidden;
@@ -47,7 +127,7 @@
       }
 
       .sidebar {
-        background: rgba(12, 18, 29, 0.85);
+        background: var(--sidebar-bg);
         backdrop-filter: blur(18px);
         border-right: 1px solid var(--border);
         padding: 20px 14px;
@@ -68,15 +148,23 @@
         height: 34px;
         border-radius: 10px;
         background: linear-gradient(135deg, var(--accent), var(--accent-blue));
-        color: #061018;
+        color: var(--on-accent);
         display: grid;
         place-items: center;
         font-weight: 800;
         font-size: 16px;
       }
 
-      .brand-title { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
-      .brand-sub { font-size: 11px; color: var(--muted); }
+      .brand-title {
+        font-family: var(--font-heading);
+        font-weight: 700;
+        font-size: 16px;
+        letter-spacing: -0.01em;
+      }
+      .brand-sub {
+        font-size: 11px;
+        color: var(--muted);
+      }
 
       .nav {
         display: flex;
@@ -106,9 +194,10 @@
       }
 
       .nav-btn.active {
-        background: rgba(93, 228, 199, 0.12);
-        border-color: rgba(93, 228, 199, 0.28);
+        background: rgba(var(--accent-rgb), 0.12);
+        border-color: rgba(var(--accent-rgb), 0.28);
         color: var(--text);
+        box-shadow: inset 3px 0 0 var(--accent);
       }
 
       .nav-badge {
@@ -155,7 +244,9 @@
         justify-content: space-between;
       }
 
-      .dev-warning-banner.visible { display: flex; }
+      .dev-warning-banner.visible {
+        display: flex;
+      }
 
       .server-error-banner {
         display: none;
@@ -170,7 +261,9 @@
         gap: 12px;
       }
 
-      .server-error-banner.visible { display: flex; }
+      .server-error-banner.visible {
+        display: flex;
+      }
 
       .topbar {
         padding: 18px 28px 12px;
@@ -180,8 +273,17 @@
         border-bottom: 1px solid var(--border);
       }
 
-      .page-title { font-size: 20px; font-weight: 700; margin: 0; }
-      .page-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+      .page-title {
+        font-family: var(--font-heading);
+        font-size: 20px;
+        font-weight: 700;
+        margin: 0;
+      }
+      .page-sub {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
 
       .content {
         padding: 22px 28px 32px;
@@ -189,8 +291,12 @@
         flex: 1;
       }
 
-      .view { display: none; }
-      .view.active { display: block; }
+      .view {
+        display: none;
+      }
+      .view.active {
+        display: block;
+      }
 
       .grid-3 {
         display: grid;
@@ -207,8 +313,17 @@
         padding: 18px;
       }
 
-      .stat-label { font-size: 12px; color: var(--muted); }
-      .stat-val { font-size: 28px; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em; }
+      .stat-label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .stat-val {
+        font-family: var(--font-heading);
+        font-size: 28px;
+        font-weight: 700;
+        margin-top: 6px;
+        letter-spacing: -0.02em;
+      }
 
       .card-header {
         display: flex;
@@ -218,7 +333,12 @@
         gap: 12px;
       }
 
-      .card-title { font-size: 15px; font-weight: 600; margin: 0; }
+      .card-title {
+        font-family: var(--font-heading);
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0;
+      }
 
       .pill {
         display: inline-flex;
@@ -233,10 +353,26 @@
         border: 1px solid var(--border);
       }
 
-      .pill.ok { background: rgba(61, 214, 140, 0.14); color: var(--success); border-color: rgba(61, 214, 140, 0.3); }
-      .pill.warn { background: rgba(246, 196, 83, 0.14); color: var(--warn); border-color: rgba(246, 196, 83, 0.3); }
-      .pill.danger { background: rgba(255, 107, 107, 0.14); color: var(--danger); border-color: rgba(255, 107, 107, 0.3); }
-      .pill.accent { background: rgba(93, 228, 199, 0.14); color: var(--accent); border-color: rgba(93, 228, 199, 0.3); }
+      .pill.ok {
+        background: rgba(61, 214, 140, 0.14);
+        color: var(--success);
+        border-color: rgba(61, 214, 140, 0.3);
+      }
+      .pill.warn {
+        background: rgba(246, 196, 83, 0.14);
+        color: var(--warn);
+        border-color: rgba(246, 196, 83, 0.3);
+      }
+      .pill.danger {
+        background: rgba(255, 107, 107, 0.14);
+        color: var(--danger);
+        border-color: rgba(255, 107, 107, 0.3);
+      }
+      .pill.accent {
+        background: rgba(var(--accent-rgb), 0.14);
+        color: var(--accent);
+        border-color: rgba(var(--accent-rgb), 0.3);
+      }
 
       .btn {
         border: 1px solid var(--border-strong);
@@ -249,14 +385,21 @@
         cursor: pointer;
         transition: all 0.15s ease;
       }
-      .btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
-      .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .btn:hover:not(:disabled) {
+        background: var(--hover);
+      }
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
       .btn.primary {
-        background: linear-gradient(135deg, var(--accent), var(--accent-blue));
-        color: #07131a;
+        background: var(--accent);
+        color: var(--on-accent);
         border-color: transparent;
       }
-      .btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+      .btn.primary:hover:not(:disabled) {
+        filter: brightness(1.06);
+      }
       .btn.danger {
         background: rgba(255, 107, 107, 0.15);
         border-color: rgba(255, 107, 107, 0.35);
@@ -265,8 +408,159 @@
 
       .pairing-stage {
         max-width: 560px;
-        margin: 8px auto;
+        margin: 0 auto;
         text-align: center;
+        width: 100%;
+      }
+
+      .pair-layout {
+        display: grid;
+        grid-template-columns: minmax(280px, 1fr) minmax(0, 560px);
+        gap: 28px;
+        align-items: start;
+      }
+
+      @media (max-width: 1000px) {
+        .pair-layout {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .steps {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .step {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        padding: 16px;
+        border-radius: 14px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+      }
+
+      .step-num {
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        font-family: var(--font-heading);
+        font-weight: 700;
+        background: var(--glass-strong);
+        color: var(--text);
+      }
+
+      .step-num-accent {
+        background: linear-gradient(135deg, var(--accent), var(--accent-blue));
+        color: var(--on-accent);
+      }
+
+      .step-title {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .step-desc {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .step-tags {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding-top: 4px;
+      }
+
+      .statusbar {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 7px 28px;
+        border-top: 1px solid var(--border);
+        background: var(--sidebar-bg);
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+
+      .statusbar .status-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        margin-right: 6px;
+        background: var(--warn);
+      }
+
+      .statusbar .status-dot.ok {
+        background: var(--success);
+      }
+      .statusbar .status-dot.danger {
+        background: var(--danger);
+      }
+      .statusbar .status-secure {
+        margin-left: auto;
+        color: var(--text);
+        font-weight: 600;
+      }
+      .statusbar .status-secure.insecure {
+        color: var(--danger);
+      }
+      .code-card {
+        text-align: center;
+        margin: 4px 0 14px;
+      }
+      .code-card[hidden] {
+        display: none;
+      }
+      .code-value {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 30px;
+        font-weight: 700;
+        letter-spacing: 0.18em;
+        margin: 6px 0;
+        user-select: all;
+      }
+      .code-card summary {
+        display: inline-block;
+        cursor: pointer;
+        font-size: 12.5px;
+        color: var(--muted);
+        text-decoration: underline;
+        user-select: none;
+      }
+      .code-hint {
+        margin-top: 8px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .code-address {
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .code-address strong {
+        padding: 2px 8px;
+        margin-left: 2px;
+        border-radius: 8px;
+        color: var(--on-accent);
+        background: var(--accent);
+      }
+      .security-details {
+        margin-top: 14px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .security-details summary {
+        cursor: pointer;
+        user-select: none;
+        margin-bottom: 8px;
       }
 
       .qr-box {
@@ -282,7 +576,11 @@
         position: relative;
         overflow: hidden;
         box-shadow: 0 18px 40px rgba(0, 0, 0, 0.38);
-        transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+        transition:
+          background 0.25s ease,
+          border-color 0.25s ease,
+          box-shadow 0.25s ease,
+          transform 0.25s ease;
       }
 
       .qr-box.state-panel {
@@ -290,30 +588,51 @@
         height: auto;
         min-height: 228px;
         padding: 24px 20px;
-        background: linear-gradient(145deg, rgba(255, 255, 255, 0.05), rgba(14, 21, 34, 0.72));
+        background: var(--qr-card-bg);
         border: 1px solid var(--border-strong);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 18px 42px rgba(0, 0, 0, 0.34);
+        box-shadow: var(--qr-card-shadow);
       }
 
       .qr-box.state-panel.is-paired {
-        background: radial-gradient(circle at 50% 24%, rgba(61, 214, 140, 0.16), rgba(13, 21, 33, 0.88) 70%);
+        background: radial-gradient(
+          circle at 50% 24%,
+          rgba(61, 214, 140, 0.16),
+          rgba(13, 21, 33, 0.88) 70%
+        );
         border-color: rgba(61, 214, 140, 0.38);
-        box-shadow: 0 0 36px rgba(61, 214, 140, 0.14), inset 0 1px 0 rgba(61, 214, 140, 0.22);
+        box-shadow:
+          0 0 36px rgba(61, 214, 140, 0.14),
+          inset 0 1px 0 rgba(61, 214, 140, 0.22);
         animation: cardPopIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
 
       .qr-box.state-panel.is-pending {
-        background: radial-gradient(circle at 50% 24%, rgba(246, 196, 83, 0.15), rgba(13, 21, 33, 0.88) 70%);
+        background: radial-gradient(
+          circle at 50% 24%,
+          rgba(246, 196, 83, 0.15),
+          rgba(13, 21, 33, 0.88) 70%
+        );
         border-color: rgba(246, 196, 83, 0.36);
       }
 
       .qr-box.state-panel.is-failed {
-        background: radial-gradient(circle at 50% 24%, rgba(255, 107, 107, 0.14), rgba(13, 21, 33, 0.88) 70%);
+        background: radial-gradient(
+          circle at 50% 24%,
+          rgba(255, 107, 107, 0.14),
+          rgba(13, 21, 33, 0.88) 70%
+        );
         border-color: rgba(255, 107, 107, 0.34);
       }
 
-      .qr-box img { width: 100%; height: 100%; display: none; border-radius: 10px; }
-      .qr-box img.visible { display: block; }
+      .qr-box img {
+        width: 100%;
+        height: 100%;
+        display: none;
+        border-radius: 10px;
+      }
+      .qr-box img.visible {
+        display: block;
+      }
 
       .qr-placeholder {
         display: flex;
@@ -367,8 +686,8 @@
       }
 
       .status-anim-ring.idle {
-        background: rgba(93, 228, 199, 0.1);
-        border: 1px dashed rgba(93, 228, 199, 0.35);
+        background: rgba(var(--accent-rgb), 0.1);
+        border: 1px dashed rgba(var(--accent-rgb), 0.35);
         border-radius: 18px;
       }
 
@@ -396,6 +715,7 @@
       }
 
       .stage-state-title {
+        font-family: var(--font-heading);
         font-size: 16px;
         font-weight: 700;
         color: var(--text);
@@ -421,16 +741,33 @@
       }
 
       @keyframes cardPopIn {
-        0% { opacity: 0; transform: scale(0.94) translateY(6px); }
-        100% { opacity: 1; transform: scale(1) translateY(0); }
+        0% {
+          opacity: 0;
+          transform: scale(0.94) translateY(6px);
+        }
+        100% {
+          opacity: 1;
+          transform: scale(1) translateY(0);
+        }
       }
       @keyframes drawStroke {
-        to { stroke-dashoffset: 0; }
+        to {
+          stroke-dashoffset: 0;
+        }
       }
       @keyframes ringPulse {
-        0% { transform: scale(0.95); opacity: 0.75; }
-        70% { transform: scale(1.18); opacity: 0; }
-        100% { transform: scale(1.18); opacity: 0; }
+        0% {
+          transform: scale(0.95);
+          opacity: 0.75;
+        }
+        70% {
+          transform: scale(1.18);
+          opacity: 0;
+        }
+        100% {
+          transform: scale(1.18);
+          opacity: 0;
+        }
       }
 
       .countdown-bar {
@@ -462,8 +799,17 @@
         border-radius: 10px;
         padding: 10px 12px;
       }
-      .meta-label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
-      .meta-value { font-size: 12.5px; margin-top: 3px; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+      .meta-label {
+        font-size: 11px;
+        color: var(--muted);
+        text-transform: uppercase;
+      }
+      .meta-value {
+        font-size: 12.5px;
+        margin-top: 3px;
+        word-break: break-all;
+        font-family: var(--font-mono), ui-monospace, Consolas, monospace;
+      }
 
       .toolbar {
         display: flex;
@@ -482,9 +828,15 @@
         font-size: 13px;
         outline: none;
       }
-      .input.grow { flex: 1; min-width: 200px; }
+      .input.grow {
+        flex: 1;
+        min-width: 200px;
+      }
 
-      .filter-row { display: flex; gap: 6px; }
+      .filter-row {
+        display: flex;
+        gap: 6px;
+      }
       .chip-btn {
         background: var(--glass);
         border: 1px solid var(--border);
@@ -495,41 +847,299 @@
         cursor: pointer;
       }
       .chip-btn.active {
-        background: rgba(93, 228, 199, 0.14);
-        border-color: rgba(93, 228, 199, 0.35);
+        background: rgba(var(--accent-rgb), 0.14);
+        border-color: rgba(var(--accent-rgb), 0.35);
         color: var(--text);
       }
 
-      .list-stack { display: flex; flex-direction: column; gap: 10px; }
+      .list-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
 
-      .device-row {
+      .splash {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        transition: opacity 0.35s ease;
+      }
+      .splash.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .splash-stage {
+        position: relative;
+        width: 300px;
+        height: 300px;
         display: flex;
         align-items: center;
-        justify-content: space-between;
+        justify-content: center;
+      }
+      .splash-ring {
+        position: absolute;
+        border-radius: 50%;
+        border: 1px solid var(--border-strong);
+      }
+      .splash-mark {
+        width: 96px;
+        height: 96px;
+        border-radius: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(145deg, var(--accent), var(--accent-blue));
+        color: var(--on-accent);
+        font-size: 44px;
+        font-weight: 700;
+      }
+      .splash-name {
+        font-family: var(--font-heading);
+        font-size: 30px;
+        font-weight: 700;
+        margin-top: 4px;
+      }
+      .splash-tag {
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      .splash-bar {
+        width: 140px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--glass-strong);
+        margin-top: 28px;
+        overflow: hidden;
+      }
+      .splash-bar::after {
+        content: '';
+        display: block;
+        width: 45%;
+        height: 100%;
+        border-radius: 2px;
+        background: var(--accent);
+        animation: splash-slide 1.2s ease-in-out infinite;
+      }
+      .splash-status {
+        color: var(--muted);
+        font-size: 11.5px;
+        margin-top: 10px;
+      }
+      @keyframes splash-slide {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(240%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .splash-bar::after {
+          animation: none;
+          width: 100%;
+        }
+      }
+
+      .glyph-tile {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        background: linear-gradient(145deg, var(--accent), var(--accent-blue));
+        color: var(--on-accent);
+        font-weight: 700;
+        font-size: 16px;
+      }
+      .glyph-tile.sm {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        font-size: 14px;
+      }
+      .glyph-tile.lg {
+        width: 72px;
+        height: 72px;
+        border-radius: 20px;
+        font-size: 28px;
+      }
+
+      .master-detail {
+        display: grid;
+        grid-template-columns: minmax(240px, 5fr) minmax(320px, 6fr);
+        gap: 20px;
+        align-items: start;
+      }
+      .device-list {
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .device-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .device-item:hover {
+        background: var(--glass);
+      }
+      .device-item.selected {
+        background: var(--glass-strong);
+        border-color: var(--border);
+      }
+      .device-item-main {
+        flex: 1;
+        min-width: 0;
+      }
+      .device-name {
+        font-weight: 600;
+        font-size: 14.5px;
+      }
+      .device-sub {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .device-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--muted);
+        opacity: 0.6;
+        flex: none;
+      }
+      .device-dot.online {
+        background: var(--accent);
+        opacity: 1;
+      }
+      .device-dot.revoked {
+        background: var(--danger);
+        opacity: 1;
+      }
+
+      .detail-head {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 20px;
+      }
+      .detail-name {
+        font-family: var(--font-heading);
+        font-size: 24px;
+        font-weight: 700;
+        margin: 0 0 6px;
+      }
+      .detail-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px 20px;
+        margin-bottom: 22px;
+      }
+      .detail-label {
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .detail-value {
+        font-size: 15px;
+        font-weight: 600;
+        margin-top: 3px;
+      }
+      .detail-value.mono {
+        font-family: var(--font-mono);
+        font-size: 13px;
+        font-weight: 500;
+      }
+      .detail-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .detail-empty {
+        padding: 40px 12px;
+        text-align: center;
+        color: var(--muted);
+      }
+
+      .activity-toolbar {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      .activity-toolbar .input {
+        margin-left: auto;
+        width: min(360px, 40%);
+      }
+      .timeline {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding-left: 44px;
+      }
+      .timeline::before {
+        content: '';
+        position: absolute;
+        left: 15px;
+        top: 8px;
+        bottom: 8px;
+        width: 2px;
+        background: var(--border);
+      }
+      .activity-entry {
+        position: relative;
+        display: flex;
+        align-items: center;
         gap: 14px;
-        padding: 14px 16px;
+        padding: 10px 14px;
         border-radius: 14px;
         background: var(--glass);
         border: 1px solid var(--border);
       }
-
-      .device-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-      .device-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-      .device-name { font-weight: 600; font-size: 14.5px; }
-      .device-sub { font-size: 12px; color: var(--muted); }
-      .device-actions { display: flex; gap: 8px; flex-shrink: 0; }
-
-      .activity-item {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 10px 12px;
-        border-radius: 10px;
-        background: var(--glass);
-        border: 1px solid var(--border);
-        font-size: 12.5px;
+      .activity-entry::before {
+        content: '';
+        position: absolute;
+        left: -37px;
+        top: 50%;
+        width: 14px;
+        height: 14px;
+        margin-top: -7px;
+        border-radius: 50%;
+        background: var(--accent-blue);
+        box-shadow: 0 0 0 4px var(--bg);
       }
-      .activity-time { color: var(--muted); font-size: 11.5px; }
+      .activity-entry.failed::before {
+        background: var(--danger);
+      }
+      .activity-main {
+        flex: 1;
+        min-width: 0;
+      }
+      .activity-title {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .activity-time {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 2px;
+      }
 
       .setting-row {
         display: flex;
@@ -539,9 +1149,18 @@
         border-bottom: 1px solid var(--border);
         gap: 16px;
       }
-      .setting-row:last-child { border-bottom: none; }
-      .setting-title { font-size: 13.5px; font-weight: 600; }
-      .setting-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+      .setting-row:last-child {
+        border-bottom: none;
+      }
+      .setting-title {
+        font-size: 13.5px;
+        font-weight: 600;
+      }
+      .setting-desc {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
 
       .modal-backdrop {
         display: none;
@@ -554,7 +1173,9 @@
         z-index: 50;
         padding: 20px;
       }
-      .modal-backdrop.visible { display: flex; }
+      .modal-backdrop.visible {
+        display: flex;
+      }
       .modal {
         width: 100%;
         max-width: 460px;
@@ -564,8 +1185,17 @@
         padding: 22px;
         box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
       }
-      .modal-title { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
-      .modal-sub { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+      .modal-title {
+        font-family: var(--font-heading);
+        margin: 0 0 6px;
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .modal-sub {
+        margin: 0 0 14px;
+        font-size: 13px;
+        color: var(--muted);
+      }
       .warning-box {
         padding: 10px 12px;
         border-radius: 10px;
@@ -575,11 +1205,391 @@
         font-size: 12px;
         margin: 12px 0 16px;
       }
-      .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
-      .feedback { font-size: 12px; color: var(--accent); margin-top: 8px; min-height: 16px; }
+      .modal-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-top: 16px;
+      }
+      .feedback {
+        font-size: 12px;
+        color: var(--accent);
+        margin-top: 8px;
+        min-height: 16px;
+      }
+
+      /* Soft UI (neumorphism): one surface colour, raised cards, inset wells.
+         Cards sit 24px apart and the scroll area keeps 32px of padding so the
+         shadows are never clipped at the edges. */
+      body {
+        background: var(--neu-surface);
+      }
+      .app-shell .sidebar,
+      .sidebar {
+        background: var(--neu-surface);
+      }
+      .content {
+        padding: 28px 32px 40px;
+      }
+      .grid-3 {
+        gap: 24px;
+        margin-bottom: 28px;
+      }
+      .card,
+      .step {
+        background: var(--neu-surface);
+        backdrop-filter: none;
+        border: 0;
+        border-radius: 24px;
+        box-shadow: var(--neu-raised);
+      }
+      .card {
+        padding: 24px;
+      }
+      .sidebar-footer {
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 16px;
+        box-shadow: var(--neu-raised-sm);
+      }
+      .nav-btn.active {
+        background: var(--neu-surface);
+        border-color: transparent;
+        box-shadow: var(--neu-inset);
+      }
+      .nav-btn:hover {
+        background: var(--neu-surface);
+      }
+
+      .splash {
+        background: var(--neu-surface);
+      }
+      .status-anim-ring.idle {
+        color: var(--accent);
+      }
+      .statusbar {
+        background: var(--neu-surface);
+      }
+      .sidebar {
+        padding: 24px 22px;
+        backdrop-filter: none;
+      }
+      .nav-btn {
+        padding-left: 16px;
+        padding-right: 16px;
+        border-radius: 14px;
+      }
+      .nav-btn.active {
+        box-shadow: var(--neu-inset);
+      }
+
+      /* Soft UI controls: raised buttons, inset inputs and wells. */
+      .btn {
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 14px;
+        padding: 10px 18px;
+        box-shadow: var(--neu-raised-sm);
+      }
+      .btn:not(.primary):hover:not(:disabled) {
+        background: var(--neu-surface);
+        filter: brightness(1.08);
+      }
+      .btn.primary:hover:not(:disabled) {
+        background: var(--accent);
+        color: var(--on-accent);
+        filter: brightness(1.12);
+      }
+      .btn:active:not(:disabled) {
+        box-shadow: var(--neu-inset);
+      }
+      .btn.primary {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .btn.danger {
+        background: var(--neu-surface);
+        color: var(--danger);
+      }
+      .btn:focus-visible,
+      .chip-btn:focus-visible,
+      .device-item:focus-visible,
+      .input:focus-visible {
+        outline: 2px solid var(--accent-blue);
+        outline-offset: 3px;
+      }
+      .pill {
+        border: 0;
+        background: var(--neu-surface);
+        box-shadow: var(--neu-inset);
+      }
+      .pill.ok,
+      .pill.warn,
+      .pill.danger,
+      .pill.accent {
+        background: var(--neu-surface);
+        border: 0;
+      }
+      .chip-btn {
+        background: var(--neu-surface);
+        border: 0;
+        box-shadow: var(--neu-raised-sm);
+      }
+      .chip-btn.active {
+        background: var(--neu-surface);
+        box-shadow: var(--neu-inset);
+        color: var(--accent-blue);
+      }
+      .input {
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 14px;
+        box-shadow: var(--neu-inset);
+      }
+      .device-item.selected {
+        background: var(--neu-surface);
+        border-color: transparent;
+        box-shadow: var(--neu-inset);
+      }
+      .device-item:hover {
+        background: var(--neu-surface);
+      }
+      .modal {
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 24px;
+        box-shadow: var(--neu-raised);
+      }
+      .modal-backdrop {
+        backdrop-filter: none;
+        background: rgba(0, 0, 0, 0.55);
+      }
+      /* The raised soft shadow includes a bright halo that glows against the dim backdrop,
+         so dialogs use a plain drop shadow and a hairline edge instead. */
+      .modal {
+        box-shadow:
+          0 24px 60px rgba(0, 0, 0, 0.45),
+          0 0 0 1px var(--glass-strong);
+      }
+      :root[data-theme='light'] .modal-backdrop {
+        background: rgba(8, 8, 8, 0.4);
+      }
+      :root[data-theme='light'] .modal {
+        box-shadow:
+          0 24px 60px rgba(8, 8, 8, 0.3),
+          0 0 0 1px rgba(8, 8, 8, 0.08);
+      }
+      .warning-box {
+        color: var(--text);
+        background: rgba(246, 196, 83, 0.14);
+        border-color: rgba(246, 196, 83, 0.45);
+      }
+      :root[data-theme='light'] .warning-box {
+        background: rgba(217, 119, 6, 0.1);
+        border-color: rgba(217, 119, 6, 0.4);
+        color: #6b3a00;
+      }
+      .modal .feedback:empty {
+        display: none;
+      }
+
+      /* ---- Paired / pending / failed panels follow the theme instead of a fixed dark card ---- */
+      .qr-box.state-panel.is-paired,
+      .qr-box.state-panel.is-pending,
+      .qr-box.state-panel.is-failed {
+        background: var(--neu-surface);
+        border: 0;
+      }
+      .qr-box.state-panel.is-paired {
+        background:
+          radial-gradient(circle at 50% 22%, rgba(52, 211, 153, 0.2), transparent 68%),
+          var(--neu-surface);
+        box-shadow: var(--neu-inset);
+      }
+      .qr-box.state-panel.is-pending {
+        background:
+          radial-gradient(circle at 50% 22%, rgba(246, 196, 83, 0.2), transparent 68%),
+          var(--neu-surface);
+        box-shadow: var(--neu-inset);
+      }
+      .qr-box.state-panel.is-failed {
+        background:
+          radial-gradient(circle at 50% 22%, rgba(248, 113, 113, 0.2), transparent 68%),
+          var(--neu-surface);
+        box-shadow: var(--neu-inset);
+      }
+      .meta-grid.single {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      /* ---- Settings controls ---- */
+      input[type='checkbox'] {
+        appearance: none;
+        -webkit-appearance: none;
+        flex: none;
+        width: 24px;
+        height: 24px;
+        margin: 0;
+        border: 0;
+        border-radius: 8px;
+        background: var(--neu-surface);
+        box-shadow: var(--neu-inset);
+        position: relative;
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      input[type='checkbox']:checked {
+        background: var(--accent);
+        box-shadow: var(--neu-raised-sm);
+      }
+      input[type='checkbox']:checked::after {
+        content: '';
+        position: absolute;
+        left: 8px;
+        top: 3px;
+        width: 6px;
+        height: 12px;
+        border: solid var(--on-accent);
+        border-width: 0 2.5px 2.5px 0;
+        transform: rotate(45deg);
+      }
+      input[type='checkbox']:focus-visible {
+        outline: 2px solid var(--accent-blue);
+        outline-offset: 3px;
+      }
+      input[type='checkbox']:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .neu-select {
+        position: relative;
+        flex: none;
+      }
+      .neu-select-native {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .neu-select-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-width: 210px;
+        padding: 9px 14px;
+        font: inherit;
+        font-size: 13px;
+        color: var(--text);
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 14px;
+        box-shadow: var(--neu-raised-sm);
+        cursor: pointer;
+      }
+      .neu-select.open .neu-select-btn {
+        box-shadow: var(--neu-inset);
+      }
+      .neu-select-btn:focus-visible {
+        outline: 2px solid var(--accent-blue);
+        outline-offset: 2px;
+      }
+      .neu-select-chevron {
+        width: 8px;
+        height: 8px;
+        border: solid var(--muted);
+        border-width: 0 2px 2px 0;
+        transform: translateY(-2px) rotate(45deg);
+        transition: transform 0.15s ease;
+      }
+      .neu-select.open .neu-select-chevron {
+        transform: translateY(2px) rotate(225deg);
+      }
+      .neu-select-list {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 8px);
+        z-index: 30;
+        min-width: 100%;
+        margin: 0;
+        padding: 6px;
+        list-style: none;
+        border-radius: 16px;
+        background: var(--neu-surface);
+        box-shadow: var(--neu-raised);
+      }
+      .neu-select-list[hidden] {
+        display: none;
+      }
+      .neu-select-list li {
+        padding: 8px 12px;
+        border-radius: 10px;
+        font-size: 13px;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .neu-select-list li:hover {
+        background: var(--hover);
+      }
+      .neu-select-list li.selected {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+
+      .stat-accent {
+        color: var(--accent-blue);
+      }
+      .host-summary {
+        margin-bottom: 28px;
+      }
+      .summary-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 10px 0;
+        font-size: 13.5px;
+        border-bottom: 1px solid var(--border);
+      }
+      .summary-row:last-child {
+        border-bottom: 0;
+      }
+      .summary-row > span:first-child {
+        color: var(--muted);
+      }
+      .section-title {
+        font-family: var(--font-heading);
+        font-size: 16px;
+        font-weight: 600;
+        margin: 0 0 16px;
+      }
+      @media (forced-colors: active) {
+        .card,
+        .step,
+        .sidebar-footer,
+        .btn,
+        .input,
+        .modal {
+          border: 1px solid CanvasText;
+        }
+      }
     </style>
   </head>
   <body>
+    <div class="splash" id="splash" role="status" aria-live="polite">
+      <div class="splash-stage" aria-hidden="true">
+        <span class="splash-ring" style="width: 290px; height: 290px"></span>
+        <span class="splash-ring" style="width: 230px; height: 230px"></span>
+        <span class="splash-ring" style="width: 170px; height: 170px"></span>
+        <div class="splash-mark">&#9889;&#xFE0E;</div>
+      </div>
+      <div class="splash-name">TapBridge</div>
+      <div class="splash-tag">Your PC, in your pocket</div>
+      <div class="splash-bar"></div>
+      <div class="splash-status" id="splash-status">Starting TapBridge...</div>
+    </div>
+
     <div class="app-shell">
       <aside class="sidebar">
         <div class="brand">
@@ -591,16 +1601,16 @@
         </div>
 
         <nav class="nav">
-          <button class="nav-btn active" data-view="overview">
-            <span>Overview</span>
+          <button class="nav-btn active" data-view="pair">
+            <span>Pair</span>
+            <span class="nav-badge warn" id="nav-pending-badge" style="display: none">1</span>
           </button>
           <button class="nav-btn" data-view="devices">
             <span>Devices</span>
             <span class="nav-badge" id="nav-devices-count">0</span>
           </button>
-          <button class="nav-btn" data-view="pair">
-            <span>Pair New Device</span>
-            <span class="nav-badge warn" id="nav-pending-badge" style="display: none;">1</span>
+          <button class="nav-btn" data-view="overview">
+            <span>Activity</span>
           </button>
           <button class="nav-btn" data-view="settings">
             <span>Settings</span>
@@ -608,21 +1618,37 @@
         </nav>
 
         <div class="sidebar-footer">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="color:var(--muted);">Server</span>
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <span style="color: var(--muted)">Server</span>
             <span class="pill" id="sidebar-server-pill">starting</span>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="color:var(--muted);">Transport</span>
-            <span class="pill" id="sidebar-transport-pill">wss</span>
+          <div
+            id="sidebar-transport-row"
+            style="display: none; justify-content: space-between; align-items: center"
+          >
+            <span style="color: var(--muted)">Transport</span>
+            <span class="pill danger" id="sidebar-transport-pill">ws (dev)</span>
           </div>
+          <button
+            class="btn"
+            id="theme-toggle-btn"
+            type="button"
+            style="padding: 6px 10px; font-size: 12px"
+          >
+            Switch to light
+          </button>
         </div>
       </aside>
 
       <div class="main">
         <div class="dev-warning-banner" id="dev-warning-banner">
-          <span>DEV INSECURE MODE ACTIVE — WebSocket traffic is unencrypted (ws://). Use wss:// for production.</span>
-          <button class="btn" id="switch-to-wss-btn" style="padding:4px 10px;font-size:12px;">Enable WSS</button>
+          <span
+            >DEV INSECURE MODE ACTIVE — WebSocket traffic is unencrypted (ws://). Use wss:// for
+            production.</span
+          >
+          <button class="btn" id="switch-to-wss-btn" style="padding: 4px 10px; font-size: 12px">
+            Enable WSS
+          </button>
         </div>
         <div class="server-error-banner" id="server-error-banner">
           <span id="server-error-text"></span>
@@ -630,123 +1656,189 @@
 
         <header class="topbar">
           <div>
-            <h1 class="page-title" id="topbar-title">Overview</h1>
-            <div class="page-sub" id="topbar-subtitle">PC launcher security & device authority</div>
+            <h1 class="page-title" id="topbar-title">Pair a new phone</h1>
+            <div class="page-sub" id="topbar-subtitle">
+              Scan the code with the TapBridge app. You will approve the phone here before it
+              connects.
+            </div>
           </div>
           <button class="btn primary" id="topbar-pair-btn">+ Pair New Device</button>
         </header>
 
         <div class="content">
-          <!-- Overview -->
-          <section class="view active" id="view-overview">
-            <div class="grid-3">
+          <!-- Activity -->
+          <section class="view" id="view-overview">
+            <div class="grid-3" id="overview-stats">
               <div class="card">
                 <div class="stat-label">Paired Devices</div>
                 <div class="stat-val" id="stat-paired">0</div>
               </div>
               <div class="card">
                 <div class="stat-label">Connected Now</div>
-                <div class="stat-val" id="stat-connected">0</div>
+                <div class="stat-val stat-accent" id="stat-connected">0</div>
               </div>
               <div class="card">
                 <div class="stat-label">Pending Approvals</div>
                 <div class="stat-val" id="stat-pending">0</div>
               </div>
             </div>
-
-            <div class="card" style="margin-bottom: 16px;">
+            <div class="card host-summary">
               <div class="card-header">
-                <h2 class="card-title">Host Summary</h2>
-                <button class="btn primary" id="overview-pair-btn">Pair New Device</button>
+                <div class="card-title">Host Summary</div>
               </div>
-              <div class="meta-grid" style="margin:0;">
-                <div class="meta-item">
-                  <div class="meta-label">PC Name &amp; ID</div>
-                  <div class="meta-value" id="overview-pc">-</div>
-                </div>
-                <div class="meta-item">
-                  <div class="meta-label">Endpoint</div>
-                  <div class="meta-value" id="overview-endpoint">-</div>
-                </div>
+              <div class="summary-row"><span>PC name</span><span id="summary-pc-name">-</span></div>
+              <div class="summary-row"><span>Server</span><span id="summary-server">-</span></div>
+              <div class="summary-row">
+                <span>Connection</span><span id="summary-transport">-</span>
+              </div>
+              <div class="summary-row">
+                <span>Phones online</span><span id="summary-online">-</span>
               </div>
             </div>
-
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Recent Device Activity</h2>
+            <h2 class="section-title">Recent activity</h2>
+            <div class="activity-toolbar">
+              <div class="filter-row" id="activity-filters">
+                <button class="chip-btn active" data-activity-filter="all">All</button>
+                <button class="chip-btn" data-activity-filter="opened">Opened</button>
+                <button class="chip-btn" data-activity-filter="failed">Failed</button>
               </div>
-              <div class="list-stack" id="activity-list"></div>
+              <input class="input" id="activity-search" placeholder="Search activity" />
             </div>
+            <div class="timeline" id="activity-list"></div>
           </section>
 
           <!-- Pair New Device -->
-          <section class="view" id="view-pair">
-            <div class="card pairing-stage">
-              <div class="card-header" style="justify-content:center;flex-direction:column;gap:8px;margin-bottom:6px;">
-                <span class="pill accent" id="pair-state-pill">Idle</span>
-                <h2 class="card-title" id="pair-stage-title" style="font-size:18px;">Pair with TapBridge Mobile</h2>
-                <div id="pair-stage-subtitle" style="font-size:13px;color:var(--muted);">Scan this QR code using TapBridge Mobile.</div>
-              </div>
-
-              <div class="qr-box state-panel" id="pair-qr-box">
-                <div class="qr-placeholder" id="pair-qr-placeholder">Click Generate QR to start a temporary pairing session.</div>
-                <img id="pair-qr-img" alt="Pairing QR" />
-              </div>
-
-              <div class="countdown-bar">
-                <div class="countdown-fill" id="pair-countdown-fill"></div>
-              </div>
-              <div style="font-size:12.5px;color:var(--muted);margin-bottom:12px;" id="pair-countdown-text">
-                No active pairing session
-              </div>
-
-              <div class="meta-grid">
-                <div class="meta-item">
-                  <div class="meta-label">PC Name</div>
-                  <div class="meta-value" id="pair-pc-name">-</div>
+          <section class="view active" id="view-pair">
+            <div class="pair-layout">
+              <ol class="steps" aria-label="How to pair">
+                <li class="step">
+                  <span class="step-num">1</span>
+                  <div>
+                    <div class="step-title">Install TapBridge on your phone</div>
+                    <div class="step-desc">Get it from Google Play or the App Store.</div>
+                  </div>
+                </li>
+                <li class="step">
+                  <span class="step-num">2</span>
+                  <div>
+                    <div class="step-title">Open the app and tap Pair with your PC</div>
+                    <div class="step-desc">The camera opens to scan.</div>
+                  </div>
+                </li>
+                <li class="step">
+                  <span class="step-num step-num-accent">3</span>
+                  <div>
+                    <div class="step-title">Scan this code, then approve it here</div>
+                    <div class="step-desc">The code works once and expires in 2 minutes.</div>
+                  </div>
+                </li>
+                <div class="step-tags">
+                  <span class="pill">Google Play</span><span class="pill">App Store</span
+                  ><span class="pill">No account needed</span>
                 </div>
-                <div class="meta-item">
-                  <div class="meta-label">LAN Endpoint</div>
-                  <div class="meta-value" id="pair-endpoint">-</div>
+              </ol>
+              <div class="card pairing-stage">
+                <div
+                  class="card-header"
+                  style="
+                    justify-content: center;
+                    flex-direction: column;
+                    gap: 8px;
+                    margin-bottom: 6px;
+                  "
+                >
+                  <span class="pill accent" id="pair-state-pill">Idle</span>
+                  <h2 class="card-title" id="pair-stage-title" style="font-size: 18px">
+                    Pair with TapBridge Mobile
+                  </h2>
+                  <div id="pair-stage-subtitle" style="font-size: 13px; color: var(--muted)">
+                    Scan this QR code using TapBridge Mobile.
+                  </div>
                 </div>
-                <div class="meta-item" style="grid-column: 1 / -1;">
-                  <div class="meta-label">Certificate Fingerprint (SHA-256)</div>
-                  <div class="meta-value" id="pair-fingerprint">-</div>
-                </div>
-              </div>
 
-              <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
-                <button class="btn primary" id="btn-generate-qr">Generate QR</button>
-                <button class="btn" id="btn-view-devices" style="display:none;">View Paired Devices</button>
-                <button class="btn danger" id="btn-cancel-qr" disabled>Cancel Pairing</button>
+                <div class="qr-box state-panel" id="pair-qr-box">
+                  <div class="qr-placeholder" id="pair-qr-placeholder">
+                    Click Generate QR to start a temporary pairing session.
+                  </div>
+                  <img id="pair-qr-img" alt="Pairing QR" />
+                </div>
+
+                <details class="code-card" id="pair-code-card" hidden>
+                  <summary>Can't scan?</summary>
+                  <div class="code-hint" id="pair-code-hint"></div>
+                  <div class="code-value" id="pair-code">-</div>
+                  <div class="code-address">PC address <span id="pair-code-address">-</span></div>
+                </details>
+
+                <div class="countdown-bar">
+                  <div class="countdown-fill" id="pair-countdown-fill"></div>
+                </div>
+                <div
+                  style="font-size: 12.5px; color: var(--muted); margin-bottom: 12px"
+                  id="pair-countdown-text"
+                >
+                  No active pairing session
+                </div>
+
+                <div class="meta-grid single">
+                  <div class="meta-item">
+                    <div class="meta-label">PC Name</div>
+                    <div class="meta-value" id="pair-pc-name">-</div>
+                  </div>
+                </div>
+
+                <details class="security-details">
+                  <summary>Security details</summary>
+                  <div class="meta-grid">
+                    <div class="meta-item">
+                      <div class="meta-label">Address</div>
+                      <div class="meta-value" id="pair-endpoint">-</div>
+                    </div>
+                    <div class="meta-item" style="grid-column: 1 / -1">
+                      <div class="meta-label">Certificate fingerprint (SHA-256)</div>
+                      <div class="meta-value" id="pair-fingerprint">-</div>
+                    </div>
+                  </div>
+                </details>
+
+                <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap">
+                  <button class="btn primary" id="btn-generate-qr">Generate QR</button>
+                  <button class="btn" id="btn-view-devices" style="display: none">
+                    View Paired Devices
+                  </button>
+                  <button class="btn danger" id="btn-cancel-qr" disabled>Cancel Pairing</button>
+                </div>
+                <div class="feedback" id="pair-feedback"></div>
               </div>
-              <div class="feedback" id="pair-feedback"></div>
             </div>
           </section>
 
           <!-- Devices -->
           <section class="view" id="view-devices">
-            <div class="card">
-              <div class="toolbar">
-                <input class="input grow" id="device-search" placeholder="Search devices by name or ID..." />
-                <div class="filter-row">
+            <div class="master-detail">
+              <div class="card device-list-card">
+                <div class="toolbar" style="padding: 4px 4px 0">
+                  <input class="input grow" id="device-search" placeholder="Search devices" />
+                </div>
+                <div class="filter-row" style="padding: 0 4px 8px">
                   <button class="chip-btn active" data-filter="all">All</button>
                   <button class="chip-btn" data-filter="connected">Connected</button>
                   <button class="chip-btn" data-filter="disconnected">Disconnected</button>
                   <button class="chip-btn" data-filter="revoked">Revoked</button>
                 </div>
+                <div class="device-list" id="devices-list"></div>
               </div>
-              <div class="list-stack" id="devices-list"></div>
-              <div class="feedback" id="devices-feedback"></div>
+              <div class="card" id="device-detail"></div>
             </div>
+            <div class="feedback" id="devices-feedback"></div>
           </section>
 
           <!-- Settings -->
           <section class="view" id="view-settings">
-            <div class="card" style="margin-bottom:16px;">
+            <div class="card" style="margin-bottom: 16px">
               <div class="card-header">
-                <h2 class="card-title">PC Identity &amp; Transport Security</h2>
-                <span class="pill ok" id="settings-transport-badge">WSS Encrypted</span>
+                <h2 class="card-title">This PC</h2>
+                <span class="pill ok" id="settings-transport-badge">Encrypted</span>
               </div>
               <div class="meta-grid">
                 <div class="meta-item">
@@ -757,14 +1849,45 @@
                   <div class="meta-label">Secret Vault Backend</div>
                   <div class="meta-value" id="settings-vault-backend">-</div>
                 </div>
-                <div class="meta-item" style="grid-column: 1 / -1;">
-                  <div class="meta-label">TLS Certificate Fingerprint (SHA-256)</div>
-                  <div class="meta-value" id="settings-cert-fp">-</div>
+              </div>
+              <details class="security-details">
+                <summary>Security details</summary>
+                <div class="meta-grid">
+                  <div class="meta-item" style="grid-column: 1 / -1">
+                    <div class="meta-label">TLS certificate fingerprint (SHA-256)</div>
+                    <div class="meta-value" id="settings-cert-fp">-</div>
+                  </div>
                 </div>
+              </details>
+            </div>
+
+            <div class="card" style="margin-bottom: 16px">
+              <div class="card-header">
+                <h2 class="card-title">Phone Actions</h2>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Media and volume</div>
+                  <div class="setting-desc">
+                    Phones can play, pause, skip, change volume and mute.
+                  </div>
+                </div>
+                <input type="checkbox" id="setting-actions-media" checked />
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Lock and sleep</div>
+                  <div class="setting-desc">
+                    Lets a paired phone lock this PC or put it to sleep. Off until you turn it on.
+                  </div>
+                </div>
+                <input type="checkbox" id="setting-actions-power" />
               </div>
             </div>
 
-            <div class="card">
+            <div class="card" style="margin-bottom: 16px">
               <div class="card-header">
                 <h2 class="card-title">Pairing &amp; Connection Controls</h2>
               </div>
@@ -780,7 +1903,9 @@
               <div class="setting-row">
                 <div>
                   <div class="setting-title">Pairing QR Expiration</div>
-                  <div class="setting-desc">How long a temporary pairing challenge stays valid.</div>
+                  <div class="setting-desc">
+                    How long a temporary pairing challenge stays valid.
+                  </div>
                 </div>
                 <select class="input" id="setting-pairing-ttl">
                   <option value="60000">60 seconds</option>
@@ -793,30 +1918,62 @@
               <div class="setting-row">
                 <div>
                   <div class="setting-title">Connection Limits</div>
-                  <div class="setting-desc" id="settings-limits-desc">Max 3 concurrent sessions/device, 24 global</div>
+                  <div class="setting-desc" id="settings-limits-desc">
+                    Max 3 concurrent sessions/device, 24 global
+                  </div>
                 </div>
               </div>
 
               <div class="setting-row">
                 <div>
                   <div class="setting-title">Development Insecure Transport (ws://)</div>
-                  <div class="setting-desc">Only for local Expo Go testing without device-trusted TLS certs. Disables transport encryption.</div>
+                  <div class="setting-desc">
+                    Only for local Expo Go testing without device-trusted TLS certs. Disables
+                    transport encryption.
+                  </div>
                 </div>
                 <input type="checkbox" id="setting-dev-insecure" />
               </div>
               <div class="feedback" id="settings-feedback"></div>
             </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Logs</h2>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title">Log files</div>
+                  <div class="setting-desc">
+                    Saved on this PC only. Secrets are never written to them.
+                  </div>
+                </div>
+                <button class="btn" id="btn-open-logs" type="button">Open logs folder</button>
+              </div>
+              <div class="feedback" id="logs-feedback"></div>
+            </div>
           </section>
         </div>
+
+        <footer class="statusbar" id="statusbar">
+          <span
+            ><span class="status-dot" id="status-dot"></span
+            ><span id="status-server">Starting</span></span
+          >
+          <span id="status-phones">0 phones online</span>
+          <span class="status-secure" id="status-secure">Secure connection</span>
+        </footer>
       </div>
     </div>
 
     <!-- Incoming Pairing Approval Dialog -->
     <div class="modal-backdrop" id="approval-modal">
       <div class="modal">
-        <span class="pill warn" style="margin-bottom:10px;">Pending Approval</span>
+        <span class="pill warn" style="margin-bottom: 10px">Pending Approval</span>
         <h3 class="modal-title">Approve Device Pairing?</h3>
-        <p class="modal-sub">A mobile device scanned your pairing QR and is requesting access to this PC.</p>
+        <p class="modal-sub">
+          A mobile device scanned your pairing QR and is requesting access to this PC.
+        </p>
         <div class="meta-grid">
           <div class="meta-item">
             <div class="meta-label">Device Name (Untrusted)</div>
@@ -836,9 +1993,20 @@
           </div>
         </div>
         <div class="warning-box">
-          Security notice: Approving grants this device a unique credential to view installed apps and launch configured shortcuts on this PC.
+          Security notice: Approving grants this device a unique credential to view installed apps
+          and launch configured shortcuts on this PC.
         </div>
-        <div class="warning-box" id="approve-repair-note" style="display:none;margin-top:8px;border-color:rgba(93,228,199,0.4);background:rgba(93,228,199,0.1);color:#c8fff2;"></div>
+        <div
+          class="warning-box"
+          id="approve-repair-note"
+          style="
+            display: none;
+            margin-top: 8px;
+            border-color: rgba(var(--accent-rgb), 0.4);
+            background: rgba(var(--accent-rgb), 0.1);
+            color: var(--text);
+          "
+        ></div>
         <div class="feedback" id="approve-feedback"></div>
         <div class="modal-actions">
           <button class="btn danger" id="btn-reject-pairing">Reject</button>
@@ -851,7 +2019,9 @@
     <div class="modal-backdrop" id="revoke-modal">
       <div class="modal">
         <h3 class="modal-title">Revoke Device Access?</h3>
-        <p class="modal-sub" id="revoke-modal-desc">This immediately closes active sessions and invalidates this device's credential.</p>
+        <p class="modal-sub" id="revoke-modal-desc">
+          This immediately closes active sessions and invalidates this device's credential.
+        </p>
         <div class="modal-actions">
           <button class="btn" id="btn-cancel-revoke">Cancel</button>
           <button class="btn danger" id="btn-confirm-revoke">Revoke Access</button>
@@ -863,7 +2033,9 @@
     <div class="modal-backdrop" id="delete-modal">
       <div class="modal">
         <h3 class="modal-title">Delete Device Permanently?</h3>
-        <p class="modal-sub" id="delete-modal-desc">Removes this device from TapBridge, destroys its credential, and closes active sessions.</p>
+        <p class="modal-sub" id="delete-modal-desc">
+          Removes this device from TapBridge, destroys its credential, and closes active sessions.
+        </p>
         <div class="modal-actions">
           <button class="btn" id="btn-cancel-delete">Cancel</button>
           <button class="btn danger" id="btn-confirm-delete">Delete Device</button>
@@ -876,7 +2048,7 @@
       <div class="modal">
         <h3 class="modal-title" id="rename-modal-title">Rename Device</h3>
         <p class="modal-sub" id="rename-modal-meta"></p>
-        <input class="input" id="rename-device-input" style="width:100%;" maxlength="80" />
+        <input class="input" id="rename-device-input" style="width: 100%" maxlength="80" />
         <div class="modal-actions">
           <button class="btn" id="btn-cancel-rename">Cancel</button>
           <button class="btn primary" id="btn-save-rename">Save</button>
@@ -884,6 +2056,7 @@
       </div>
     </div>
 
+    <script src="./neuSelect.js"></script>
     <script src="./renderer.js"></script>
   </body>
 </html>
