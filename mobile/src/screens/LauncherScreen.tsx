@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ReorderableGrid } from '../components/ReorderableGrid';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -16,6 +16,9 @@ import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
 import { groupIdsByItem, resolveTargetGroup } from '../services/appPickerGroups';
 import { ManageGroupsModal } from '../components/ManageGroupsModal';
+import { SceneTiles } from '../components/SceneTiles';
+import { SceneEditorModal } from '../components/SceneEditorModal';
+import { Scene, planSceneRun, runScene, sceneResultMessage } from '../services/scenes';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
@@ -51,7 +54,10 @@ const LauncherScreen = ({ navigation }: Props) => {
     addGroup,
     renameGroup,
     removeGroup,
-    moveGroup
+    moveGroup,
+    scenes,
+    addScene,
+    removeScene
   } = useLauncherItemsContext();
   const {
     status,
@@ -75,6 +81,8 @@ const LauncherScreen = ({ navigation }: Props) => {
     renamePc
   } = useConnectionContext();
   const [showModal, setShowModal] = useState(false);
+  const [showSceneEditor, setShowSceneEditor] = useState(false);
+  const [runningSceneId, setRunningSceneId] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [editingItem, setEditingItem] = useState<LauncherItem | undefined>(undefined);
@@ -199,6 +207,42 @@ const LauncherScreen = ({ navigation }: Props) => {
       }
     });
   };
+
+  const sendLaunch = (item: LauncherItem) =>
+    Promise.resolve(
+      send({
+        type: 'launch',
+        payload: { id: item.id, name: item.name, kind: item.kind, target: item.target }
+      })
+    );
+
+  const handleRunScene = async (scene: Scene) => {
+    if (runningSceneId) return;
+    if (isRevoked) {
+      setActionNotice('Access revoked by PC owner. Pair this device again to reconnect.');
+      return;
+    }
+    if (status !== 'connected') {
+      setActionNotice('Not authenticated with PC yet. Reconnect from the Connection screen.');
+      return;
+    }
+    setRunningSceneId(scene.id);
+    setActionNotice(null);
+    const plan = planSceneRun(scene, items);
+    const result = await runScene(
+      plan,
+      sendLaunch,
+      (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+    );
+    setRunningSceneId(null);
+    setActionNotice(sceneResultMessage(result, items, scene.itemIds.length));
+  };
+
+  const confirmRemoveScene = (scene: Scene) =>
+    Alert.alert(`Delete ${scene.name}?`, 'Its tiles stay in your launcher.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => removeScene(scene.id) }
+    ]);
 
   const runningItems = useMemo(
     () => items.filter((item) => item.kind === 'app' && runningIds.includes(item.id)),
@@ -471,6 +515,15 @@ const LauncherScreen = ({ navigation }: Props) => {
                   )}
                 />
               )}
+              {searching ? null : (
+                <SceneTiles
+                  scenes={scenes}
+                  busySceneId={runningSceneId}
+                  onRun={handleRunScene}
+                  onDelete={confirmRemoveScene}
+                  onNew={() => setShowSceneEditor(true)}
+                />
+              )}
             </ScrollView>
           )}
 
@@ -553,6 +606,13 @@ const LauncherScreen = ({ navigation }: Props) => {
           removeItem(item.id);
           setShowModal(false);
         }}
+      />
+
+      <SceneEditorModal
+        visible={showSceneEditor}
+        items={items}
+        onClose={() => setShowSceneEditor(false)}
+        onSave={addScene}
       />
 
       <ManageGroupsModal
