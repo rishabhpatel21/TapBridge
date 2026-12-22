@@ -152,7 +152,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       paddingTop: spacing.lg,
-      maxHeight: '88%'
+      flexShrink: 1
     },
     content: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
     handle: {

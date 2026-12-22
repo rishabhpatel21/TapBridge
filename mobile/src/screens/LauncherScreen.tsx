@@ -91,7 +91,7 @@ const LauncherScreen = ({ navigation }: Props) => {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const { colors, scheme, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { landscape, columns, insetLeft, insetRight } = useScreenLayout();
+  const { landscape, columns, insetLeft, insetRight, insetTop } = useScreenLayout();
   const knownAppsRef = useRef<Set<string> | null>(null);
   const [knownLoaded, setKnownLoaded] = useState(false);
 
@@ -389,8 +389,8 @@ const LauncherScreen = ({ navigation }: Props) => {
       colors={[colors.bg, colors.bgElevated]}
       style={[
         styles.container,
+        { paddingTop: Math.max(insetTop + spacing.xs, landscape ? spacing.md : spacing.xl) },
         landscape && {
-          paddingTop: spacing.md,
           paddingLeft: insetLeft,
           paddingRight: insetRight + NAV_RAIL_WIDTH
         }
@@ -535,6 +535,7 @@ const LauncherScreen = ({ navigation }: Props) => {
                   scenes={scenes}
                   busySceneId={runningSceneId}
                   columns={columns}
+                  centered={gridData.length === 0}
                   onRun={handleRunScene}
                   onDelete={confirmRemoveScene}
                   onNew={() => setShowSceneEditor(true)}
@@ -667,8 +668,7 @@ const LauncherScreen = ({ navigation }: Props) => {
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     container: {
-      flex: 1,
-      paddingTop: spacing.xl
+      flex: 1
     },
     orb: {
       position: 'absolute',
@@ -879,7 +879,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       color: colors.onAccent
     },
     emptyState: {
-      padding: spacing.xl,
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.xl,
+      paddingBottom: spacing.sm,
       alignItems: 'center'
     },
     emptyTitle: {

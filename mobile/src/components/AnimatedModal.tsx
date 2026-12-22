@@ -30,6 +30,8 @@ const ENTER_MS = 260;
 const EXIT_MS = 200;
 const CENTER_SCALE_FROM = 0.94;
 const CENTER_PADDING_PX = 16;
+/** Widest a sheet grows, in dp, so it stays readable in landscape and on tablets. */
+const SHEET_MAX_WIDTH = 640;
 
 /**
  * Modal wrapper that animates the backdrop and the content separately.
@@ -123,8 +125,8 @@ export const AnimatedModal = ({
         style={[styles.layout, variant === 'sheet' ? styles.sheetLayout : styles.centerLayout]}
         pointerEvents="box-none"
       >
-        <Animated.View style={contentStyle}>
-          {children}
+        <Animated.View style={[variant === 'sheet' ? styles.sheet : styles.center, contentStyle]}>
+          <View style={styles.body}>{children}</View>
           {variant === 'sheet' ? (
             // Fills the gesture bar or button bar area so the sheet reaches the screen edge.
             <View style={{ height: insets.bottom, backgroundColor: colors.panel }} />
@@ -138,5 +140,10 @@ export const AnimatedModal = ({
 const styles = StyleSheet.create({
   layout: { flex: 1 },
   sheetLayout: { justifyContent: 'flex-end' },
+  // The cap sits here because this parent has a real height. A percentage on the sheet itself is
+  // measured against the sheet's own content, which cuts off the end and leaves a gap below.
+  sheet: { width: '100%', maxWidth: SHEET_MAX_WIDTH, maxHeight: '92%', alignSelf: 'center' },
+  center: { maxHeight: '100%' },
+  body: { flexShrink: 1 },
   centerLayout: { justifyContent: 'center', padding: CENTER_PADDING_PX }
 });

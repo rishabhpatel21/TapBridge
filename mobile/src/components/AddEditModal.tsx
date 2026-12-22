@@ -18,7 +18,6 @@ import { AppPickerModal } from './AppPickerModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 
 import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
-const SHEET_MAX_HEIGHT = '92%';
 
 const defaultIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5ff' };
 const defaultWebsiteIcon: IconSpec = { set: 'Ionicons', name: 'globe-outline', color: '#7fe5ff' };
@@ -145,19 +144,18 @@ export const AddEditModal = ({ visible, initialItem, onClose, onSave, onDelete }
     <AnimatedModal visible={visible} onClose={onClose} variant="sheet">
       <View style={styles.sheet}>
         <View style={styles.handle} />
+        <View style={styles.header}>
+          <Text style={styles.title}>{title}</Text>
+          <Pressable onPress={onClose} accessibilityLabel="Close">
+            <Ionicons name="close" size={20} color={colors.textPrimary} />
+          </Pressable>
+        </View>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.sheetContent}
         >
-          <View style={styles.header}>
-            <Text style={styles.title}>{title}</Text>
-            <Pressable onPress={onClose} accessibilityLabel="Close">
-              <Ionicons name="close" size={20} color={colors.textPrimary} />
-            </Pressable>
-          </View>
-
           <View style={styles.nameRow}>
             <Pressable
               style={styles.bigIcon}
@@ -343,7 +341,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       paddingTop: spacing.lg,
-      maxHeight: SHEET_MAX_HEIGHT
+      flexShrink: 1
     },
     // The horizontal padding lives inside the scroll view so raised shadows are not clipped.
     sheetContent: {
@@ -362,7 +360,8 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      marginBottom: spacing.md
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.lg
     },
     title: {
       ...typography.title,

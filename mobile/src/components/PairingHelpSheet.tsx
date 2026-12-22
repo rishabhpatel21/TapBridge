@@ -1,11 +1,9 @@
 import React, { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
-import { useScreenLayout } from '../hooks/useScreenLayout';
 import { PAIRING_HELP_NOTE, PAIRING_HELP_STEPS } from '../services/pairingSteps';
 
 type Props = {
@@ -15,18 +13,13 @@ type Props = {
 
 export const PairingHelpSheet = ({ visible, onClose }: Props) => {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  const { landscape } = useScreenLayout();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   return (
     <AnimatedModal visible={visible} onClose={onClose} variant="sheet" closeLabel="Close help">
-      <View style={[styles.sheet, landscape && styles.sheetLandscape]}>
+      <View style={styles.sheet}>
         <ScrollView
-          contentContainerStyle={[
-            styles.sheetContent,
-            { paddingBottom: insets.bottom + spacing.md }
-          ]}
+          contentContainerStyle={styles.sheetContent}
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.handle} />
@@ -52,15 +45,10 @@ export const PairingHelpSheet = ({ visible, onClose }: Props) => {
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     sheet: {
-      maxHeight: '92%',
+      flexShrink: 1,
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       backgroundColor: colors.panel
-    },
-    sheetLandscape: {
-      alignSelf: 'center',
-      width: '100%',
-      maxWidth: 560
     },
     sheetContent: {
       padding: spacing.lg,
