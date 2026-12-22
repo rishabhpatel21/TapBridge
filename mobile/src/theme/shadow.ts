@@ -53,6 +53,13 @@ const edgeBorders = (top: string, bottom: string): ViewStyle => ({
   borderRightColor: bottom
 });
 
+/**
+ * Light top and left edge for raised surfaces. Android draws a single black elevation shadow,
+ * which disappears on the dark surface, so the edge is what makes a raised surface read there.
+ */
+export const neuRaisedEdge = (colors: ThemeColors): ViewStyle =>
+  edgeBorders(colors.neuHighlight, 'transparent');
+
 /** Flat-style raised look for views that cannot be wrapped in NeuView: light top edge, dark shadow. */
 export const neuRaisedStyle = (colors: ThemeColors): ViewStyle => ({
   backgroundColor: colors.panel,

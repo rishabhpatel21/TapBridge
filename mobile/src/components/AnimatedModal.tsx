@@ -7,8 +7,11 @@ import {
   Platform,
   Pressable,
   StyleSheet,
+  View,
   useWindowDimensions
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '../theme/ThemeContext';
 
 export type AnimatedModalVariant = 'sheet' | 'center';
 
@@ -45,6 +48,8 @@ export const AnimatedModal = ({
   closeLabel = 'Close'
 }: Props) => {
   const { height: windowHeight } = useWindowDimensions();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const progress = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(visible);
 
@@ -96,7 +101,14 @@ export const AnimatedModal = ({
         };
 
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose}>
+    <Modal
+      visible
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}
+    >
       <Animated.View
         style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor, opacity: progress }]}
       >
@@ -111,7 +123,13 @@ export const AnimatedModal = ({
         style={[styles.layout, variant === 'sheet' ? styles.sheetLayout : styles.centerLayout]}
         pointerEvents="box-none"
       >
-        <Animated.View style={contentStyle}>{children}</Animated.View>
+        <Animated.View style={contentStyle}>
+          {children}
+          {variant === 'sheet' ? (
+            // Fills the gesture bar or button bar area so the sheet reaches the screen edge.
+            <View style={{ height: insets.bottom, backgroundColor: colors.panel }} />
+          ) : null}
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );

@@ -171,7 +171,11 @@ export const ManageGroupsModal = ({
             <Ionicons name="close" size={20} color={colors.textPrimary} />
           </Pressable>
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.listContent}
+        >
           {groups.map((group, index) => (
             <GroupRow
               key={group.id}
@@ -225,11 +229,11 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: colors.panel,
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
-      paddingHorizontal: spacing.lg,
       paddingTop: spacing.lg,
-      paddingBottom: spacing.lg,
       maxHeight: '88%'
     },
+    // Horizontal padding is inside the scroll view so the raised buttons keep their shadows.
+    listContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
     handle: {
       alignSelf: 'center',
       width: 48,
@@ -242,7 +246,8 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      marginBottom: spacing.md
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.lg
     },
     title: { ...typography.title, color: colors.textPrimary },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginBottom: spacing.sm },
