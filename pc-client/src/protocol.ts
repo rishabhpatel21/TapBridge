@@ -1,7 +1,7 @@
 import { ClientMessage } from './types';
 import { isSystemAction } from './systemActions';
 import { isValidVolumeLevel } from './volumeControl';
-import { isMediaCommand, isValidPlayerId } from './mediaSessions';
+import { isMediaCommand, isValidPlayerId, isValidSeekPosition } from './mediaSessions';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -181,6 +181,23 @@ export const parseClientMessage = (
       message: {
         type: 'media.control',
         payload: { playerId: value.payload.playerId, command: value.payload.command }
+      }
+    };
+  }
+
+  if (type === 'media.seek') {
+    if (
+      !isObject(value.payload) ||
+      !isValidPlayerId(value.payload.playerId) ||
+      !isValidSeekPosition(value.payload.positionSec)
+    ) {
+      return { ok: false, error: 'Invalid media seek' };
+    }
+    return {
+      ok: true,
+      message: {
+        type: 'media.seek',
+        payload: { playerId: value.payload.playerId, positionSec: value.payload.positionSec }
       }
     };
   }

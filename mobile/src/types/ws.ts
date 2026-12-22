@@ -71,6 +71,11 @@ export type MediaControlMessage = {
   payload: { playerId: string; command: MediaCommand };
 };
 
+export type MediaSeekMessage = {
+  type: 'media.seek';
+  payload: { playerId: string; positionSec: number };
+};
+
 export type PingMessage = {
   type: 'ping';
 };
@@ -115,6 +120,7 @@ export type ClientMessage =
   | VolumeSetMessage
   | MediaListMessage
   | MediaControlMessage
+  | MediaSeekMessage
   | PairingRequestMessage
   | AuthResponseMessage;
 

@@ -885,17 +885,21 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         return;
       }
 
-      if (message.type === 'media.list' || message.type === 'media.control') {
+      if (
+        message.type === 'media.list' ||
+        message.type === 'media.control' ||
+        message.type === 'media.seek'
+      ) {
         if (!isActionEnabled('media.play_pause', systemActionsConfig)) {
           sendError(socket, 'This action is turned off on the PC', 'action_disabled');
           return;
         }
         let refreshed: MediaPlayer[] | null = null;
-        if (message.type === 'media.control') {
-          const controlled = await mediaControl.control(
-            message.payload.playerId,
-            message.payload.command
-          );
+        if (message.type === 'media.control' || message.type === 'media.seek') {
+          const controlled =
+            message.type === 'media.seek'
+              ? await mediaControl.seek(message.payload.playerId, message.payload.positionSec)
+              : await mediaControl.control(message.payload.playerId, message.payload.command);
           if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
             return;
           }
