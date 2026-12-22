@@ -1,8 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { formatCodeInput, normalizePairingCode, parsePcAddress } from '../services/codePairing';
+import {
+  formatCodeInput,
+  normalizePairingCode,
+  parsePcAddress,
+  pcAddressFromLastNumber
+} from '../services/codePairing';
+import { LocalNetwork, readLocalNetwork } from '../services/localNetwork';
 import { PairingQrPayload } from '../types/pairing';
 import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
@@ -18,21 +24,48 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   onSubmit: (target: PairingQrPayload, code: string) => void;
-  /** Opens the technical pairing form for people who need it. */
-  onAdvanced: () => void;
 };
 
-export const CodePairModal = ({ visible, onClose, onSubmit, onAdvanced }: Props) => {
+export const CodePairModal = ({ visible, onClose, onSubmit }: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const [network, setNetwork] = useState<LocalNetwork | null>(null);
+  const [fullAddress, setFullAddress] = useState(false);
+  const [lastNumber, setLastNumber] = useState('');
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // The phone can change network between attempts, so it is read each time the dialog opens.
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    setNetwork(null);
+    setFullAddress(false);
+    setLastNumber('');
+    setCode('');
+    setError(null);
+    void readLocalNetwork().then((result) => {
+      if (active) setNetwork(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [visible]);
+
+  const prefix = network?.prefix ?? null;
+  const asksLastNumber = !fullAddress && (network === null || prefix !== null);
+
   const handleSubmit = () => {
-    const pc = parsePcAddress(address);
+    const pc = asksLastNumber
+      ? prefix && pcAddressFromLastNumber(prefix, lastNumber)
+      : parsePcAddress(address);
     if (!pc) {
-      setError('Enter the PC address shown next to the code, like 192.168.1.20:5050.');
+      setError(
+        asksLastNumber
+          ? 'Enter the last number of the PC address, from 0 to 255.'
+          : 'Enter the PC address shown next to the code, like 192.168.1.20.'
+      );
       return;
     }
     const normalized = normalizePairingCode(code);
@@ -79,64 +112,102 @@ export const CodePairModal = ({ visible, onClose, onSubmit, onAdvanced }: Props)
           </Pressable>
         </View>
 
-        <Text style={styles.subtitle}>
-          Open Pair on TapBridge Desktop. Type the PC address and the code it shows. You still
-          approve this phone on your PC.
-        </Text>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>PC address</Text>
-          <TextInput
-            style={styles.input}
-            value={address}
-            onChangeText={setAddress}
-            placeholder="192.168.1.20:5050"
-            placeholderTextColor={colors.textSecondary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="numbers-and-punctuation"
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.label}>Code</Text>
-          <TextInput
-            style={[styles.input, styles.codeInput]}
-            value={code}
-            onChangeText={(value) => setCode(formatCodeInput(value))}
-            placeholder="XXXX-XXXX"
-            placeholderTextColor={colors.textSecondary}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            maxLength={9}
-          />
-        </View>
-
-        {error ? (
-          <View style={styles.errorBanner} accessibilityRole="alert">
-            <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.actions}>
-          <Pressable style={styles.secondaryBtn} onPress={onClose}>
-            <Text style={styles.secondaryBtnText}>Cancel</Text>
-          </Pressable>
-          <Pressable style={styles.primaryBtn} onPress={handleSubmit}>
-            <Text style={styles.primaryBtnText}>Pair</Text>
-          </Pressable>
-        </View>
-
-        <Pressable
-          onPress={() => {
-            onClose();
-            onAdvanced();
-          }}
-          accessibilityRole="button"
+        <ScrollView
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.advancedLink}>Advanced: paste a pairing link</Text>
-        </Pressable>
+          <Text style={styles.subtitle}>
+            On your PC, open Pair and choose Can&apos;t scan? Then type what it shows here. You
+            still approve this phone on your PC.
+          </Text>
+
+          {network?.onMobileData ? (
+            <View style={styles.errorBanner} accessibilityRole="alert">
+              <Ionicons name="wifi-outline" size={18} color={colors.danger} />
+              <Text style={styles.errorText}>
+                This phone is on mobile data. Connect it to the same Wi-Fi as your PC first.
+              </Text>
+            </View>
+          ) : null}
+
+          {asksLastNumber ? (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Last number of the PC address</Text>
+              <View style={styles.addressRow}>
+                <Text style={styles.addressPrefix}>{prefix ?? '…'}</Text>
+                <TextInput
+                  style={styles.lastNumberInput}
+                  value={lastNumber}
+                  onChangeText={(value) => setLastNumber(value.replace(/\D/g, ''))}
+                  placeholder="20"
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="number-pad"
+                  maxLength={3}
+                  accessibilityLabel="Last number of the PC address"
+                />
+              </View>
+              <Pressable
+                onPress={() => {
+                  setAddress(prefix ?? '');
+                  setFullAddress(true);
+                  setError(null);
+                }}
+                accessibilityRole="button"
+                hitSlop={spacing.xs}
+              >
+                <Text style={styles.addressLink}>
+                  Starts differently on your PC? Enter the full address
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>PC address</Text>
+              <TextInput
+                style={styles.input}
+                value={address}
+                onChangeText={setAddress}
+                placeholder="192.168.1.20"
+                placeholderTextColor={colors.textSecondary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="numbers-and-punctuation"
+                accessibilityLabel="PC address"
+              />
+            </View>
+          )}
+
+          <View style={styles.fieldGroup}>
+            <Text style={styles.label}>Code</Text>
+            <TextInput
+              style={[styles.input, styles.codeInput]}
+              value={code}
+              onChangeText={(value) => setCode(formatCodeInput(value))}
+              placeholder="XXXX-XXXX"
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={9}
+            />
+          </View>
+
+          {error ? (
+            <View style={styles.errorBanner} accessibilityRole="alert">
+              <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.actions}>
+            <Pressable style={styles.secondaryBtn} onPress={onClose}>
+              <Text style={styles.secondaryBtnText}>Cancel</Text>
+            </Pressable>
+            <Pressable style={styles.primaryBtn} onPress={handleSubmit}>
+              <Text style={styles.primaryBtnText}>Pair</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
       </LinearGradient>
     </AnimatedModal>
   );
@@ -145,12 +216,14 @@ export const CodePairModal = ({ visible, onClose, onSubmit, onAdvanced }: Props)
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     card: {
+      flexShrink: 1,
       borderRadius: radius.xl,
       padding: spacing.lg,
       borderWidth: 1,
       borderColor: colors.outline,
       gap: spacing.md
     },
+    body: { gap: spacing.md },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     title: { ...typography.title, color: colors.textPrimary },
@@ -202,10 +275,25 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: colors.accent
     },
     primaryBtnText: { ...typography.subtitle, color: colors.onAccent },
-    advancedLink: {
+    addressRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      ...neuInsetStyle(colors),
+      borderRadius: radius.md,
+      paddingHorizontal: spacing.md
+    },
+    addressPrefix: { ...typography.body, color: colors.textSecondary },
+    lastNumberInput: {
+      ...typography.body,
+      flex: 1,
+      minWidth: 0,
+      color: colors.textPrimary,
+      paddingHorizontal: 0,
+      paddingVertical: spacing.sm
+    },
+    addressLink: {
       ...typography.caption,
       color: colors.textSecondary,
-      textAlign: 'center',
       textDecorationLine: 'underline'
     }
   });

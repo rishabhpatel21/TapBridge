@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.computeCodeProof = exports.parsePcAddress = exports.formatCodeInput = exports.normalizePairingCode = exports.CODE_LENGTH = exports.CODE_ALPHABET = void 0;
+exports.computeCodeProof = exports.pcAddressFromLastNumber = exports.privateSubnetPrefix = exports.parsePcAddress = exports.formatCodeInput = exports.normalizePairingCode = exports.CODE_LENGTH = exports.CODE_ALPHABET = void 0;
 const cryptoHmac_1 = require("./cryptoHmac");
 /** Must match pc-client/src/codePairing.ts. */
 exports.CODE_ALPHABET = 'ACDEFGHJKMNPQRTUVWXY34679';
@@ -45,6 +45,27 @@ const parsePcAddress = (input) => {
     return { host: match[1], port };
 };
 exports.parsePcAddress = parsePcAddress;
+/**
+ * "192.168.1.34" becomes "192.168.1.". Null for anything outside the private ranges, because a
+ * PC on the same network cannot share the start of a public address.
+ */
+const privateSubnetPrefix = (ip) => {
+    const address = (0, exports.parsePcAddress)(ip);
+    if (!address)
+        return null;
+    const [first, second, third] = address.host.split('.').map(Number);
+    const isPrivate = first === 10 ||
+        (first === 172 && second >= 16 && second <= 31) ||
+        (first === 192 && second === 168);
+    return isPrivate ? `${first}.${second}.${third}.` : null;
+};
+exports.privateSubnetPrefix = privateSubnetPrefix;
+/** Joins the phone's own prefix with the last number shown on the PC. */
+const pcAddressFromLastNumber = (prefix, lastNumber) => {
+    const trimmed = lastNumber.trim();
+    return /^\d{1,3}$/.test(trimmed) ? (0, exports.parsePcAddress)(`${prefix}${trimmed}`) : null;
+};
+exports.pcAddressFromLastNumber = pcAddressFromLastNumber;
 /** The proof the PC checks. Returns null for parameters that look hostile or malformed. */
 const computeCodeProof = (input) => {
     const salt = (0, cryptoHmac_1.hexToBytes)(input.saltHex);

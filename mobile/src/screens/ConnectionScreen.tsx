@@ -5,7 +5,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import { RootStackParamList } from '../../App';
-import { ManualPairModal } from '../components/ManualPairModal';
 import { CodePairModal } from '../components/CodePairModal';
 import { PairingHelpSheet } from '../components/PairingHelpSheet';
 import { PairingProgressModal } from '../components/PairingProgressModal';
@@ -58,7 +57,6 @@ export default function ConnectionScreen() {
   const lift = useRef(new Animated.Value(14)).current;
 
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [manualOpen, setManualOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
   const { landscape, insetLeft, insetRight, insetTop } = useScreenLayout();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -81,7 +79,6 @@ export default function ConnectionScreen() {
 
   const startPairing = (payload: PairingQrPayload, code?: string) => {
     setScannerOpen(false);
-    setManualOpen(false);
     setCodeOpen(false);
     void pairNewPc(payload, code);
   };
@@ -237,10 +234,6 @@ export default function ConnectionScreen() {
                   <Ionicons name="scan-outline" size={18} color={colors.onAccent} />
                   <Text style={styles.primaryBtnText}>Scan Pairing QR</Text>
                 </Pressable>
-                <Pressable style={styles.secondaryBtn} onPress={() => setCodeOpen(true)}>
-                  <Ionicons name="keypad-outline" size={18} color={colors.textPrimary} />
-                  <Text style={styles.secondaryBtnText}>Pair with code</Text>
-                </Pressable>
               </View>
             </LinearGradient>
           )}
@@ -369,19 +362,13 @@ export default function ConnectionScreen() {
         visible={scannerOpen}
         onClose={() => setScannerOpen(false)}
         onScanned={startPairing}
-        onManualFallback={() => setCodeOpen(true)}
+        onUseCode={() => setCodeOpen(true)}
       />
 
       <PairingHelpSheet visible={helpOpen} onClose={() => setHelpOpen(false)} />
       <CodePairModal
         visible={codeOpen}
         onClose={() => setCodeOpen(false)}
-        onSubmit={startPairing}
-        onAdvanced={() => setManualOpen(true)}
-      />
-      <ManualPairModal
-        visible={manualOpen}
-        onClose={() => setManualOpen(false)}
         onSubmit={startPairing}
       />
 
@@ -585,20 +572,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     primaryBtnText: {
       ...typography.label,
       color: colors.onAccent
-    },
-    secondaryBtn: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.xs,
-      borderRadius: radius.md,
-      ...neuRaisedStyle(colors),
-      paddingVertical: spacing.sm + 2
-    },
-    secondaryBtnText: {
-      ...typography.label,
-      color: colors.textPrimary
     },
     launcherBanner: {
       flexDirection: 'row',

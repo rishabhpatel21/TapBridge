@@ -5,7 +5,9 @@ import {
   computeCodeProof,
   formatCodeInput,
   normalizePairingCode,
-  parsePcAddress
+  parsePcAddress,
+  pcAddressFromLastNumber,
+  privateSubnetPrefix
 } from '../src/services/codePairing';
 import { probeServerPin } from '../src/services/certificateProbe';
 import { pbkdf2Sha256Block, bytesToHex, utf8Bytes } from '../src/services/cryptoHmac';
@@ -72,6 +74,32 @@ test('PC addresses accept an IPv4 address with an optional port', () => {
   assert.deepEqual(parsePcAddress(' 10.0.0.5:6000 '), { host: '10.0.0.5', port: 6000 });
   for (const bad of ['', 'pc.local', '300.1.1.1', '1.2.3', '1.2.3.4:0', '1.2.3.4:70000']) {
     assert.equal(parsePcAddress(bad), null, bad);
+  }
+});
+
+test('the start of the PC address comes from a private phone address only', () => {
+  assert.equal(privateSubnetPrefix('192.168.1.34'), '192.168.1.');
+  assert.equal(privateSubnetPrefix('10.20.30.40'), '10.20.30.');
+  assert.equal(privateSubnetPrefix('172.31.0.9'), '172.31.0.');
+  for (const other of [
+    '0.0.0.0',
+    '100.72.1.5',
+    '172.32.0.9',
+    '8.8.8.8',
+    '169.254.3.3',
+    'fe80::1'
+  ]) {
+    assert.equal(privateSubnetPrefix(other), null, other);
+  }
+});
+
+test('the last number joins the prefix and rejects anything else', () => {
+  assert.deepEqual(pcAddressFromLastNumber('192.168.1.', ' 20 '), {
+    host: '192.168.1.20',
+    port: 5050
+  });
+  for (const bad of ['', '256', '1.2', '20:6000', '-1', 'ab', '1234']) {
+    assert.equal(pcAddressFromLastNumber('192.168.1.', bad), null, bad);
   }
 });
 

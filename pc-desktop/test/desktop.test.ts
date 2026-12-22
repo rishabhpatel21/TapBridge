@@ -191,9 +191,12 @@ test('tray media helpers pick one player and never show both play and pause', ()
 test('renderer shows the pairing code only in its own card and never the fingerprint', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
   const js = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'renderer.js'), 'utf8');
-  const card = html.match(/<div class="code-card"[\s\S]*?<\/div>\s*<\/div>/)?.[0] ?? '';
+  const card = html.match(/<details class="code-card"[\s\S]*?<\/details>/)?.[0] ?? '';
   assert.ok(card.includes('id="pair-code"'));
   assert.equal(card.includes('pair-fingerprint'), false);
+  // The QR is the main way to pair, so the code starts collapsed and closes with its session.
+  assert.equal(/<details class="code-card"[^>]*\sopen/.test(html), false);
+  assert.ok(js.includes('if (!showCode) codeCard.open = false'));
   // Line endings differ between platforms, so match any whitespace.
   assert.ok(
     /pairing\.state === 'qr_generated' &&\s+typeof pairing\.pairingCode === 'string'/.test(js)

@@ -8,6 +8,9 @@ let pendingRenameDeviceId = null;
 let approvalBusy = false;
 let lastRenderedStageKey = '';
 
+/** The phone assumes this port, so the address shows a port only when it differs. */
+const DEFAULT_PORT = 5050;
+
 const viewMeta = {
   overview: ['Activity', 'Device activity, host summary and every app a phone opened on this PC.'],
   devices: [
@@ -383,6 +386,22 @@ const updateSplash = (state) => {
 };
 setTimeout(hideSplash, SPLASH_MAX_MS);
 
+/** The phone fills in the start of the address, so the last number is the part to stand out. */
+const renderCodeAddress = (ip, port) => {
+  const address = el('pair-code-address');
+  if (port !== DEFAULT_PORT) {
+    address.textContent = `${ip}:${port}`;
+    el('pair-code-hint').textContent =
+      'On your phone, choose Enter the full address, then type the address and this code.';
+    return;
+  }
+  const split = ip.lastIndexOf('.') + 1;
+  const lastNumber = document.createElement('strong');
+  lastNumber.textContent = ip.slice(split);
+  address.replaceChildren(ip.slice(0, split), lastNumber);
+  el('pair-code-hint').textContent = 'On your phone, type the highlighted number and this code.';
+};
+
 const renderState = (state) => {
   currentState = state;
   updateSplash(state);
@@ -650,8 +669,9 @@ const renderState = (state) => {
   el('pair-code').textContent = showCode
     ? `${pairing.pairingCode.slice(0, 4)}-${pairing.pairingCode.slice(4)}`
     : '-';
-  el('pair-code-address').textContent =
-    `${(settings.ips && settings.ips[0]) || '127.0.0.1'}:${settings.port}`;
+  // Each new session starts with the QR alone.
+  if (!showCode) codeCard.open = false;
+  renderCodeAddress((settings.ips && settings.ips[0]) || '127.0.0.1', settings.port);
 
   el('btn-generate-qr').textContent =
     pairing.state === 'qr_generated'

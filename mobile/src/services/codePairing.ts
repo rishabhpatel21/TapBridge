@@ -47,6 +47,27 @@ export const parsePcAddress = (input: string): PcAddress | null => {
   return { host: match[1], port };
 };
 
+/**
+ * "192.168.1.34" becomes "192.168.1.". Null for anything outside the private ranges, because a
+ * PC on the same network cannot share the start of a public address.
+ */
+export const privateSubnetPrefix = (ip: string): string | null => {
+  const address = parsePcAddress(ip);
+  if (!address) return null;
+  const [first, second, third] = address.host.split('.').map(Number);
+  const isPrivate =
+    first === 10 ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168);
+  return isPrivate ? `${first}.${second}.${third}.` : null;
+};
+
+/** Joins the phone's own prefix with the last number shown on the PC. */
+export const pcAddressFromLastNumber = (prefix: string, lastNumber: string): PcAddress | null => {
+  const trimmed = lastNumber.trim();
+  return /^\d{1,3}$/.test(trimmed) ? parsePcAddress(`${prefix}${trimmed}`) : null;
+};
+
 export type CodeProofInput = {
   code: string;
   saltHex: string;
