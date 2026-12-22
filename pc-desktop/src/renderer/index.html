@@ -1373,6 +1373,151 @@
         display: none;
       }
 
+      /* ---- Paired / pending / failed panels follow the theme instead of a fixed dark card ---- */
+      .qr-box.state-panel.is-paired,
+      .qr-box.state-panel.is-pending,
+      .qr-box.state-panel.is-failed {
+        background: var(--neu-surface);
+        border: 0;
+      }
+      .qr-box.state-panel.is-paired {
+        background:
+          radial-gradient(circle at 50% 22%, rgba(52, 211, 153, 0.2), transparent 68%),
+          var(--neu-surface);
+        box-shadow: var(--neu-inset);
+      }
+      .qr-box.state-panel.is-pending {
+        background:
+          radial-gradient(circle at 50% 22%, rgba(246, 196, 83, 0.2), transparent 68%),
+          var(--neu-surface);
+        box-shadow: var(--neu-inset);
+      }
+      .qr-box.state-panel.is-failed {
+        background:
+          radial-gradient(circle at 50% 22%, rgba(248, 113, 113, 0.2), transparent 68%),
+          var(--neu-surface);
+        box-shadow: var(--neu-inset);
+      }
+      .meta-grid.single {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      /* ---- Settings controls ---- */
+      input[type='checkbox'] {
+        appearance: none;
+        -webkit-appearance: none;
+        flex: none;
+        width: 24px;
+        height: 24px;
+        margin: 0;
+        border: 0;
+        border-radius: 8px;
+        background: var(--neu-surface);
+        box-shadow: var(--neu-inset);
+        position: relative;
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      input[type='checkbox']:checked {
+        background: var(--accent);
+        box-shadow: var(--neu-raised-sm);
+      }
+      input[type='checkbox']:checked::after {
+        content: '';
+        position: absolute;
+        left: 8px;
+        top: 3px;
+        width: 6px;
+        height: 12px;
+        border: solid var(--on-accent);
+        border-width: 0 2.5px 2.5px 0;
+        transform: rotate(45deg);
+      }
+      input[type='checkbox']:focus-visible {
+        outline: 2px solid var(--accent-blue);
+        outline-offset: 3px;
+      }
+      input[type='checkbox']:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .neu-select {
+        position: relative;
+        flex: none;
+      }
+      .neu-select-native {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .neu-select-btn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-width: 210px;
+        padding: 9px 14px;
+        font: inherit;
+        font-size: 13px;
+        color: var(--text);
+        background: var(--neu-surface);
+        border: 0;
+        border-radius: 14px;
+        box-shadow: var(--neu-raised-sm);
+        cursor: pointer;
+      }
+      .neu-select.open .neu-select-btn {
+        box-shadow: var(--neu-inset);
+      }
+      .neu-select-btn:focus-visible {
+        outline: 2px solid var(--accent-blue);
+        outline-offset: 2px;
+      }
+      .neu-select-chevron {
+        width: 8px;
+        height: 8px;
+        border: solid var(--muted);
+        border-width: 0 2px 2px 0;
+        transform: translateY(-2px) rotate(45deg);
+        transition: transform 0.15s ease;
+      }
+      .neu-select.open .neu-select-chevron {
+        transform: translateY(2px) rotate(225deg);
+      }
+      .neu-select-list {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 8px);
+        z-index: 30;
+        min-width: 100%;
+        margin: 0;
+        padding: 6px;
+        list-style: none;
+        border-radius: 16px;
+        background: var(--neu-surface);
+        box-shadow: var(--neu-raised);
+      }
+      .neu-select-list[hidden] {
+        display: none;
+      }
+      .neu-select-list li {
+        padding: 8px 12px;
+        border-radius: 10px;
+        font-size: 13px;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .neu-select-list li:hover {
+        background: var(--hover);
+      }
+      .neu-select-list li.selected {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+
       .stat-accent {
         color: var(--accent-blue);
       }
@@ -1614,7 +1759,7 @@
                   No active pairing session
                 </div>
 
-                <div class="meta-grid">
+                <div class="meta-grid single">
                   <div class="meta-item">
                     <div class="meta-label">PC Name</div>
                     <div class="meta-value" id="pair-pc-name">-</div>
@@ -1890,6 +2035,7 @@
       </div>
     </div>
 
+    <script src="./neuSelect.js"></script>
     <script src="./renderer.js"></script>
   </body>
 </html>

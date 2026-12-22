@@ -109,6 +109,21 @@ let selectedPlayerId = null;
 let volumeBusy = false;
 let lastVolumeSent = 0;
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const PLAY_PATH = 'M7 4.5v15L19.5 12z';
+const PAUSE_PATH = 'M6 4.5h4v15H6zM14 4.5h4v15h-4z';
+
+// Draws the play or pause icon as SVG, so it follows the theme and never turns into an emoji.
+const setPlayPauseIcon = (button, playing) => {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', playing ? PAUSE_PATH : PLAY_PATH);
+  svg.appendChild(path);
+  button.replaceChildren(svg);
+};
+
 const renderMedia = () => {
   const card = el('tray-media');
   const main = currentPlayer(players, selectedPlayerId);
@@ -117,7 +132,7 @@ const renderMedia = () => {
   el('tray-media-track').textContent = main ? describeTrack(main) || main.state : '';
   const glyph = playPauseGlyph(main);
   const playPause = el('tray-playpause');
-  playPause.textContent = glyph;
+  setPlayPauseIcon(playPause, glyph === '\u23f8');
   playPause.setAttribute('aria-label', glyph === '\u23f8' ? 'Pause' : 'Play');
   for (const id of ['tray-prev', 'tray-playpause', 'tray-next']) el(id).disabled = !main;
 

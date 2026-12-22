@@ -233,3 +233,24 @@ test('dialogs use a plain shadow and a readable warning box in the light theme',
   assert.match(html, /:root\[data-theme='light'\] \.warning-box \{[^}]*color: #6b3a00/);
   assert.match(html, /\.modal \.feedback:empty \{\s*display: none/);
 });
+
+test('paired panel, checkboxes, dropdown and tray icons follow the soft UI theme', () => {
+  const dir = path.join(__dirname, '..', 'src', 'renderer');
+  const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const tray = fs.readFileSync(path.join(dir, 'tray.html'), 'utf8');
+  const trayJs = fs.readFileSync(path.join(dir, 'tray.js'), 'utf8');
+  const js = fs.readFileSync(path.join(dir, 'renderer.js'), 'utf8');
+  // The paired card no longer uses the fixed dark navy gradient.
+  assert.match(html, /\.qr-box\.state-panel\.is-paired,\s*\.qr-box\.state-panel\.is-pending/);
+  assert.match(html, /input\[type='checkbox'\] \{\s*appearance: none/);
+  assert.match(
+    html,
+    /<script src="\.\/neuSelect\.js"><\/script>\s*<script src="\.\/renderer\.js">/
+  );
+  assert.match(js, /btn-cancel-qr'\)\.style\.display = pairingActive/);
+  // Tray transport buttons are SVG, not emoji characters.
+  assert.doesNotMatch(tray, /&#9198;|&#9197;|&#9654;/);
+  assert.match(tray, /id="tray-prev"[^>]*>\s*<svg/);
+  assert.match(trayJs, /setPlayPauseIcon\(playPause, glyph === '\\u23f8'\)/);
+  assert.ok(fs.existsSync(path.join(dir, 'neuSelect.js')));
+});
