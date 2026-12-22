@@ -100,21 +100,24 @@ type Props<T extends GridItem> = {
   renderItem: (item: T, index: number) => ReactNode;
   /** Called once with the new order when a drag ends. */
   onReorder: (items: T[]) => void;
+  /** Columns to lay out; defaults to the portrait count. */
+  columns?: number;
 };
 
-/** Four-column grid whose tiles can be dragged to new slots while `editing` is on. */
+/** Grid (four columns by default) whose tiles can be dragged to new slots while `editing` is on. */
 export function ReorderableGrid<T extends GridItem>({
   items,
   editing,
   renderItem,
-  onReorder
+  onReorder,
+  columns
 }: Props<T>) {
   const [width, setWidth] = useState(0);
   const [order, setOrder] = useState<T[]>(items);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const orderRef = useRef(order);
   orderRef.current = order;
-  const metrics = React.useMemo(() => gridMetrics(width), [width]);
+  const metrics = React.useMemo(() => gridMetrics(width, columns), [width, columns]);
 
   useEffect(() => {
     if (draggingId === null) setOrder(items);

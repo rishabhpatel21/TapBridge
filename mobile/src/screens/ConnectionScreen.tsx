@@ -19,6 +19,8 @@ import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
 import { formatPairedAt } from '../services/relativeTime';
 import { describePcTrust } from '../services/pcTrust';
+import { LANDSCAPE_CONTENT_MAX_WIDTH } from '../services/screenLayout';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { PairingQrPayload, SavedPcRecord } from '../types/pairing';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList, 'Connection'>;
@@ -58,6 +60,7 @@ export default function ConnectionScreen() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
+  const { landscape, insetLeft, insetRight } = useScreenLayout();
   const [helpOpen, setHelpOpen] = useState(false);
   const [securityTarget, setSecurityTarget] = useState<SavedPcRecord | null>(null);
 
@@ -100,9 +103,23 @@ export default function ConnectionScreen() {
 
   return (
     <LinearGradient colors={[colors.bg, colors.bgElevated]} style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          landscape && {
+            paddingTop: spacing.lg,
+            paddingLeft: spacing.md + insetLeft,
+            paddingRight: spacing.md + insetRight
+          }
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         <Animated.View
-          style={[styles.container, { opacity: fade, transform: [{ translateY: lift }] }]}
+          style={[
+            styles.container,
+            landscape && styles.containerLandscape,
+            { opacity: fade, transform: [{ translateY: lift }] }
+          ]}
         >
           {!isFirstRun && (
             <View style={styles.topBar}>
@@ -423,6 +440,11 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     container: {
       gap: spacing.md
+    },
+    containerLandscape: {
+      alignSelf: 'center',
+      width: '100%',
+      maxWidth: LANDSCAPE_CONTENT_MAX_WIDTH
     },
     topBar: {
       flexDirection: 'row',

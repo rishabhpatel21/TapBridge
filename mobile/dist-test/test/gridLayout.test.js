@@ -47,3 +47,10 @@ const m = (0, gridLayout_1.gridMetrics)(370); // four columns, 10px gaps
     strict_1.default.deepEqual((0, gridLayout_1.moveItem)(list, -1, 1), list);
     strict_1.default.deepEqual((0, gridLayout_1.moveItem)(list, 1, 5), list);
 });
+(0, node_test_1.default)('eight landscape columns keep tiles near the portrait size', () => {
+    const wide = (0, gridLayout_1.gridMetrics)(650, 8);
+    strict_1.default.equal(wide.columns, 8);
+    strict_1.default.equal(wide.cellWidth, 72);
+    strict_1.default.deepEqual((0, gridLayout_1.slotPosition)(8, wide), { x: 0, y: wide.cellHeight + gridLayout_1.GRID_GAP_PX });
+    strict_1.default.equal((0, gridLayout_1.indexAtPoint)({ x: 7 * 82 + 10, y: 5 }, wide, 20), 7);
+});

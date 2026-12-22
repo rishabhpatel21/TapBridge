@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { isTerminalFailure } from '../services/pairingSteps';
@@ -31,6 +32,7 @@ const STEP_ORDER: { key: PairingProgressStep; label: string }[] = [
 
 const RING_SIZES = [260, 200, 140];
 const DISC_SIZE = 96;
+const LANDSCAPE_RING_SCALE = 0.55; // rings shrink so the stage fits a short screen
 
 export const PairingProgressModal = ({
   visible,
@@ -42,6 +44,7 @@ export const PairingProgressModal = ({
 }: Props) => {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { landscape } = useScreenLayout();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   const failed = isTerminalFailure(step);
@@ -69,27 +72,38 @@ export const PairingProgressModal = ({
       animationType="fade"
       onRequestClose={completed || failed ? onDone : onCancel}
     >
-      <View
-        style={[
-          styles.screen,
-          { paddingTop: insets.top, paddingBottom: insets.bottom + spacing.md }
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={[
+          styles.screenContent,
+          {
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom + spacing.md,
+            paddingLeft: insets.left,
+            paddingRight: insets.right
+          },
+          landscape && styles.screenContentLandscape
         ]}
+        showsVerticalScrollIndicator={false}
       >
-        <View style={styles.stage}>
-          {RING_SIZES.map((size) => (
-            <View
-              key={size}
-              style={[
-                styles.ring,
-                {
-                  height: size,
-                  width: size,
-                  borderRadius: size / 2,
-                  opacity: completed || failed ? 0.4 : 1
-                }
-              ]}
-            />
-          ))}
+        <View style={[styles.stage, landscape && styles.stageLandscape]}>
+          {RING_SIZES.map((baseSize) => {
+            const size = landscape ? Math.round(baseSize * LANDSCAPE_RING_SCALE) : baseSize;
+            return (
+              <View
+                key={size}
+                style={[
+                  styles.ring,
+                  {
+                    height: size,
+                    width: size,
+                    borderRadius: size / 2,
+                    opacity: completed || failed ? 0.4 : 1
+                  }
+                ]}
+              />
+            );
+          })}
           <View style={[styles.disc, failed && styles.discFailed]}>
             <Ionicons name={icon} size={36} color={failed ? colors.danger : colors.onAccent} />
           </View>
@@ -132,7 +146,7 @@ export const PairingProgressModal = ({
             </Pressable>
           )}
         </View>
-      </View>
+      </ScrollView>
     </Modal>
   );
 };
@@ -141,8 +155,20 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     screen: {
       flex: 1,
-      backgroundColor: colors.bg,
+      backgroundColor: colors.bg
+    },
+    screenContent: {
+      flexGrow: 1,
       paddingHorizontal: spacing.md
+    },
+    screenContentLandscape: {
+      alignSelf: 'center',
+      width: '100%',
+      maxWidth: 560
+    },
+    stageLandscape: {
+      height: 150,
+      marginTop: spacing.sm
     },
     stage: {
       height: 300,
