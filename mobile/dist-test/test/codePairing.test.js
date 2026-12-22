@@ -67,6 +67,30 @@ const cryptoHmac_1 = require("../src/services/cryptoHmac");
         strict_1.default.equal((0, codePairing_1.parsePcAddress)(bad), null, bad);
     }
 });
+(0, node_test_1.default)('the start of the PC address comes from a private phone address only', () => {
+    strict_1.default.equal((0, codePairing_1.privateSubnetPrefix)('192.168.1.34'), '192.168.1.');
+    strict_1.default.equal((0, codePairing_1.privateSubnetPrefix)('10.20.30.40'), '10.20.30.');
+    strict_1.default.equal((0, codePairing_1.privateSubnetPrefix)('172.31.0.9'), '172.31.0.');
+    for (const other of [
+        '0.0.0.0',
+        '100.72.1.5',
+        '172.32.0.9',
+        '8.8.8.8',
+        '169.254.3.3',
+        'fe80::1'
+    ]) {
+        strict_1.default.equal((0, codePairing_1.privateSubnetPrefix)(other), null, other);
+    }
+});
+(0, node_test_1.default)('the last number joins the prefix and rejects anything else', () => {
+    strict_1.default.deepEqual((0, codePairing_1.pcAddressFromLastNumber)('192.168.1.', ' 20 '), {
+        host: '192.168.1.20',
+        port: 5050
+    });
+    for (const bad of ['', '256', '1.2', '20:6000', '-1', 'ab', '1234']) {
+        strict_1.default.equal((0, codePairing_1.pcAddressFromLastNumber)('192.168.1.', bad), null, bad);
+    }
+});
 const fakeProbeModule = (reply) => {
     let listener = null;
     let removed = false;

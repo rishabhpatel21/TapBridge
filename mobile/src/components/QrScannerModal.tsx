@@ -38,10 +38,10 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   onScanned: (payload: PairingQrPayload) => void;
-  onManualFallback?: () => void;
+  onUseCode?: () => void;
 };
 
-export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }: Props) => {
+export const QrScannerModal = ({ visible, onClose, onScanned, onUseCode }: Props) => {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -75,9 +75,9 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
     onScanned(parsed.payload);
   };
 
-  const manual = () => {
+  const openCodeEntry = () => {
     onClose();
-    onManualFallback?.();
+    onUseCode?.();
   };
 
   return (
@@ -135,7 +135,7 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
             </View>
             <Text style={styles.permissionTitle}>Camera permission required</Text>
             <Text style={styles.permissionText}>
-              Allow camera access to scan the pairing QR code, or enter the details manually.
+              Allow camera access to scan the pairing QR code, or type a code instead.
             </Text>
             <Pressable
               style={styles.primaryBtn}
@@ -182,9 +182,14 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onManualFallback }
               <Text style={styles.outlineBtnText}>Scan again</Text>
             </Pressable>
           )}
-          {onManualFallback && (
-            <Pressable style={styles.outlineBtn} onPress={manual}>
-              <Text style={styles.outlineBtnText}>Enter code manually</Text>
+          {onUseCode && (
+            <Pressable
+              style={styles.cantScanBtn}
+              onPress={openCodeEntry}
+              accessibilityRole="button"
+              hitSlop={spacing.xs}
+            >
+              <Text style={styles.cantScanText}>Can&apos;t scan? Type a code instead</Text>
             </Pressable>
           )}
           <Text style={styles.footnote}>Your camera is only used to read this code.</Text>
@@ -352,5 +357,11 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderWidth: 1,
       borderColor: colors.outlineStrong
     },
-    outlineBtnText: { ...typography.subtitle, color: colors.textPrimary }
+    outlineBtnText: { ...typography.subtitle, color: colors.textPrimary },
+    cantScanBtn: { alignSelf: 'center', paddingVertical: spacing.xs },
+    cantScanText: {
+      ...typography.label,
+      color: colors.textSecondary,
+      textDecorationLine: 'underline'
+    }
   });
