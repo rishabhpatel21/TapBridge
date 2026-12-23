@@ -78,6 +78,8 @@ npm test             # tsc -p tsconfig.test.json, then node --test dist-test/tes
 - Pairing: phone sends `pairing.request`; the desktop owner approves or rejects; the server issues a per-device secret (stored in the phone's SecureStore, and in the server's encrypted vault).
 - Reconnect: server sends `auth.challenge` (nonce); phone answers `auth.response` with `HMAC-SHA256(secret, nonce|deviceId|certFingerprint)`.
 - After auth: `ping`, `list_apps`, `launch`. Server replies `status`, `error`, `pong`, `apps`, `apps_changed`, `app_icons`, `app_icons_done`.
+- OBS: `obs.state` and `obs.action` (scene, mute, stream, record, replay, virtual camera) answer with `obs.state`. `obs.volume` `{ input, db }` sets one input's level: `input` 1 to 200 characters, `db` a finite number from -100 to 0. It has no reply on success (the next `obs.state` shows it) and errors use the `obs_` codes. The PC paces it per phone: at most 20 a second, one request at a time, only the newest value per input waits. Muting reuses `obs.action` `mic.toggle` with the input name, which accepts any listed input.
+- `ObsState.inputs[].volumeDb` is a number in dB (never infinite: -inf is -100) or `null` when OBS could not read that one input. The phone must tell a missing `volumeDb` (an older PC) from `null`: it shows the Audio mixer and sends `obs.volume` only when the field is present, because an older PC drops a phone after 5 messages it does not know. A phone sends no more than about 4 `obs.volume` a second, well under the 80 per 10 seconds message limit.
 - Types are defined in `pc-client/src/types.ts` and mirrored by hand in `mobile/src/types/ws.ts`. Change both together.
 
 ## Gotchas
