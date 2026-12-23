@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isGroupEnabled = exports.reduceControlsMessage = exports.INITIAL_CONTROLS_STATE = void 0;
+exports.isGroupEnabled = exports.reduceControlsMessage = exports.dropObsState = exports.INITIAL_CONTROLS_STATE = void 0;
 const systemActions_1 = require("./systemActions");
 const mediaPlayers_1 = require("./mediaPlayers");
 const obsState_1 = require("./obsState");
@@ -11,8 +11,17 @@ exports.INITIAL_CONTROLS_STATE = {
     error: null,
     obs: null,
     obsError: null,
+    obsErrorInfo: null,
     obsLastAction: null
 };
+/** Forgets what the last connection said about OBS. The next connection asks again. */
+const dropObsState = (state) => state.obs === null &&
+    state.obsError === null &&
+    state.obsErrorInfo === null &&
+    state.obsLastAction === null
+    ? state
+    : { ...state, obs: null, obsError: null, obsErrorInfo: null, obsLastAction: null };
+exports.dropObsState = dropObsState;
 const CONTROL_ERROR_CODES = [
     'action_disabled',
     'action_cooldown',
@@ -39,17 +48,22 @@ const reduceControlsMessage = (state, msg) => {
         return { ...state, players: (0, mediaPlayers_1.parsePlayers)(msg.payload.players), error: null };
     }
     if (msg.type === 'obs.state') {
-        return { ...state, obs: (0, obsState_1.parseObsState)(msg.payload), obsError: null };
+        return { ...state, obs: (0, obsState_1.parseObsState)(msg.payload), obsError: null, obsErrorInfo: null };
     }
     if (msg.type === 'obs.result') {
         return {
             ...state,
             obsLastAction: { action: msg.payload.action, ok: true },
-            obsError: null
+            obsError: null,
+            obsErrorInfo: null
         };
     }
     if (msg.type === 'error' && (0, obsState_1.isObsErrorCode)(msg.payload.code)) {
-        return { ...state, obsError: msg.payload.message };
+        return {
+            ...state,
+            obsError: msg.payload.message,
+            obsErrorInfo: { code: msg.payload.code ?? '', message: msg.payload.message }
+        };
     }
     if (msg.type === 'error' && msg.payload.code && CONTROL_ERROR_CODES.includes(msg.payload.code)) {
         return { ...state, error: msg.payload.message };

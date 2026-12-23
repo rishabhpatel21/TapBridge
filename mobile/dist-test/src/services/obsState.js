@@ -4,6 +4,8 @@ exports.errorEndsAppsLoading = exports.isObsErrorCode = exports.parseObsState = 
 const REASONS = ['disabled', 'not_running', 'auth_failed'];
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isName = (value) => typeof value === 'string' && value.length > 0;
+const readMs = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
+const readFlag = (value) => (typeof value === 'boolean' ? value : null);
 /** Reads the PC's OBS state, dropping malformed entries. Null when it is not usable at all. */
 const parseObsState = (payload) => {
     if (!isObject(payload) || typeof payload.available !== 'boolean')
@@ -19,7 +21,13 @@ const parseObsState = (payload) => {
         recording: payload.recording === true,
         currentScene: isName(payload.currentScene) ? payload.currentScene : '',
         scenes,
-        inputs
+        inputs,
+        streamMs: readMs(payload.streamMs),
+        recordMs: readMs(payload.recordMs),
+        recordPaused: payload.recordPaused === true,
+        virtualCam: readFlag(payload.virtualCam),
+        replayBuffer: readFlag(payload.replayBuffer),
+        micInput: isName(payload.micInput) ? payload.micInput : null
     };
 };
 exports.parseObsState = parseObsState;

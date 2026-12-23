@@ -79,6 +79,8 @@ export type MediaSeekMessage = {
 
 export type ObsStateMessage = {
   type: 'obs.state';
+  /** `retry` skips the PC's reconnect wait, for a person tapping Try again. */
+  payload?: { retry: true };
 };
 
 /** `target` is a scene name for scene.set and an input name for mic.toggle. */

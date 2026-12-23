@@ -18,6 +18,15 @@ export type ObsState = {
   currentScene: string;
   scenes: string[];
   inputs: { name: string; muted: boolean }[];
+  /** How long the stream has run, in ms, while it is on. Null when off or not reported. */
+  streamMs: number | null;
+  recordMs: number | null;
+  recordPaused: boolean;
+  /** Null when OBS can't say (or an older PC doesn't report it). */
+  virtualCam: boolean | null;
+  replayBuffer: boolean | null;
+  /** The input OBS uses as the microphone. Its mute state is in `inputs`. */
+  micInput: string | null;
 };
 
 const REASONS: readonly unknown[] = ['disabled', 'not_running', 'auth_failed'];
@@ -26,6 +35,11 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isName = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
+const readMs = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
+
+const readFlag = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
 
 /** Reads the PC's OBS state, dropping malformed entries. Null when it is not usable at all. */
 export const parseObsState = (payload: unknown): ObsState | null => {
@@ -41,7 +55,13 @@ export const parseObsState = (payload: unknown): ObsState | null => {
     recording: payload.recording === true,
     currentScene: isName(payload.currentScene) ? payload.currentScene : '',
     scenes,
-    inputs
+    inputs,
+    streamMs: readMs(payload.streamMs),
+    recordMs: readMs(payload.recordMs),
+    recordPaused: payload.recordPaused === true,
+    virtualCam: readFlag(payload.virtualCam),
+    replayBuffer: readFlag(payload.replayBuffer),
+    micInput: isName(payload.micInput) ? payload.micInput : null
   };
 };
 

@@ -24,6 +24,7 @@ import { AppEntry, ClientMessage, MediaCommand, ServerMessage } from '../types/w
 import {
   ControlsState,
   INITIAL_CONTROLS_STATE,
+  dropObsState,
   reduceControlsMessage
 } from '../services/controlsState';
 import { type ObsAction, errorEndsAppsLoading } from '../services/obsState';
@@ -62,7 +63,7 @@ type ConnectionContextValue = {
   requestMediaPlayers: () => boolean;
   controlMediaPlayer: (playerId: string, command: MediaCommand) => boolean;
   seekMediaPlayer: (playerId: string, positionSec: number) => boolean;
-  requestObsState: () => boolean;
+  requestObsState: (options?: { retry?: boolean }) => boolean;
   sendObsAction: (action: ObsAction, target?: string) => boolean;
   apps: AppEntry[];
   appsLoading: boolean;
@@ -398,7 +399,18 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     [send]
   );
 
-  const requestObsState = useCallback(() => send({ type: 'obs.state' }), [send]);
+  const requestObsState = useCallback(
+    (options?: { retry?: boolean }) =>
+      send(
+        options?.retry ? { type: 'obs.state', payload: { retry: true } } : { type: 'obs.state' }
+      ),
+    [send]
+  );
+
+  // What a PC said about OBS belongs to that connection: forget it when the connection ends.
+  useEffect(() => {
+    if (status !== 'connected') setControls(dropObsState);
+  }, [status]);
 
   const sendObsAction = useCallback(
     (action: ObsAction, target?: string) =>
