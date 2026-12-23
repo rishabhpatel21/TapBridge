@@ -142,3 +142,29 @@ const live = {
     strict_1.default.deepEqual(dropped.enabled, []);
     strict_1.default.equal((0, controlsState_1.dropObsState)(controlsState_1.INITIAL_CONTROLS_STATE), controlsState_1.INITIAL_CONTROLS_STATE);
 });
+(0, node_test_1.default)('a PC that reports volumes is told apart from one that does not, and from one that could not read', () => {
+    const withDb = (0, obsState_1.parseObsState)({
+        ...live,
+        inputs: [
+            { name: 'Mic', muted: false, volumeDb: -4.5 },
+            { name: 'Desktop', muted: true, volumeDb: null },
+            { name: 'Loud', muted: false, volumeDb: 3.2 },
+            { name: 'Odd', muted: false, volumeDb: 'loud' },
+            { name: 'Inf', muted: false, volumeDb: -Infinity }
+        ]
+    });
+    strict_1.default.deepEqual(withDb?.inputs.map((input) => input.volumeDb), [-4.5, null, 3.2, null, null]);
+    strict_1.default.equal(withDb ? (0, obsState_1.hasMixer)(withDb) : false, true);
+    const older = (0, obsState_1.parseObsState)({ ...live, inputs: [{ name: 'Mic', muted: true }] });
+    strict_1.default.equal(older?.inputs[0].volumeDb, undefined);
+    strict_1.default.equal('volumeDb' in (older?.inputs[0] ?? {}), false);
+    strict_1.default.equal(older ? (0, obsState_1.hasMixer)(older) : true, false);
+    const unreadable = (0, obsState_1.parseObsState)({
+        ...live,
+        inputs: [{ name: 'Mic', muted: true, volumeDb: null }]
+    });
+    strict_1.default.equal(unreadable?.inputs[0].volumeDb, null);
+    strict_1.default.equal(unreadable ? (0, obsState_1.hasMixer)(unreadable) : false, true);
+    const none = (0, obsState_1.parseObsState)({ ...live, inputs: [] });
+    strict_1.default.equal(none ? (0, obsState_1.hasMixer)(none) : true, false);
+});

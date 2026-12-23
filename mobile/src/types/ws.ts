@@ -89,6 +89,12 @@ export type ObsActionMessage = {
   payload: { action: ObsAction; target?: string };
 };
 
+/** Sets one OBS input's level. The PC answers with no message; the next obs.state shows it. */
+export type ObsVolumeMessage = {
+  type: 'obs.volume';
+  payload: { input: string; db: number };
+};
+
 export type PingMessage = {
   type: 'ping';
 };
@@ -136,6 +142,7 @@ export type ClientMessage =
   | MediaSeekMessage
   | ObsStateMessage
   | ObsActionMessage
+  | ObsVolumeMessage
   | PairingRequestMessage
   | AuthResponseMessage;
 
