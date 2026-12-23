@@ -4,13 +4,16 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ReorderableGrid } from '../components/ReorderableGrid';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useIsFocused } from '@react-navigation/native';
 import { RootStackParamList } from '../../App';
 import { AddEditModal } from '../components/AddEditModal';
 import { AppPickerModal } from '../components/AppPickerModal';
 import { SkeletonGrid } from '../components/SkeletonGrid';
 import { StateView } from '../components/StateView';
 import { formatRelativeTime } from '../services/relativeTime';
-import { ControlsPanel } from '../components/ControlsPanel';
+import { ControlsPanel, type ControlsRequest } from '../components/ControlsPanel';
+import { ObsBadge } from '../components/ObsBadge';
+import { useObsBadge } from '../hooks/useObsBadge';
 import { RunningCard } from '../components/RunningCard';
 import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
@@ -106,6 +109,16 @@ const LauncherScreen = ({ navigation }: Props) => {
     : (groups[0]?.id ?? DEFAULT_CATEGORY);
   const [searchOpen, setSearchOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [controlsRequest, setControlsRequest] = useState<ControlsRequest | null>(null);
+  const focused = useIsFocused();
+  const obsBadge = useObsBadge({ homeVisible: focused && !controlsOpen });
+  /** The badge opens Controls on the OBS tab, also when Controls is already open on Media. */
+  const openObsControls = () => {
+    closeSearch();
+    setEditing(false);
+    setControlsOpen(true);
+    setControlsRequest({ section: 'obs', nonce: Date.now() });
+  };
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(false);
   const searching = searchOpen && query.trim().length > 0;
@@ -413,9 +426,16 @@ const LauncherScreen = ({ navigation }: Props) => {
       <View style={styles.orb} />
       <View style={styles.orbAccent} />
       <View style={[styles.header, landscape && styles.headerLandscape]}>
-        <View style={[styles.pcPill, landscape && styles.pcPillLandscape]}>
+        <View
+          style={[
+            styles.pcPill,
+            landscape && styles.pcPillLandscape,
+            obsBadge.visible && styles.pcPillWithBadge,
+            obsBadge.visible && landscape && styles.pcPillLandscapeWithBadge
+          ]}
+        >
           <View style={[styles.pcDot, { backgroundColor: statusDotColor }]} />
-          <View style={{ flex: 1 }}>
+          <View style={styles.pcText}>
             <Text style={styles.pcName} numberOfLines={1}>
               {activePc ? activePc.pcName : ip ? `Connected to ${ip}` : 'No PC selected'}
             </Text>
@@ -425,6 +445,7 @@ const LauncherScreen = ({ navigation }: Props) => {
               </Text>
             ) : null}
           </View>
+          {obsBadge.visible ? <ObsBadge info={obsBadge} onPress={openObsControls} /> : null}
         </View>
         {landscape ? <View style={styles.headerTabs}>{topControls}</View> : null}
         <Pressable
@@ -485,7 +506,7 @@ const LauncherScreen = ({ navigation }: Props) => {
           {landscape ? null : topControls}
 
           {controlsOpen && !searchOpen ? (
-            <ControlsPanel />
+            <ControlsPanel request={controlsRequest} />
           ) : loading ? (
             <SkeletonGrid
               title="Loading your apps"
@@ -833,6 +854,13 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       height: 8,
       borderRadius: 4
     },
+    pcText: { flex: 1, minWidth: 0 },
+    // An inset badge sits in the pill, so the pill gives it room instead of its right padding.
+    pcPillWithBadge: {
+      paddingRight: spacing.xxs,
+      paddingVertical: spacing.xxs
+    },
+    pcPillLandscapeWithBadge: { maxWidth: 320 },
     pcName: {
       ...typography.subtitle,
       color: colors.textPrimary

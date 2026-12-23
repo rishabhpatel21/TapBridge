@@ -35,6 +35,9 @@ import { MediaProgress } from './MediaProgress';
 
 type PowerAction = 'system.lock' | 'system.sleep';
 
+/** Asks Controls to show a section. A new `nonce` asks again, also when it is already open. */
+export type ControlsRequest = { section: ControlsSection; nonce: number };
+
 const LANDSCAPE_MIN_WIDTH = 640;
 const MEDIA_POLL_INTERVAL_MS = 3000;
 
@@ -44,7 +47,9 @@ const GROUP_OFF_COPY: Record<ControlGroup, string> = {
   power: 'Turned off on this PC. Turn on Lock and sleep in TapBridge settings on your PC.'
 };
 
-export const ControlsPanel = () => {
+type PanelProps = { request?: ControlsRequest | null };
+
+export const ControlsPanel = ({ request = null }: PanelProps) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width } = useWindowDimensions();
@@ -61,7 +66,10 @@ export const ControlsPanel = () => {
     status
   } = useConnectionContext();
   const [pendingPower, setPendingPower] = useState<PowerAction | null>(null);
-  const [section, setSection] = useState<ControlsSection>('media');
+  const [section, setSection] = useState<ControlsSection>(request?.section ?? 'media');
+  useEffect(() => {
+    if (request) setSection(request.section);
+  }, [request]);
 
   useEffect(() => {
     if (status === 'connected') requestControls();
