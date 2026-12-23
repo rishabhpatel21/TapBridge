@@ -70,7 +70,7 @@ public struct TBDisplayDevice {
   [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
 }
 
-public static class TBW {
+public static partial class TBW {
   delegate bool EnumProc(IntPtr h, IntPtr l);
   delegate bool MonitorProc(IntPtr monitor, IntPtr dc, ref TBRect rect, IntPtr data);
   [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc p, IntPtr data);
@@ -345,6 +345,226 @@ public static class TBW {
 }
 `;
 
+/**
+ * Moving windows. A second part of the same class, compiled only by the placement helper, so
+ * the one-shot list, focus and close runs stay as small as they were.
+ */
+const PLACEMENT_SOURCE = `
+public class TBHRow {
+  public int n { get; set; }
+  public string exe { get; set; }
+  public long started { get; set; }
+  public bool iconic { get; set; }
+  public bool front { get; set; }
+  public int monitor { get; set; }
+}
+
+public class TBHList {
+  public List<TBHRow> windows = new List<TBHRow>();
+  public List<TBMon> screens = new List<TBMon>();
+}
+
+public class TBMoveResult {
+  public string status { get; set; }
+  public bool aligned { get; set; }
+}
+
+public static partial class TBW {
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out TBRect r);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetRect(IntPtr h, int attr, out TBRect r, int size);
+
+  const int GWL_STYLE = -16;
+  const int WS_CAPTION = 0xC00000;
+  const int WS_MAXIMIZEBOX = 0x10000;
+  const int SW_MAXIMIZE = 3;
+  const int SW_SHOWNOACTIVATE = 4;
+  const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+  const uint SWP_NOZORDER = 0x0004;
+  const uint SWP_NOACTIVATE = 0x0010;
+  const uint SWP_NOOWNERZORDER = 0x0200;
+  const int AlignTolerancePx = 4;
+  const int SettleMs = 40;
+  const int MaxHandles = 4096;
+
+  static readonly Dictionary<int, IntPtr> handleByNumber = new Dictionary<int, IntPtr>();
+  static readonly Dictionary<int, string> exeByNumber = new Dictionary<int, string>();
+  static readonly Dictionary<long, int> numberByHandle = new Dictionary<long, int>();
+  static readonly Dictionary<string, long> startByPid = new Dictionary<string, long>();
+  static int nextNumber = 1;
+
+  static long StartOf(int pid, string exe) {
+    string key = pid + "|" + exe;
+    long value;
+    if (startByPid.TryGetValue(key, out value)) return value;
+    try { value = new DateTimeOffset(Process.GetProcessById(pid).StartTime).ToUnixTimeMilliseconds(); } catch { value = 0; }
+    if (startByPid.Count > MaxHandles) startByPid.Clear();
+    startByPid[key] = value;
+    return value;
+  }
+
+  // The windows and screens for the helper. Each window gets a number that only means
+  // something inside this run, and only while the window exists with the same program.
+  public static TBHList HelperList() {
+    var snap = Snapshot();
+    var result = new TBHList();
+    result.screens = snap.screens;
+    if (numberByHandle.Count > MaxHandles) { numberByHandle.Clear(); handleByNumber.Clear(); exeByNumber.Clear(); }
+    foreach (var w in snap.windows) {
+      int n;
+      string known;
+      if (!numberByHandle.TryGetValue(w.hwnd, out n) || !exeByNumber.TryGetValue(n, out known) || !SamePath(known, w.exe)) {
+        n = nextNumber++;
+        numberByHandle[w.hwnd] = n;
+        handleByNumber[n] = new IntPtr(w.hwnd);
+        exeByNumber[n] = w.exe;
+      }
+      result.windows.Add(new TBHRow { n = n, exe = w.exe, started = StartOf(w.pid, w.exe), iconic = w.iconic, front = w.front, monitor = w.monitor });
+    }
+    return result;
+  }
+
+  static bool Near(TBRect a, TBRect b) {
+    return Math.Abs(a.left - b.left) <= AlignTolerancePx && Math.Abs(a.top - b.top) <= AlignTolerancePx &&
+      Math.Abs(a.right - b.right) <= AlignTolerancePx && Math.Abs(a.bottom - b.bottom) <= AlignTolerancePx;
+  }
+
+  static TBRect VisibleRect(IntPtr h) {
+    TBRect e;
+    if (DwmGetRect(h, DWMWA_EXTENDED_FRAME_BOUNDS, out e, Marshal.SizeOf(typeof(TBRect))) == 0) return e;
+    GetWindowRect(h, out e);
+    return e;
+  }
+
+  static TBMonitorInfo InfoOf(IntPtr monitor) {
+    var info = new TBMonitorInfo();
+    info.cbSize = Marshal.SizeOf(info);
+    GetMonitorInfo(monitor, ref info);
+    return info;
+  }
+
+  // The monitor the phone asked for: by its position in the last list, checked by adapter name.
+  // A list that has changed since, or an unknown monitor, falls back to the main screen.
+  static IntPtr PickMonitor(int index, string adapter) {
+    var all = new List<IntPtr>();
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr m, IntPtr dc, ref TBRect r, IntPtr d) { all.Add(m); return true; }, IntPtr.Zero);
+    if (index >= 0 && index < all.Count && string.Equals(InfoOf(all[index]).szDevice, adapter, StringComparison.OrdinalIgnoreCase)) return all[index];
+    foreach (var m in all) if (string.Equals(InfoOf(m).szDevice, adapter, StringComparison.OrdinalIgnoreCase)) return m;
+    foreach (var m in all) if ((InfoOf(m).dwFlags & MONITORINFOF_PRIMARY) != 0) return m;
+    return all.Count > 0 ? all[0] : IntPtr.Zero;
+  }
+
+  static bool CoversMonitor(IntPtr h) {
+    int style = GetWindowLong(h, GWL_STYLE);
+    if ((style & WS_CAPTION) == WS_CAPTION) return false;
+    TBRect r;
+    if (!GetWindowRect(h, out r)) return false;
+    TBRect m = InfoOf(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)).rcMonitor;
+    return r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+  }
+
+  static int LastError() { return Marshal.GetLastWin32Error(); }
+
+  // Sets the visible rectangle of a window. The window's own invisible frame is measured from
+  // the window itself, and measured again after the move, because it follows the screen's scale.
+  static string ApplyVisible(IntPtr h, TBRect target) {
+    for (int pass = 0; pass < 2; pass++) {
+      TBRect win;
+      if (!GetWindowRect(h, out win)) return "failed";
+      TBRect vis = VisibleRect(h);
+      int inL = vis.left - win.left, inT = vis.top - win.top, inR = win.right - vis.right, inB = win.bottom - vis.bottom;
+      int x = target.left - inL, y = target.top - inT;
+      int cw = target.right - target.left + inL + inR, ch = target.bottom - target.top + inT + inB;
+      if (!SetWindowPos(h, IntPtr.Zero, x, y, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) {
+        return LastError() == ERROR_ACCESS_DENIED ? "denied" : "failed";
+      }
+      Thread.Sleep(SettleMs);
+      if (Near(VisibleRect(h), target)) break;
+    }
+    return "ok";
+  }
+
+  static TBRect Half(TBRect work, bool left) {
+    int half = (work.right - work.left) / 2;
+    return left ? new TBRect { left = work.left, top = work.top, right = work.left + half, bottom = work.bottom }
+                : new TBRect { left = work.left + half, top = work.top, right = work.right, bottom = work.bottom };
+  }
+
+  // Same size (smaller only when it does not fit), same relative place on the target work area.
+  static TBRect Kept(IntPtr h, TBRect fromWork, TBRect toWork) {
+    TBRect vis = VisibleRect(h);
+    int w = Math.Min(vis.right - vis.left, toWork.right - toWork.left);
+    int ht = Math.Min(vis.bottom - vis.top, toWork.bottom - toWork.top);
+    int freeFromX = (fromWork.right - fromWork.left) - (vis.right - vis.left);
+    int freeFromY = (fromWork.bottom - fromWork.top) - (vis.bottom - vis.top);
+    double fx = freeFromX > 0 ? Math.Min(1.0, Math.Max(0.0, (double)(vis.left - fromWork.left) / freeFromX)) : 0.5;
+    double fy = freeFromY > 0 ? Math.Min(1.0, Math.Max(0.0, (double)(vis.top - fromWork.top) / freeFromY)) : 0.5;
+    int x = toWork.left + (int)Math.Round(fx * ((toWork.right - toWork.left) - w));
+    int y = toWork.top + (int)Math.Round(fy * ((toWork.bottom - toWork.top) - ht));
+    return new TBRect { left = x, top = y, right = x + w, bottom = y + ht };
+  }
+
+  // layout: keep, full, left or right. dry only reports whether the window is already there.
+  public static TBMoveResult Move(int number, int monitorIndex, string adapter, string layout, bool dry) {
+    var result = new TBMoveResult { status = "failed", aligned = false };
+    IntPtr h;
+    string exe;
+    if (!handleByNumber.TryGetValue(number, out h) || !exeByNumber.TryGetValue(number, out exe)) { result.status = "no_window"; return result; }
+    IntPtr old = UseTruePixels();
+    try {
+      uint pid;
+      if (!IsWindow(h) || !IsWindowVisible(h) || !SamePath(Resolve(h, out pid), exe)) { result.status = "no_window"; return result; }
+      if (CoversMonitor(h)) { result.status = "fullscreen"; return result; }
+      IntPtr target = PickMonitor(monitorIndex, adapter);
+      if (target == IntPtr.Zero) return result;
+      TBRect toWork = InfoOf(target).rcWork;
+      IntPtr current = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+      bool onTarget = current == target;
+      if (dry) {
+        result.status = "ok";
+        if (IsIconic(h)) return result;
+        if (layout == "full") result.aligned = onTarget && (IsZoomed(h) || Near(VisibleRect(h), toWork));
+        else if (layout == "keep") result.aligned = onTarget;
+        else result.aligned = Near(VisibleRect(h), Half(toWork, layout == "left"));
+        return result;
+      }
+      if (IsIconic(h)) {
+        ShowWindow(h, SW_SHOWNOACTIVATE);
+        if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+      }
+      if (IsZoomed(h) && !(layout == "full" && onTarget)) {
+        ShowWindow(h, SW_SHOWNOACTIVATE);
+        if (IsZoomed(h)) ShowWindow(h, SW_RESTORE);
+      }
+      string status = "ok";
+      if (layout == "left" || layout == "right") {
+        status = ApplyVisible(h, Half(toWork, layout == "left"));
+      } else if (layout == "full") {
+        if (!IsZoomed(h)) {
+          if (!onTarget) status = ApplyVisible(h, Kept(h, InfoOf(current).rcWork, toWork));
+          if (status == "ok") {
+            if ((GetWindowLong(h, GWL_STYLE) & WS_MAXIMIZEBOX) != 0) ShowWindow(h, SW_MAXIMIZE);
+            if (!IsZoomed(h)) status = ApplyVisible(h, toWork);
+          }
+        }
+      } else if (!onTarget) {
+        status = ApplyVisible(h, Kept(h, InfoOf(current).rcWork, toWork));
+      }
+      result.status = status;
+      if (status == "ok") {
+        IntPtr now = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        if (layout == "full") result.aligned = now == target && (IsZoomed(h) || Near(VisibleRect(h), toWork));
+        else if (layout == "keep") result.aligned = now == target;
+        else result.aligned = Near(VisibleRect(h), Half(toWork, layout == "left"));
+      }
+      return result;
+    } catch { return result; }
+    finally { RestoreDpi(old); }
+  }
+}
+`;
+
 export const WINDOWS_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -364,6 +584,40 @@ if ($mode -eq 'list') {
 `;
 
 /**
+ * The placement helper stays alive while placements are pending. It reads one JSON command per
+ * line on stdin (list, move) and answers with one JSON line each. It ends when stdin closes.
+ * The C# source (TAPBRIDGE_WIN_SOURCE) compiles once for the whole scene.
+ */
+export const HELPER_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -TypeDefinition $env:TAPBRIDGE_WIN_SOURCE
+function Send-Line($o) { [Console]::Out.WriteLine((ConvertTo-Json -Compress -Depth 6 -InputObject $o)); [Console]::Out.Flush() }
+Send-Line @{ ready = $true }
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($null -eq $line) { break }
+  $id = 0
+  try {
+    $cmd = ConvertFrom-Json -InputObject $line
+    $id = $cmd.id
+    if ($cmd.cmd -eq 'list') {
+      $l = [TBW]::HelperList()
+      $w = @($l.windows | ForEach-Object { [pscustomobject]@{ n = $_.n; exe = $_.exe; started = $_.started; iconic = $_.iconic; front = $_.front; monitor = $_.monitor } })
+      $sc = @($l.screens | ForEach-Object { [pscustomobject]@{ adapter = $_.adapter; deviceId = $_.deviceId; main = $_.main; x = $_.x; y = $_.y; width = $_.width; height = $_.height } })
+      Send-Line ([pscustomobject]@{ id = $id; windows = $w; screens = $sc })
+    } elseif ($cmd.cmd -eq 'move') {
+      $r = [TBW]::Move([int]$cmd.window, [int]$cmd.monitor, [string]$cmd.adapter, [string]$cmd.layout, [bool]$cmd.dry)
+      Send-Line ([pscustomobject]@{ id = $id; status = $r.status; aligned = $r.aligned })
+    } else { Send-Line ([pscustomobject]@{ id = $id; status = 'failed' }) }
+  } catch { Send-Line ([pscustomobject]@{ id = $id; status = 'failed' }) }
+}
+`;
+
+export const HELPER_SOURCE = `${CSHARP_SOURCE}
+${PLACEMENT_SOURCE}`;
+
+/**
  * The script itself is too long for a command line (Windows allows 32767 characters and the
  * encoded script no longer fits), so it travels in an environment variable. The command line
  * only holds this fixed line, which compiles and runs that variable.
@@ -371,6 +625,19 @@ if ($mode -eq 'list') {
 export const BOOTSTRAP_SCRIPT = '& ([scriptblock]::Create($env:TAPBRIDGE_WIN_SCRIPT))';
 
 export type PowerShellCommand = { file: string; args: string[]; env: Record<string, string> };
+
+export const buildHelperCommand = (): PowerShellCommand => ({
+  file: 'powershell.exe',
+  args: [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-EncodedCommand',
+    Buffer.from(BOOTSTRAP_SCRIPT, 'utf16le').toString('base64')
+  ],
+  env: { TAPBRIDGE_WIN_SCRIPT: HELPER_SCRIPT, TAPBRIDGE_WIN_SOURCE: HELPER_SOURCE }
+});
 
 export const buildPowerShellCommand = (request: ScriptRequest): PowerShellCommand => ({
   file: 'powershell.exe',
