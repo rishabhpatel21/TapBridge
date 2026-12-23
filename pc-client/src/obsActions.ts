@@ -61,10 +61,18 @@ export type ObsController = {
    * the connection or target was being checked changes nothing in OBS.
    */
   run(action: ObsAction, target?: string, isAllowed?: () => boolean): Promise<ObsResult>;
+  /**
+   * Checks the saved port and password with a short-lived client of its own, even while OBS
+   * control is off. It never touches the shared connection and never rejects. The message is
+   * plain text for the owner and never contains the password or a raw error.
+   */
+  test(): Promise<ObsTestResult>;
   /** Drops the connection so a changed port, password or on/off choice takes effect. */
   reset(): void;
   close(): void;
 };
+
+export type ObsTestResult = { ok: boolean; message: string };
 
 export type ObsClientLike = Pick<ObsClient, 'connected' | 'connect' | 'request' | 'close'>;
 
@@ -168,6 +176,22 @@ const listMutableInputs = async (client: ObsClientLike): Promise<ObsState['input
     .filter((input): input is { name: string; muted: boolean } => input.muted !== null)
     .slice(0, MAX_LISTED_INPUTS);
 };
+
+const formatObsVersion = (value: unknown): string | null => {
+  const match = typeof value === 'string' ? /^(\d+)\.(\d+)/.exec(value) : null;
+  return match ? `${match[1]}.${match[2]}` : null;
+};
+
+const describeConnected = (version: unknown, sceneCount: number): string => {
+  const shown = formatObsVersion(version);
+  const scenes = `${sceneCount} ${sceneCount === 1 ? 'scene' : 'scenes'} found`;
+  return ['Connected', shown ? `OBS ${shown}` : null, scenes].filter(Boolean).join(' · ');
+};
+
+const describeTestFailure = (error: unknown, port: number): string =>
+  error instanceof ObsAuthError
+    ? 'OBS refused the connection. Check the WebSocket password and try again.'
+    : `TapBridge can't reach OBS on port ${port}. Open OBS and turn on its WebSocket server.`;
 
 const sendAction = (client: ObsClientLike, action: ObsAction, target: string): Promise<unknown> => {
   switch (action) {
@@ -319,5 +343,49 @@ export const createObsController = (deps: ObsControllerDeps): ObsController => {
     }
   };
 
-  return { state, run, reset, close: reset };
+  const test = async (): Promise<ObsTestResult> => {
+    const port = deps.getSettings().port;
+    let probe: ObsClientLike | null = null;
+    try {
+      probe = createClient({ port, password: deps.getPassword() });
+      await probe.connect();
+      const version = await probe.request<{ obsVersion?: unknown }>('GetVersion');
+      const scenes = await listScenes(probe);
+      return { ok: true, message: describeConnected(version.obsVersion, scenes.names.length) };
+    } catch (error) {
+      deps.onFailure?.({ step: 'test', message: errorText(error) });
+      return { ok: false, message: describeTestFailure(error, port) };
+    } finally {
+      probe?.close();
+    }
+  };
+
+  return { state, run, test, reset, close: reset };
+};
+
+export const MAX_OBS_PASSWORD_LENGTH = 256;
+
+export type ObsConfigureInput = { enabled: boolean; port: number; password?: string };
+
+/** Checks an obs.configure request again on the server side. The error never echoes input. */
+export const parseObsConfigure = (
+  value: { enabled?: unknown; port?: unknown; password?: unknown } | null
+): { ok: true; input: ObsConfigureInput } | { ok: false; error: string } => {
+  if (typeof value?.enabled !== 'boolean') {
+    return { ok: false, error: 'OBS control must be turned on or off' };
+  }
+  if (!isValidObsPort(value.port)) {
+    return { ok: false, error: 'The OBS port must be a whole number from 1024 to 65535' };
+  }
+  const { password } = value;
+  if (
+    password !== undefined &&
+    (typeof password !== 'string' || password.length > MAX_OBS_PASSWORD_LENGTH)
+  ) {
+    return {
+      ok: false,
+      error: `The OBS password must be text of at most ${MAX_OBS_PASSWORD_LENGTH} characters`
+    };
+  }
+  return { ok: true, input: { enabled: value.enabled, port: value.port, password } };
 };
