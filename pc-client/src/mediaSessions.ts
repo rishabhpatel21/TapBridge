@@ -325,7 +325,7 @@ export type MediaDeps = {
   platform?: NodeJS.Platform;
   execFileFn?: typeof execFile;
   timeoutMs?: number;
-  /** Windows only: the long-lived PowerShell helper. A shared one is used when this is missing. */
+  /** Windows only: the long-lived PowerShell helper. Without it, Windows calls fail. */
   windowsHelper?: MediaHelper;
   onFailure?: (info: { operation: 'list' | 'control'; detail: string }) => void;
 };
@@ -367,11 +367,10 @@ const failureDetail = (error: unknown): string => {
 const isSupported = (platform: NodeJS.Platform): boolean =>
   platform === 'win32' || buildListCommand(platform) !== null;
 
-let sharedWindowsHelper: MediaHelper | null = null;
+/** Only a media control that owns a helper may run Windows calls; a bare call has none. */
 const windowsHelperFor = (deps: MediaDeps): MediaHelper => {
-  if (deps.windowsHelper) return deps.windowsHelper;
-  sharedWindowsHelper ??= createMediaHelper();
-  return sharedWindowsHelper;
+  if (!deps.windowsHelper) throw new Error('No Windows media helper was given');
+  return deps.windowsHelper;
 };
 
 const LIST_FAILED = {

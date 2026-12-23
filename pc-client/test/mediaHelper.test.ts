@@ -72,6 +72,18 @@ test('the script is fixed: the client only supplies data read with ConvertFrom-J
   assert.doesNotMatch(MEDIA_HELPER_SCRIPT, /\$env:/);
 });
 
+test('settling compares one value per command and ignores unfinished states', () => {
+  assert.match(
+    MEDIA_HELPER_SCRIPT,
+    /\$mode = if \(\$command -eq 'next' -or \$command -eq 'previous'\) \{ 'title' \} else \{ 'state' \}/
+  );
+  assert.ok(MEDIA_HELPER_SCRIPT.includes("Wait-Settled $target $before 'position'"));
+  assert.ok(MEDIA_HELPER_SCRIPT.includes("$key -eq 'Changing' -or $key -eq 'Opened'"));
+  assert.ok(
+    MEDIA_HELPER_SCRIPT.includes('if ($null -eq $key -or $key -eq $before) { return $false }')
+  );
+});
+
 test('the script bounds every wait and writes UTF-8 without a byte order mark', () => {
   assert.match(MEDIA_HELPER_SCRIPT, /\$task\.Wait\(\$limitMs\)/);
   assert.doesNotMatch(MEDIA_HELPER_SCRIPT, /\.Wait\(-1\)/);
@@ -135,13 +147,31 @@ test('a control with no refreshed list gives null rows; a list with null rows is
   helper.dispose();
 });
 
-test('a list the script reports as failed throws and is not repeated', async () => {
+test('a list the script reports as failed throws, is not repeated and ends that helper', async () => {
+  let failing = true;
   const { helper, spawned, requests } = harness((request, fake) =>
-    answer(fake, request, { status: 'failed' })
+    answer(fake, request, failing ? { status: 'failed' } : { status: 'ok', players: [] })
   );
   await assert.rejects(helper.list(), /could not list/);
   assert.equal(spawned.length, 1);
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 1, 'not repeated');
+  assert.equal(
+    spawned[0].child.killed,
+    true,
+    'the helper is stopped so the next call starts fresh'
+  );
+  failing = false;
+  assert.deepEqual(await helper.list(), []);
+  assert.equal(spawned.length, 2, 'the next call started a new helper');
+  helper.dispose();
+});
+
+test('a control the script reports as failed keeps the helper, only a failed list ends it', async () => {
+  const { helper, spawned } = harness((request, fake) =>
+    answer(fake, request, { status: 'failed' })
+  );
+  assert.equal((await helper.control('p', 'next')).status, 'failed');
+  assert.equal(spawned[0].child.killed, false);
   helper.dispose();
 });
 

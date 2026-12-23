@@ -114,21 +114,29 @@ function Find-Session($wanted) {
   $found
 }
 
-function Get-Key($s, $withPosition, $limitMs = ${SETTLE_READ_LIMIT_MS}) {
-  $key = ''
-  try { $key = $s.GetPlaybackInfo().PlaybackStatus.ToString() } catch { }
-  try { $key += '|' + (Wait-Op ($s.TryGetMediaPropertiesAsync()) $propsType $limitMs).Title } catch { }
-  if ($withPosition) { try { $key += '|' + $s.GetTimelineProperties().Position.Ticks } catch { } }
-  $key
+function Get-Key($s, $mode, $limitMs = ${SETTLE_READ_LIMIT_MS}) {
+  try {
+    if ($mode -eq 'state') { return $s.GetPlaybackInfo().PlaybackStatus.ToString() }
+    if ($mode -eq 'title') { return [string](Wait-Op ($s.TryGetMediaPropertiesAsync()) $propsType $limitMs).Title }
+    return [string]$s.GetTimelineProperties().Position.Ticks
+  } catch { return $null }
 }
 
-function Wait-Settled($s, $before, $withPosition) {
+# Settled: the one value that tells this command's result has changed to a final value. A state that
+# is still Changing or Opened is on its way somewhere, and a value that cannot be read is no news.
+function Test-Settled($key, $before, $mode) {
+  if ($null -eq $key -or $key -eq $before) { return $false }
+  if ($mode -eq 'state' -and ($key -eq 'Changing' -or $key -eq 'Opened')) { return $false }
+  $true
+}
+
+function Wait-Settled($s, $before, $mode) {
   $clock = [System.Diagnostics.Stopwatch]::StartNew()
   while ($clock.ElapsedMilliseconds -lt ${SETTLE_MAX_MS}) {
     $left = ${SETTLE_MAX_MS} - $clock.ElapsedMilliseconds
     Start-Sleep -Milliseconds ([math]::Min(${SETTLE_POLL_MS}, $left))
     $readLimit = [math]::Max(10, [math]::Min(${SETTLE_READ_LIMIT_MS}, ${SETTLE_MAX_MS} - $clock.ElapsedMilliseconds))
-    if ((Get-Key $s $withPosition $readLimit) -ne $before) {
+    if (Test-Settled (Get-Key $s $mode $readLimit) $before $mode) {
       $more = [math]::Min(${SETTLE_EXTRA_MS}, ${SETTLE_MAX_MS} - $clock.ElapsedMilliseconds)
       if ($more -gt 0) { Start-Sleep -Milliseconds $more }
       return
@@ -139,8 +147,11 @@ function Wait-Settled($s, $before, $withPosition) {
 function Invoke-Control($req) {
   $target = Find-Session ([string]$req.playerId)
   if ($null -eq $target) { return 'not_found' }
-  $before = Get-Key $target $false
-  $ok = switch ([string]$req.command) {
+  $command = [string]$req.command
+  # Next and previous show up as a new title; play and pause as a new state.
+  $mode = if ($command -eq 'next' -or $command -eq 'previous') { 'title' } else { 'state' }
+  $before = Get-Key $target $mode
+  $ok = switch ($command) {
     'play_pause' { Wait-Op ($target.TryTogglePlayPauseAsync()) ([bool]) }
     'play' { Wait-Op ($target.TryPlayAsync()) ([bool]) }
     'pause' { Wait-Op ($target.TryPauseAsync()) ([bool]) }
@@ -149,7 +160,7 @@ function Invoke-Control($req) {
     default { $false }
   }
   if (-not $ok) { return 'failed' }
-  Wait-Settled $target $before $false
+  Wait-Settled $target $before $mode
   'ok'
 }
 
@@ -157,10 +168,10 @@ function Invoke-Seek($req) {
   $target = Find-Session ([string]$req.playerId)
   if ($null -eq $target) { return 'not_found' }
   $ticks = [long]([double]$req.seconds * ${TICKS_PER_SECOND})
-  $before = Get-Key $target $true
+  $before = Get-Key $target 'position'
   $ok = Wait-Op ($target.TryChangePlaybackPositionAsync($ticks)) ([bool])
   if (-not $ok) { return 'failed' }
-  Wait-Settled $target $before $true
+  Wait-Settled $target $before 'position'
   'ok'
 }
 
@@ -317,7 +328,11 @@ export const createMediaHelper = (deps: MediaHelperDeps = {}): MediaHelper => {
     list: async () => {
       const answer = await call(true, { cmd: 'list' });
       const { status, rows } = toAnswer(answer);
-      if (status !== 'ok') throw new Error('The media helper could not list players');
+      if (status !== 'ok') {
+        // The session manager may be stale; a new helper gets a fresh one on the next call.
+        stop();
+        throw new Error('The media helper could not list players');
+      }
       // PowerShell may turn an empty array into null on its way to JSON; that is an empty list.
       return rows ?? [];
     },

@@ -499,3 +499,15 @@ test('media.seek is parsed and validated', () => {
     assert.equal(result.ok, false, JSON.stringify(payload));
   }
 });
+
+test('a Windows call without a helper fails with the usual results and starts nothing', async () => {
+  const failures: string[] = [];
+  const onFailure = (f: { operation: string }) => failures.push(f.operation);
+  const listed = await listPlayers({ platform: 'win32', onFailure });
+  assert.equal(!listed.ok && listed.code, 'action_failed');
+  const controlled = await controlPlayer('Spotify.exe', 'next', { platform: 'win32', onFailure });
+  assert.equal(!controlled.ok && controlled.code, 'action_failed');
+  const seeked = await seekPlayer('Spotify.exe', 5, { platform: 'win32', onFailure });
+  assert.equal(!seeked.ok && seeked.code, 'action_failed');
+  assert.deepEqual(failures, ['list', 'control', 'control']);
+});
