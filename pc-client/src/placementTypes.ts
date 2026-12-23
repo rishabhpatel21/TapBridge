@@ -7,6 +7,16 @@ export type PlaceRequest = { screenId: string; layout: WindowLayout };
 export type PlaceResultCode =
   'moving_off' | 'no_window' | 'fullscreen' | 'screen_missing' | 'blocked' | 'failed';
 
+/** The helper's own layout for moving a running app: keep its state (maximised stays maximised). */
+export const SAME_LAYOUT = 'same' as const;
+export type HelperLayout = WindowLayout | typeof SAME_LAYOUT;
+
+/** What moving an app that is already open comes to. */
+export type MoveOpenResult = {
+  ok: boolean;
+  code?: 'moving_off' | 'no_window' | 'fullscreen' | 'screen_missing' | 'blocked' | 'failed';
+};
+
 export type PlaceResult = { ok: boolean; code?: PlaceResultCode; message: string };
 
 const SCREEN_ID_RE = /^scr:[0-9a-f]{16}$/;

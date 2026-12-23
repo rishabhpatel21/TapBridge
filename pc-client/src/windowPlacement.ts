@@ -4,8 +4,15 @@ import type { LaunchResult, ResolvedLauncher } from './launcher';
 import { isExcludedName } from './appWindows';
 import { candidateNames, normalizeProcessName } from './runningApps';
 import { buildScreens } from './screens';
-import type { PlaceRequest, PlaceResult, PlaceResultCode, WindowLayout } from './placementTypes';
+import type {
+  HelperLayout,
+  MoveOpenResult,
+  PlaceRequest,
+  PlaceResult,
+  PlaceResultCode
+} from './placementTypes';
 import { createProcessHelper } from './placementHelper';
+import { SAME_LAYOUT } from './placementTypes';
 
 /**
  * Puts the window of a freshly launched app on the screen and in the layout a phone asked for.
@@ -32,7 +39,7 @@ export type MoveCommand = {
   window: number;
   monitor: number;
   adapter: string;
-  layout: WindowLayout;
+  layout: HelperLayout;
   dry?: boolean;
 };
 
@@ -111,8 +118,20 @@ export type PlacementInput = {
   owner?: string;
 };
 
+export type MoveOpenInput = {
+  /** The program path of the app to move (already checked against the exclusions by the caller). */
+  exePath: string;
+  screenId: string;
+  isAllowed: () => boolean;
+};
+
 export type WindowPlacement = {
   run(input: PlacementInput): PlacementRun;
+  /**
+   * Moves the front-most window of an app that is already open to a screen, keeping its state.
+   * An unknown screen moves nothing (unlike a launch, which falls back to the main screen).
+   */
+  moveOpen(input: MoveOpenInput): Promise<MoveOpenResult>;
   /** Ends the helper. Pending placements stop without moving anything. */
   dispose(): void;
 };
@@ -269,6 +288,8 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
     return claim.owner !== owner;
   };
   let inFlight: Promise<HelperSnapshot> | null = null;
+  /** Windows a move of an open app took over: running placements must not move them back. */
+  const released = new Set<number>();
 
   const stopIdleTimer = (): void => {
     if (idleTimer) clearTimeout(idleTimer);
@@ -281,6 +302,7 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
     helper = null;
     helperReady = null;
     inFlight = null;
+    released.clear();
     try {
       old?.close();
     } catch {
@@ -381,6 +403,7 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
     };
     let outcome: PlaceResult = fail('failed');
     for (let attempt = 0; attempt <= MAX_REMOVES; attempt += 1) {
+      if (released.has(window.n)) return outcome;
       const blocked = gate(input);
       if (blocked) return blocked;
       let answer: MoveAnswer;
@@ -394,7 +417,7 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
         ? { ok: true, code: 'screen_missing', message: PLACE_MESSAGES.screen_missing }
         : { ok: true, message: PLACE_MESSAGES.moved };
       await sleep(MOVE_SETTLE_MS);
-      if (attempt === MAX_REMOVES) break;
+      if (attempt === MAX_REMOVES || released.has(window.n)) break;
       try {
         const check = await current.move({ ...command, dry: true });
         if (check.status !== 'ok' || check.aligned) break;
@@ -418,6 +441,7 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
     if (!first) return null;
     if (claims.size > MAX_CLAIMS) for (const n of [...claims.keys()]) isClaimed(n, owner);
     claims.set(first.n, { until: Number.POSITIVE_INFINITY, owner });
+    released.delete(first.n);
     return first;
   };
 
@@ -573,10 +597,73 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
     return { launched, placed };
   };
 
+  const moveOpen = async (input: MoveOpenInput): Promise<MoveOpenResult> => {
+    const failed: MoveOpenResult = { ok: false, code: 'failed' };
+    if (platform !== 'win32' || disposed || !input.isAllowed()) return failed;
+    if (!isMovingEnabled()) return { ok: false, code: 'moving_off' };
+    if (active >= MAX_PLACEMENTS) return failed;
+    const current = acquire();
+    try {
+      const ready = helperReady ? await withTimeout(helperReady, readyTimeoutMs) : false;
+      if (!ready) return failed;
+      let snapshot: HelperSnapshot;
+      try {
+        snapshot = await listShared(current);
+      } catch {
+        return failed;
+      }
+      const chosen = chooseScreen(snapshot.screens, input.screenId);
+      if (!chosen) return failed;
+      if (chosen.missing) return { ok: false, code: 'screen_missing' };
+      const candidates = validWindows(snapshot.windows).filter(
+        (window) => !isExcluded(window.exe) && sameExe(window.exe, input.exePath)
+      );
+      const frontMost = candidates.find((window) => window.front) ?? candidates[0];
+      if (!frontMost) return { ok: false, code: 'no_window' };
+      const command: MoveCommand = {
+        window: frontMost.n,
+        monitor: chosen.monitor,
+        adapter: chosen.adapter,
+        layout: SAME_LAYOUT
+      };
+      // The last look before the move: the phone may be gone or the switch off by now.
+      const stop = gate({ isAllowed: input.isAllowed } as PlacementInput);
+      if (stop === 'stop') return failed;
+      if (stop) return { ok: false, code: 'moving_off' };
+      released.add(frontMost.n);
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        let answer: MoveAnswer;
+        try {
+          answer = await current.move(command);
+        } catch {
+          return failed;
+        }
+        if (answer.status !== 'ok') {
+          const code = translate(answer.status).code as MoveOpenResult['code'];
+          return { ok: false, code };
+        }
+        await sleep(MOVE_SETTLE_MS);
+        if (attempt === 1) break;
+        try {
+          const check = await current.move({ ...command, dry: true });
+          if (check.status !== 'ok' || check.aligned) break;
+        } catch {
+          break;
+        }
+        if (gate({ isAllowed: input.isAllowed } as PlacementInput)) return failed;
+      }
+      return { ok: true };
+    } catch {
+      return failed;
+    } finally {
+      release();
+    }
+  };
+
   const dispose = (): void => {
     disposed = true;
     endHelper();
   };
 
-  return { run, dispose };
+  return { run, moveOpen, dispose };
 };

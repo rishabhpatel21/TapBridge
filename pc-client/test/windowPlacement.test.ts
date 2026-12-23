@@ -75,6 +75,8 @@ const setup = (
     createHelperError?: boolean;
     readyNever?: boolean;
     listFails?: boolean;
+    platform?: NodeJS.Platform;
+    onMove?: (command: MoveCommand) => Promise<void>;
   } = {}
 ) => {
   let clock = 0;
@@ -106,6 +108,7 @@ const setup = (
     },
     move: async (command) => {
       if (!command.dry) moves.push(command);
+      await options.onMove?.(command);
       return options.moveAnswer?.(command) ?? { status: 'ok', aligned: true };
     },
     close: () => {
@@ -123,7 +126,7 @@ const setup = (
       clock += ms;
       await Promise.resolve();
     },
-    platform: 'win32',
+    platform: options.platform ?? 'win32',
     isMovingEnabled: options.enabled ?? (() => true),
     defaultBrowserPath: async () => (options.browser === undefined ? null : options.browser),
     selfPath: 'C:\\TapBridge\\node.exe',
@@ -633,4 +636,128 @@ test('a helper that died during a placement is replaced by a new one for the nex
   assert.equal((await next.placed)?.ok, true);
   assert.equal(env.counters.created, 2);
   assert.equal(env.counters.closed >= 1, true, 'the old helper was closed');
+});
+
+// ------------------------------------------------------------------------------ moveOpen
+
+const OPEN = (exePath: string, screenId: string, isAllowed: () => boolean = () => true) => ({
+  exePath,
+  screenId,
+  isAllowed
+});
+
+test('moveOpen moves only the front-most window of the program, keeping its state', async () => {
+  const env = setup({
+    base: [
+      win(3, FOO),
+      win(4, FOO, { front: true }),
+      win(5, 'C:\\Apps\\other.exe', { front: true })
+    ]
+  });
+  const result = await env.placement.moveOpen(OPEN('C:\\APPS\\Foo.exe', SECOND_ID));
+  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(env.moves, [
+    { window: 4, monitor: 1, adapter: '\\\\.\\DISPLAY2', layout: 'same' }
+  ]);
+});
+
+test('moveOpen takes the first window when none is in front, and none at all is no_window', async () => {
+  const first = setup({ base: [win(3, FOO), win(4, FOO)] });
+  await first.placement.moveOpen(OPEN(FOO, MAIN_ID));
+  assert.equal(first.moves[0].window, 3);
+  const none = setup({ base: [win(9, 'C:\\Apps\\other.exe')] });
+  assert.deepEqual(await none.placement.moveOpen(OPEN(FOO, MAIN_ID)), {
+    ok: false,
+    code: 'no_window'
+  });
+  assert.equal(none.moves.length, 0);
+});
+
+test('an unknown screen moves nothing and is screen_missing, not a fallback to the main screen', async () => {
+  const env = setup({ base: [win(3, FOO)] });
+  assert.deepEqual(await env.placement.moveOpen(OPEN(FOO, 'scr:ffffffffffffffff')), {
+    ok: false,
+    code: 'screen_missing'
+  });
+  assert.equal(env.moves.length, 0);
+});
+
+test('with the switch off nothing starts and the answer is moving_off', async () => {
+  const env = setup({ base: [win(3, FOO)], enabled: () => false });
+  assert.deepEqual(await env.placement.moveOpen(OPEN(FOO, MAIN_ID)), {
+    ok: false,
+    code: 'moving_off'
+  });
+  assert.equal(env.counters.created, 0);
+});
+
+test('switching off while it waits, or revoking the phone, moves nothing', async () => {
+  const flags = { enabled: true, allowed: true };
+  const off = setup({ base: [win(3, FOO)], enabled: () => flags.enabled });
+  const pendingOff = off.placement.moveOpen(OPEN(FOO, MAIN_ID, () => flags.allowed));
+  flags.enabled = false;
+  assert.deepEqual(await pendingOff, { ok: false, code: 'moving_off' });
+  assert.equal(off.moves.length, 0);
+  flags.enabled = true;
+  const revoked = setup({ base: [win(3, FOO)] });
+  const pendingRevoked = revoked.placement.moveOpen(OPEN(FOO, MAIN_ID, () => flags.allowed));
+  flags.allowed = false;
+  assert.equal((await pendingRevoked).ok, false);
+  assert.equal(revoked.moves.length, 0);
+});
+
+test('full-screen, denied and a vanished window map to their codes', async () => {
+  for (const [status, code] of [
+    ['fullscreen', 'fullscreen'],
+    ['denied', 'blocked'],
+    ['no_window', 'no_window'],
+    ['failed', 'failed']
+  ] as const) {
+    const env = setup({
+      base: [win(3, FOO)],
+      moveAnswer: () => ({ status, aligned: false })
+    });
+    assert.deepEqual(await env.placement.moveOpen(OPEN(FOO, MAIN_ID)), { ok: false, code }, status);
+  }
+});
+
+test('a helper that cannot start, a dead list and another platform all fail without moving', async () => {
+  const broken = setup({ createHelperError: true, base: [win(3, FOO)] });
+  assert.equal((await broken.placement.moveOpen(OPEN(FOO, MAIN_ID))).code, 'failed');
+  const dead = setup({ listFails: true });
+  assert.equal((await dead.placement.moveOpen(OPEN(FOO, MAIN_ID))).code, 'failed');
+  const mac = setup({ platform: 'darwin', base: [win(3, FOO)] });
+  assert.equal((await mac.placement.moveOpen(OPEN(FOO, MAIN_ID))).ok, false);
+  assert.equal(mac.counters.created, 0);
+});
+
+test('a window that is not where it should be after the move is moved once more, no more', async () => {
+  const env = setup({
+    base: [win(3, FOO)],
+    moveAnswer: () => ({ status: 'ok', aligned: false })
+  });
+  assert.deepEqual(await env.placement.moveOpen(OPEN(FOO, MAIN_ID)), { ok: true });
+  assert.equal(env.moves.length, 2);
+});
+
+test('a placement that is still watching lets go of a window moveOpen has taken', async () => {
+  let env!: ReturnType<typeof setup>;
+  let interjected = false;
+  env = setup({
+    scheduled: [{ ...win(5, FOO), at: 100 }],
+    // Every check says "not there", so the placement would keep moving the window back.
+    moveAnswer: () => ({ status: 'ok', aligned: false }),
+    onMove: async (command) => {
+      if (command.dry && !interjected) {
+        interjected = true;
+        await env.placement.moveOpen(OPEN(FOO, MAIN_ID));
+      }
+    }
+  });
+  assert.equal((await env.go(app(FOO), LEFT).placed)?.ok, true);
+  assert.deepEqual(
+    env.moves.map((move) => move.layout),
+    ['left', 'same', 'same'],
+    'one placement move, then only the moves of moveOpen itself'
+  );
 });

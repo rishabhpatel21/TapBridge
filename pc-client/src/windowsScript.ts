@@ -366,6 +366,9 @@ public class TBHList {
   public List<TBMon> screens = new List<TBMon>();
 }
 
+[StructLayout(LayoutKind.Sequential)]
+public struct TBWindowPlacement { public int length, flags, showCmd, minX, minY, maxX, maxY, left, top, right, bottom; }
+
 public class TBMoveResult {
   public string status { get; set; }
   public bool aligned { get; set; }
@@ -375,6 +378,7 @@ public static partial class TBW {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out TBRect r);
   [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr h, ref TBWindowPlacement p);
   [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetRect(IntPtr h, int attr, out TBRect r, int size);
 
   const int GWL_STYLE = -16;
@@ -383,6 +387,9 @@ public static partial class TBW {
   const int SW_MAXIMIZE = 3;
   const int SW_SHOWNOACTIVATE = 4;
   const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+  const uint SWP_NOSIZE = 0x0001;
+  const uint SWP_NOMOVE = 0x0002;
+  const int WPF_RESTORETOMAXIMIZED = 2;
   const uint SWP_NOZORDER = 0x0004;
   const uint SWP_NOACTIVATE = 0x0010;
   const uint SWP_NOOWNERZORDER = 0x0200;
@@ -507,7 +514,19 @@ public static partial class TBW {
     return new TBRect { left = x, top = y, right = x + w, bottom = y + ht };
   }
 
-  // layout: keep, full, left or right. dry only reports whether the window is already there.
+  // The layout 'same' only exists for the helper, never for a phone: a window that is maximised, or
+  // minimised from a maximised state, stays maximised on the new screen; anything else keeps its size.
+  static string ResolveSame(IntPtr h) {
+    if (IsZoomed(h)) return "full";
+    if (IsIconic(h)) {
+      var p = new TBWindowPlacement();
+      p.length = Marshal.SizeOf(p);
+      if (GetWindowPlacement(h, ref p) && (p.flags & WPF_RESTORETOMAXIMIZED) != 0) return "full";
+    }
+    return "keep";
+  }
+
+  // layout: keep, full, left, right or same. dry only reports whether the window is already there.
   public static TBMoveResult Move(int number, int monitorIndex, string adapter, string layout, bool dry) {
     var result = new TBMoveResult { status = "failed", aligned = false };
     IntPtr h;
@@ -518,6 +537,8 @@ public static partial class TBW {
       uint pid;
       if (!IsWindow(h) || !IsWindowVisible(h) || !SamePath(Resolve(h, out pid), exe)) { result.status = "no_window"; return result; }
       if (CoversMonitor(h)) { result.status = "fullscreen"; return result; }
+      bool same = layout == "same";
+      if (same) layout = ResolveSame(h);
       IntPtr target = PickMonitor(monitorIndex, adapter);
       if (target == IntPtr.Zero) return result;
       TBRect toWork = InfoOf(target).rcWork;
@@ -559,6 +580,8 @@ public static partial class TBW {
         if (layout == "full") result.aligned = now == target && (IsZoomed(h) || Near(VisibleRect(h), toWork));
         else if (layout == "keep") result.aligned = now == target;
         else result.aligned = Near(VisibleRect(h), Half(toWork, layout == "left"));
+        // A moved window is raised without taking the focus, so it is not hidden behind another one.
+        if (same) SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
       }
       return result;
     } catch { return result; }
