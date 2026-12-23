@@ -24,9 +24,17 @@ import { AppEntry, ClientMessage, MediaCommand, ServerMessage } from '../types/w
 import {
   ControlsState,
   INITIAL_CONTROLS_STATE,
+  dropObsState,
   reduceControlsMessage
 } from '../services/controlsState';
 import { type ObsAction, errorEndsAppsLoading } from '../services/obsState';
+import {
+  INITIAL_OBS_ASKS,
+  type ObsAskTracker,
+  decideObsAsk,
+  hasWaitedOutObsAsk,
+  resetObsAsks
+} from '../services/obsPanel';
 import type { SystemAction } from '../services/systemActions';
 
 type ConnectionContextValue = {
@@ -62,7 +70,10 @@ type ConnectionContextValue = {
   requestMediaPlayers: () => boolean;
   controlMediaPlayer: (playerId: string, command: MediaCommand) => boolean;
   seekMediaPlayer: (playerId: string, positionSec: number) => boolean;
-  requestObsState: () => boolean;
+  /** 'poll' refreshes an answered state and is never held back. */
+  requestObsState: (options?: { retry?: boolean; poll?: boolean }) => 'sent' | 'held' | 'failed';
+  /** True once an ask on this connection has waited its full time with no answer. */
+  obsAsksWaitedOut: () => boolean;
   sendObsAction: (action: ObsAction, target?: string) => boolean;
   apps: AppEntry[];
   appsLoading: boolean;
@@ -398,7 +409,43 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     [send]
   );
 
-  const requestObsState = useCallback(() => send({ type: 'obs.state' }), [send]);
+  // Unanswered asks are counted here, not in the panel, because the panel unmounts and an
+  // older PC drops the phone after 5 asks it can't answer.
+  const obsAsksRef = useRef<ObsAskTracker>(INITIAL_OBS_ASKS);
+
+  const requestObsState = useCallback(
+    (options?: { retry?: boolean; poll?: boolean }): 'sent' | 'held' | 'failed' => {
+      if (options?.poll) return send({ type: 'obs.state' }) ? 'sent' : 'failed';
+      const retry = options?.retry === true;
+      const decision = decideObsAsk(obsAsksRef.current, retry ? 'retry' : 'auto', Date.now());
+      if (!decision.send) return 'held';
+      const sent = send(
+        retry ? { type: 'obs.state', payload: { retry: true } } : { type: 'obs.state' }
+      );
+      if (!sent) return 'failed';
+      obsAsksRef.current = decision.tracker;
+      return 'sent';
+    },
+    [send]
+  );
+
+  const obsAsksWaitedOut = useCallback(
+    () => hasWaitedOutObsAsk(obsAsksRef.current, Date.now()),
+    []
+  );
+
+  // What a PC said about OBS belongs to that connection: forget it when the connection ends.
+  useEffect(() => {
+    if (status !== 'connected') {
+      obsAsksRef.current = resetObsAsks();
+      setControls(dropObsState);
+    }
+  }, [status]);
+
+  // Any answer, even "OBS is off", proves this PC understands the message.
+  useEffect(() => {
+    if (controls.obs !== null) obsAsksRef.current = resetObsAsks();
+  }, [controls.obs]);
 
   const sendObsAction = useCallback(
     (action: ObsAction, target?: string) =>
@@ -547,6 +594,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       controlMediaPlayer,
       seekMediaPlayer,
       requestObsState,
+      obsAsksWaitedOut,
       sendObsAction,
       apps,
       appsLoading,
@@ -588,6 +636,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       controlMediaPlayer,
       seekMediaPlayer,
       requestObsState,
+      obsAsksWaitedOut,
       sendObsAction,
       apps,
       appsLoading,

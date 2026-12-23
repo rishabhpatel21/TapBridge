@@ -30,6 +30,12 @@ export const computeObsAuth = (password: string, salt: string, challenge: string
 /** OBS wants a password and got none, or the wrong one. */
 export class ObsAuthError extends Error {}
 
+/**
+ * A request went out but OBS never confirmed it: the reply timed out or the connection dropped
+ * while it was waiting. The action may or may not have happened. A clear refusal is not this.
+ */
+export class ObsUnconfirmedError extends Error {}
+
 export type ObsClientOptions = {
   port: number;
   password?: string;
@@ -78,7 +84,7 @@ export class ObsClient {
         // A socket replaced by a newer connect() must not disturb the new one.
         if (this.socket === socket) {
           this.identified = false;
-          this.failPending(new Error('OBS connection closed'));
+          this.failPending(new ObsUnconfirmedError('OBS connection closed'));
         }
         if (code === OBS_AUTH_FAILED_CLOSE_CODE)
           fail(new ObsAuthError('OBS authentication failed'));
@@ -117,7 +123,7 @@ export class ObsClient {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(requestId);
-        reject(new Error(`OBS request ${type} timed out`));
+        reject(new ObsUnconfirmedError(`OBS request ${type} timed out`));
       }, timeoutMs);
       this.pending.set(requestId, { resolve: resolve as (v: unknown) => void, reject, timer });
       const d: Record<string, unknown> = { requestType: type, requestId };
@@ -135,7 +141,7 @@ export class ObsClient {
     const socket = this.socket;
     this.socket = null;
     this.identified = false;
-    this.failPending(new Error('OBS connection closed'));
+    this.failPending(new ObsUnconfirmedError('OBS connection closed'));
     if (socket && socket.readyState !== WebSocket.CLOSED) socket.terminate();
   }
 

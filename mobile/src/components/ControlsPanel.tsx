@@ -27,6 +27,8 @@ import type { MediaPlayer } from '../types/ws';
 import type { ControlGroup } from '../services/controlsState';
 import type { SystemAction } from '../services/systemActions';
 import { PowerConfirmSheet } from './PowerConfirmSheet';
+import { ObsPanel } from './ObsPanel';
+import { ControlsSection, SectionSwitch } from './SectionSwitch';
 import { VolumeSlider } from './VolumeSlider';
 import { NeuView } from './NeuView';
 import { MediaProgress } from './MediaProgress';
@@ -59,6 +61,7 @@ export const ControlsPanel = () => {
     status
   } = useConnectionContext();
   const [pendingPower, setPendingPower] = useState<PowerAction | null>(null);
+  const [section, setSection] = useState<ControlsSection>('media');
 
   useEffect(() => {
     if (status === 'connected') requestControls();
@@ -67,10 +70,10 @@ export const ControlsPanel = () => {
   const mediaOn = isGroupEnabled(controls.enabled, 'media');
 
   useEffect(() => {
-    if (status !== 'connected' || !mediaOn) return undefined;
+    if (status !== 'connected' || !mediaOn || section !== 'media') return undefined;
     const timer = setInterval(requestMediaPlayers, MEDIA_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [status, mediaOn, requestMediaPlayers]);
+  }, [status, mediaOn, section, requestMediaPlayers]);
   const volumeOn = isGroupEnabled(controls.enabled, 'volume');
   const powerOn = isGroupEnabled(controls.enabled, 'power');
   const level = controls.volume?.level ?? null;
@@ -275,6 +278,16 @@ export const ControlsPanel = () => {
     </View>
   );
 
+  const switcher = <SectionSwitch value={section} onChange={setSection} />;
+
+  if (section === 'obs') {
+    return (
+      <ScrollView contentContainerStyle={styles.content}>
+        <ObsPanel switcher={switcher} landscape={landscape} />
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView contentContainerStyle={styles.content}>
       {controls.error ? (
@@ -285,6 +298,7 @@ export const ControlsPanel = () => {
       {landscape ? (
         <View style={styles.columns}>
           <View style={styles.column}>
+            {switcher}
             {media}
             {volume}
           </View>
@@ -292,6 +306,7 @@ export const ControlsPanel = () => {
         </View>
       ) : (
         <>
+          {switcher}
           {media}
           {volume}
           {power}

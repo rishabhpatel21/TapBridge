@@ -18,6 +18,8 @@ export type ControlsState = {
   obs: ObsState | null;
   /** Last OBS error from the PC. Cleared by the next OBS state. */
   obsError: string | null;
+  /** The same error with its code. A new object for every error, so repeats can be told apart. */
+  obsErrorInfo: { code: string; message: string } | null;
   /** The last OBS action the PC confirmed, or null until one is. */
   obsLastAction: { action: ObsAction; ok: true } | null;
 };
@@ -29,8 +31,18 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
   error: null,
   obs: null,
   obsError: null,
+  obsErrorInfo: null,
   obsLastAction: null
 };
+
+/** Forgets what the last connection said about OBS. The next connection asks again. */
+export const dropObsState = (state: ControlsState): ControlsState =>
+  state.obs === null &&
+  state.obsError === null &&
+  state.obsErrorInfo === null &&
+  state.obsLastAction === null
+    ? state
+    : { ...state, obs: null, obsError: null, obsErrorInfo: null, obsLastAction: null };
 
 export type ControlGroup = 'media' | 'volume' | 'power';
 
@@ -64,17 +76,22 @@ export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage):
     return { ...state, players: parsePlayers(msg.payload.players), error: null };
   }
   if (msg.type === 'obs.state') {
-    return { ...state, obs: parseObsState(msg.payload), obsError: null };
+    return { ...state, obs: parseObsState(msg.payload), obsError: null, obsErrorInfo: null };
   }
   if (msg.type === 'obs.result') {
     return {
       ...state,
       obsLastAction: { action: msg.payload.action, ok: true },
-      obsError: null
+      obsError: null,
+      obsErrorInfo: null
     };
   }
   if (msg.type === 'error' && isObsErrorCode(msg.payload.code)) {
-    return { ...state, obsError: msg.payload.message };
+    return {
+      ...state,
+      obsError: msg.payload.message,
+      obsErrorInfo: { code: msg.payload.code ?? '', message: msg.payload.message }
+    };
   }
   if (msg.type === 'error' && msg.payload.code && CONTROL_ERROR_CODES.includes(msg.payload.code)) {
     return { ...state, error: msg.payload.message };

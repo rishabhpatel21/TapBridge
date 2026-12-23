@@ -204,7 +204,13 @@ export const parseClientMessage = (
   }
 
   if (type === 'obs.state') {
-    return { ok: true, message: { type: 'obs.state' } };
+    if (value.payload === undefined) return { ok: true, message: { type: 'obs.state' } };
+    if (!isObject(value.payload) || typeof value.payload.retry !== 'boolean') {
+      return { ok: false, error: 'Invalid OBS state request' };
+    }
+    return value.payload.retry
+      ? { ok: true, message: { type: 'obs.state', payload: { retry: true } } }
+      : { ok: true, message: { type: 'obs.state' } };
   }
 
   if (type === 'obs.action') {

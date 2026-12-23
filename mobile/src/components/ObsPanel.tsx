@@ -1,0 +1,537 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useTheme } from '../theme/ThemeContext';
+import { radius, spacing } from '../theme/spacing';
+import { typography } from '../theme/typography';
+import { useObsPanel } from '../hooks/useObsPanel';
+import type { ObsAction, ObsUnavailableReason } from '../services/obsState';
+import {
+  UNSUPPORTED_COPY,
+  WRONG_PASSWORD_HINT,
+  describeObsReason,
+  formatDuration,
+  isPending,
+  micOf,
+  needsConfirm,
+  runningMs,
+  shouldCloseConfirm,
+  streamConfirmCopy,
+  unavailableIcon,
+  type UnavailableIcon
+} from '../services/obsPanel';
+import { NeuView } from './NeuView';
+import { ObsConfirmSheet } from './ObsConfirmSheet';
+
+const BIG_BUTTON_HEIGHT = 76;
+/** Below this width two big buttons stack instead of squeezing side by side. */
+const BIG_MIN_WIDTH = 140;
+const SCENE_HEIGHT = 44;
+const TILE_HEIGHT = 68;
+const STATUS_HEIGHT = 60;
+const PILL_HEIGHT = 48;
+const PILL_BADGE_SIZE = 28;
+const DOT_SIZE = 10;
+const PENDING_OPACITY = 0.6;
+const DISABLED_OPACITY = 0.45;
+const REPLAY_HINT = 'Start the replay buffer in OBS to save replays.';
+
+type Props = {
+  /** The Media/OBS switch. It sits at the top, or at the top of the left column in landscape. */
+  switcher: React.ReactNode;
+  landscape: boolean;
+};
+
+export const ObsPanel = ({ switcher, landscape }: Props) => {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const panel = useObsPanel();
+  const { view, ui, now, act } = panel;
+  const live = view.kind === 'live' ? view.state : null;
+
+  /** Whether the stream was on when the sheet opened, or null while it is closed. */
+  const [confirming, setConfirming] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (confirming !== null && shouldCloseConfirm(confirming, live, panel.connected)) {
+      setConfirming(null);
+    }
+  }, [confirming, live, panel.connected]);
+
+  const press = (action: ObsAction, target?: string) => {
+    if (needsConfirm(action, live)) setConfirming(live?.streaming ?? false);
+    else act(action, target);
+  };
+  const confirmStream = () => {
+    setConfirming(null);
+    act('stream.toggle');
+  };
+
+  const busy = (action: ObsAction) => isPending(ui, action, now);
+
+  /** Errors stay at the top, where they always were. */
+  const errorNotice =
+    ui.notice?.kind === 'error' ? (
+      <View
+        style={[styles.notice, styles.noticeError]}
+        accessibilityLiveRegion="polite"
+        accessibilityRole="alert"
+      >
+        <Text style={[styles.noticeText, styles.noticeErrorText]}>{ui.notice.text}</Text>
+      </View>
+    ) : null;
+
+  /** Good news sits below the buttons, so it never pushes them down. */
+  const successNotice =
+    ui.notice && ui.notice.kind !== 'error' ? (
+      <View accessibilityLiveRegion="polite">
+        <NeuView radius={radius.pill} style={styles.pill}>
+          <View style={styles.pillBadge}>
+            <Ionicons name="checkmark" size={18} color={colors.onAccent} />
+          </View>
+          <Text style={styles.pillText} numberOfLines={1}>
+            {ui.notice.text}
+          </Text>
+        </NeuView>
+      </View>
+    ) : null;
+
+  const unavailableGlyph = (kind: UnavailableIcon) => {
+    const color = colors.textSecondary;
+    if (kind === 'lock') return <Ionicons name="lock-closed" size={28} color={color} />;
+    if (kind === 'monitor')
+      return <MaterialCommunityIcons name="monitor" size={28} color={color} />;
+    return <MaterialCommunityIcons name="power-plug-off" size={28} color={color} />;
+  };
+
+  const shell = (children: React.ReactNode) => <View style={styles.root}>{children}</View>;
+
+  if (view.kind === 'loading') {
+    return shell(
+      <>
+        {switcher}
+        <View style={styles.loading} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={colors.accentStrong} />
+          <Text style={styles.caption}>Checking OBS…</Text>
+        </View>
+      </>
+    );
+  }
+
+  if (view.kind === 'unsupported' || view.kind === 'unavailable') {
+    const copy = view.kind === 'unsupported' ? UNSUPPORTED_COPY : describeObsReason(view.reason);
+    const reason: ObsUnavailableReason | null = view.kind === 'unavailable' ? view.reason : null;
+    return shell(
+      <>
+        <View style={landscape ? styles.halfWidth : undefined}>{switcher}</View>
+        {errorNotice}
+        {successNotice}
+        <NeuView
+          radius={radius.xl}
+          style={[styles.unavailable, landscape && styles.unavailableRow]}
+        >
+          <NeuView variant="inset" radius={WELL_SIZE / 2} style={styles.well}>
+            {unavailableGlyph(unavailableIcon(view))}
+          </NeuView>
+          <View style={[styles.unavailableText, landscape && styles.unavailableTextRow]}>
+            <Text
+              style={[styles.unavailableTitle, landscape && styles.leftAligned]}
+              accessibilityRole="header"
+            >
+              {copy.title}
+            </Text>
+            <Text style={[styles.unavailableBody, landscape && styles.leftAligned]}>
+              {copy.body}
+            </Text>
+            <Pressable
+              style={[styles.retry, panel.retrying && { opacity: PENDING_OPACITY }]}
+              onPress={panel.tryAgain}
+              disabled={panel.retrying}
+              accessibilityRole="button"
+              accessibilityLabel="Try again"
+              accessibilityState={{ busy: panel.retrying, disabled: panel.retrying }}
+            >
+              <Text style={styles.retryText}>Try again</Text>
+            </Pressable>
+            {reason === 'not_running' ? (
+              <Text style={[styles.hint, landscape && styles.leftAligned]}>
+                {WRONG_PASSWORD_HINT}
+              </Text>
+            ) : null}
+          </View>
+        </NeuView>
+      </>
+    );
+  }
+
+  const state = view.state;
+  const streamMs = runningMs({
+    reportedMs: state.streamMs,
+    receivedAt: panel.receivedAt,
+    now,
+    active: state.streaming
+  });
+  const recordMs = runningMs({
+    reportedMs: state.recordMs,
+    receivedAt: panel.receivedAt,
+    now,
+    active: state.recording,
+    paused: state.recordPaused
+  });
+
+  const status = (
+    <NeuView radius={radius.lg} style={styles.status}>
+      <View style={[styles.dot, { backgroundColor: colors.success }]} />
+      <View style={styles.statusText}>
+        <Text style={styles.statusTitle}>OBS Studio</Text>
+        <Text style={styles.caption} numberOfLines={1}>
+          {state.currentScene ? `Connected · Scene: ${state.currentScene}` : 'Connected'}
+        </Text>
+      </View>
+    </NeuView>
+  );
+
+  const bigButton = (props: {
+    action: ObsAction;
+    on: boolean;
+    /** Only a live stream fills the button; a recording keeps the raised surface. */
+    filled: boolean;
+    icon: React.ComponentProps<typeof Ionicons>['name'];
+    title: string;
+    sub: string;
+    label: string;
+  }) => {
+    const pending = busy(props.action);
+    const fg = props.filled ? colors.onAccent : colors.textPrimary;
+    const subColor = props.filled ? colors.onAccent : colors.textSecondary;
+    return (
+      <NeuView
+        radius={radius.lg}
+        containerStyle={styles.bigWrap}
+        style={[styles.bigSurface, props.filled && styles.onSurface, pending && styles.pending]}
+      >
+        <Pressable
+          style={styles.big}
+          onPress={() => press(props.action)}
+          disabled={pending}
+          accessibilityRole="button"
+          accessibilityLabel={props.label}
+          accessibilityState={{ selected: props.on, busy: pending, disabled: pending }}
+        >
+          <Ionicons
+            name={props.icon}
+            size={28}
+            color={props.filled ? colors.onAccent : colors.danger}
+          />
+          <View style={styles.bigText}>
+            <Text style={[styles.bigTitle, { color: fg }]} numberOfLines={1}>
+              {props.title}
+            </Text>
+            <Text style={[styles.bigSub, { color: subColor }]} numberOfLines={1}>
+              {props.sub}
+            </Text>
+          </View>
+        </Pressable>
+      </NeuView>
+    );
+  };
+
+  const bigButtons = (
+    <View style={styles.bigRow}>
+      {bigButton({
+        action: 'stream.toggle',
+        on: state.streaming,
+        filled: state.streaming,
+        icon: 'radio',
+        title: state.streaming ? 'LIVE' : 'Go live',
+        sub: state.streaming ? formatDuration(streamMs) : 'Stream is off',
+        label: state.streaming ? 'End stream' : 'Go live'
+      })}
+      {bigButton({
+        action: 'record.toggle',
+        on: state.recording,
+        filled: false,
+        icon: 'radio-button-on',
+        title: state.recording ? 'Recording' : 'Record',
+        sub: !state.recording
+          ? 'Stopped'
+          : state.recordPaused
+            ? 'Paused'
+            : formatDuration(recordMs),
+        label: state.recording ? 'Stop recording' : 'Start recording'
+      })}
+    </View>
+  );
+
+  const scenes =
+    state.scenes.length > 0 ? (
+      <View style={styles.section}>
+        <Text style={styles.sectionLabel}>SCENES</Text>
+        <View style={styles.grid}>
+          {state.scenes.map((scene) => {
+            const current = scene === state.currentScene;
+            const pending = busy('scene.set') && ui.pending['scene.set']?.target === scene;
+            const blocked = busy('scene.set');
+            return (
+              <NeuView
+                key={scene}
+                radius={radius.md}
+                containerStyle={styles.sceneWrap}
+                style={[
+                  styles.sceneSurface,
+                  current && styles.onSurface,
+                  pending && styles.pending
+                ]}
+              >
+                <Pressable
+                  style={styles.scene}
+                  onPress={() => !current && press('scene.set', scene)}
+                  disabled={blocked}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Scene ${scene}`}
+                  accessibilityState={{ selected: current, busy: pending, disabled: blocked }}
+                >
+                  <Text
+                    style={[styles.sceneText, current && { color: colors.onAccent }]}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                  >
+                    {scene}
+                  </Text>
+                </Pressable>
+              </NeuView>
+            );
+          })}
+        </View>
+      </View>
+    ) : null;
+
+  const mic = micOf(state);
+  const micOn = mic !== null && !mic.muted;
+  const replayReady = state.replayBuffer === true;
+  const camOn = state.virtualCam === true;
+
+  const tile = (props: {
+    action: ObsAction;
+    target?: string;
+    icon: (color: string) => React.ReactNode;
+    text: string;
+    label: string;
+    value?: string;
+    on: boolean;
+    disabled: boolean;
+  }) => {
+    const pending = busy(props.action);
+    const blocked = props.disabled || pending;
+    const fg = props.on ? colors.onAccent : colors.textPrimary;
+    return (
+      <NeuView
+        radius={radius.lg}
+        containerStyle={styles.tileWrap}
+        style={[
+          styles.tileSurface,
+          props.on && styles.onSurface,
+          props.disabled && styles.disabled,
+          pending && styles.pending
+        ]}
+      >
+        <Pressable
+          style={styles.tile}
+          onPress={() => press(props.action, props.target)}
+          disabled={blocked}
+          accessibilityRole="button"
+          accessibilityLabel={props.label}
+          accessibilityValue={props.value ? { text: props.value } : undefined}
+          accessibilityState={{ selected: props.on, busy: pending, disabled: blocked }}
+        >
+          {props.icon(fg)}
+          <Text style={[styles.tileText, { color: fg }]} numberOfLines={1}>
+            {props.text}
+          </Text>
+        </Pressable>
+      </NeuView>
+    );
+  };
+
+  const tiles = (
+    <View style={styles.section}>
+      <View style={styles.row}>
+        {tile({
+          action: 'mic.toggle',
+          target: mic?.name,
+          icon: (color) => <Ionicons name={micOn ? 'mic' : 'mic-off'} size={22} color={color} />,
+          text: mic ? (micOn ? 'Mic · On' : 'Mic · Muted') : 'No mic',
+          label: 'Microphone',
+          value: mic ? (micOn ? 'On' : 'Muted') : 'No microphone',
+          on: micOn,
+          disabled: mic === null
+        })}
+        {tile({
+          action: 'replay.save',
+          icon: (color) => <MaterialCommunityIcons name="restore" size={22} color={color} />,
+          text: 'Save replay',
+          label: 'Save replay',
+          on: false,
+          disabled: !replayReady
+        })}
+        {tile({
+          action: 'virtualcam.toggle',
+          icon: (color) => (
+            <Ionicons name={camOn ? 'videocam' : 'videocam-off'} size={22} color={color} />
+          ),
+          text: state.virtualCam === null ? 'Camera' : camOn ? 'Camera · On' : 'Camera · Off',
+          label: 'Virtual camera',
+          value: state.virtualCam === null ? 'Unavailable' : camOn ? 'On' : 'Off',
+          on: camOn,
+          disabled: state.virtualCam === null
+        })}
+      </View>
+      {replayReady ? null : <Text style={styles.caption}>{REPLAY_HINT}</Text>}
+    </View>
+  );
+
+  const sheet = (
+    <ObsConfirmSheet
+      copy={confirming === null ? null : streamConfirmCopy(state)}
+      onCancel={() => setConfirming(null)}
+      onConfirm={confirmStream}
+    />
+  );
+
+  if (landscape) {
+    return shell(
+      <>
+        {errorNotice}
+        <View style={styles.columns}>
+          <View style={styles.column}>
+            {switcher}
+            {status}
+            {bigButtons}
+            {successNotice}
+          </View>
+          <View style={styles.column}>
+            {scenes}
+            {tiles}
+          </View>
+        </View>
+        {sheet}
+      </>
+    );
+  }
+
+  return shell(
+    <>
+      {switcher}
+      {errorNotice}
+      {status}
+      {bigButtons}
+      {scenes}
+      {tiles}
+      {successNotice}
+      {sheet}
+    </>
+  );
+};
+
+const WELL_SIZE = 56;
+
+const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+  StyleSheet.create({
+    root: { gap: spacing.lg },
+    halfWidth: { width: '50%' },
+    row: { flexDirection: 'row', gap: spacing.md },
+    bigRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+    columns: { flexDirection: 'row', gap: spacing.lg },
+    column: { flex: 1, gap: spacing.lg },
+    section: { gap: spacing.sm },
+    sectionLabel: { ...typography.caption, color: colors.textSecondary, letterSpacing: 1 },
+    caption: { ...typography.caption, color: colors.textSecondary },
+    loading: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl },
+    notice: { padding: spacing.sm, borderRadius: radius.md, borderWidth: 1 },
+    noticeError: { borderColor: colors.danger, backgroundColor: colors.bgElevated },
+    noticeText: { ...typography.caption, color: colors.textPrimary },
+    noticeErrorText: { color: colors.danger },
+    pill: {
+      minHeight: PILL_HEIGHT,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.sm
+    },
+    pillBadge: {
+      width: PILL_BADGE_SIZE,
+      height: PILL_BADGE_SIZE,
+      borderRadius: PILL_BADGE_SIZE / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.accent
+    },
+    pillText: { ...typography.subtitle, color: colors.textPrimary, flexShrink: 1 },
+    status: {
+      minHeight: STATUS_HEIGHT,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      paddingHorizontal: spacing.md
+    },
+    dot: { width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_SIZE / 2 },
+    statusText: { flex: 1, gap: 2 },
+    statusTitle: { ...typography.subtitle, color: colors.textPrimary },
+    bigWrap: { flexGrow: 1, flexBasis: BIG_MIN_WIDTH, minWidth: BIG_MIN_WIDTH },
+    bigSurface: { alignSelf: 'stretch' },
+    onSurface: { backgroundColor: colors.accent },
+    pending: { opacity: PENDING_OPACITY },
+    disabled: { opacity: DISABLED_OPACITY },
+    big: {
+      minHeight: BIG_BUTTON_HEIGHT,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md
+    },
+    bigText: { flex: 1, gap: 2 },
+    bigTitle: { ...typography.subtitle },
+    bigSub: { ...typography.caption },
+    grid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      rowGap: spacing.sm
+    },
+    sceneWrap: { width: '48.5%' },
+    sceneSurface: { alignSelf: 'stretch' },
+    scene: {
+      minHeight: SCENE_HEIGHT,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.md
+    },
+    sceneText: { ...typography.label, color: colors.textPrimary, textAlign: 'center' },
+    tileWrap: { flex: 1 },
+    tileSurface: { alignSelf: 'stretch' },
+    tile: {
+      minHeight: TILE_HEIGHT,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.xs,
+      paddingHorizontal: spacing.xs
+    },
+    tileText: { ...typography.label },
+    unavailable: { alignItems: 'center', gap: spacing.md, padding: spacing.lg },
+    unavailableRow: { flexDirection: 'row', alignItems: 'center' },
+    well: { width: WELL_SIZE, height: WELL_SIZE, alignItems: 'center', justifyContent: 'center' },
+    unavailableText: { alignItems: 'center', gap: spacing.sm },
+    unavailableTextRow: { flex: 1, alignItems: 'flex-start' },
+    leftAligned: { textAlign: 'left' },
+    unavailableTitle: { ...typography.title, color: colors.textPrimary, textAlign: 'center' },
+    unavailableBody: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
+    retry: {
+      minHeight: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.lg,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accent
+    },
+    retryText: { ...typography.subtitle, color: colors.onAccent },
+    hint: { ...typography.caption, color: colors.textSecondary, textAlign: 'center' }
+  });

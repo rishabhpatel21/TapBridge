@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { INITIAL_CONTROLS_STATE, reduceControlsMessage } from '../src/services/controlsState';
+import {
+  INITIAL_CONTROLS_STATE,
+  dropObsState,
+  reduceControlsMessage
+} from '../src/services/controlsState';
 import {
   ObsState,
   errorEndsAppsLoading,
@@ -14,7 +18,13 @@ const live: ObsState = {
   recording: false,
   currentScene: 'Game',
   scenes: ['Game', 'Break'],
-  inputs: [{ name: 'Mic', muted: true }]
+  inputs: [{ name: 'Mic', muted: true }],
+  streamMs: 61_000,
+  recordMs: null,
+  recordPaused: false,
+  virtualCam: true,
+  replayBuffer: false,
+  micInput: 'Mic'
 };
 
 test('an OBS state from the PC is stored and clears the last OBS error', () => {
@@ -44,7 +54,13 @@ test('malformed OBS states are cleaned or refused', () => {
       recording: false,
       currentScene: '',
       scenes: ['Game'],
-      inputs: [{ name: 'Mic', muted: false }]
+      inputs: [{ name: 'Mic', muted: false }],
+      streamMs: null,
+      recordMs: null,
+      recordPaused: false,
+      virtualCam: null,
+      replayBuffer: null,
+      micInput: null
     }
   );
   assert.equal(parseObsState({ available: false, reason: 'disabled' })?.reason, 'disabled');
@@ -77,4 +93,76 @@ test('OBS errors are told apart from errors that belong to the app list', () => 
   assert.equal(errorEndsAppsLoading('obs_not_running'), false);
   assert.equal(errorEndsAppsLoading('launch_failed'), true);
   assert.equal(errorEndsAppsLoading(undefined), true);
+});
+
+test('a missing or malformed new field is read as null, never guessed', () => {
+  const base = { available: true, streaming: true, recording: true };
+  const parsed = parseObsState({
+    ...base,
+    streamMs: -1,
+    recordMs: 'soon',
+    recordPaused: 'yes',
+    virtualCam: 1,
+    replayBuffer: 'on',
+    micInput: ''
+  });
+  assert.equal(parsed?.streamMs, null);
+  assert.equal(parsed?.recordMs, null);
+  assert.equal(parsed?.recordPaused, false);
+  assert.equal(parsed?.virtualCam, null);
+  assert.equal(parsed?.replayBuffer, null);
+  assert.equal(parsed?.micInput, null);
+
+  const old = parseObsState(base);
+  assert.equal(old?.streamMs, null);
+  assert.equal(old?.virtualCam, null);
+  assert.equal(old?.micInput, null);
+  assert.equal(parseObsState({ ...base, streamMs: Number.NaN })?.streamMs, null);
+  assert.equal(parseObsState({ ...base, streamMs: Infinity })?.streamMs, null);
+});
+
+test('valid new fields are kept', () => {
+  const parsed = parseObsState({
+    available: true,
+    streamMs: 1500.7,
+    recordMs: 0,
+    recordPaused: true,
+    virtualCam: false,
+    replayBuffer: true,
+    micInput: 'Mic'
+  });
+  assert.equal(parsed?.streamMs, 1500);
+  assert.equal(parsed?.recordMs, 0);
+  assert.equal(parsed?.recordPaused, true);
+  assert.equal(parsed?.virtualCam, false);
+  assert.equal(parsed?.replayBuffer, true);
+  assert.equal(parsed?.micInput, 'Mic');
+});
+
+test('each OBS error keeps its code, as a new value every time', () => {
+  const error = (code: string) => ({ type: 'error', payload: { code, message: 'Nope' } }) as const;
+  const first = reduceControlsMessage(INITIAL_CONTROLS_STATE, error('obs_unconfirmed'));
+  assert.deepEqual(first.obsErrorInfo, { code: 'obs_unconfirmed', message: 'Nope' });
+  const second = reduceControlsMessage(first, error('obs_unconfirmed'));
+  assert.notEqual(second.obsErrorInfo, first.obsErrorInfo);
+  const cleared = reduceControlsMessage(second, { type: 'obs.state', payload: live });
+  assert.equal(cleared.obsErrorInfo, null);
+});
+
+test('leaving the connection drops everything known about OBS and nothing else', () => {
+  const connected = {
+    ...INITIAL_CONTROLS_STATE,
+    enabled: [],
+    obs: live,
+    obsError: 'x',
+    obsErrorInfo: { code: 'obs_failed', message: 'x' },
+    obsLastAction: { action: 'replay.save' as const, ok: true as const }
+  };
+  const dropped = dropObsState(connected);
+  assert.equal(dropped.obs, null);
+  assert.equal(dropped.obsError, null);
+  assert.equal(dropped.obsErrorInfo, null);
+  assert.equal(dropped.obsLastAction, null);
+  assert.deepEqual(dropped.enabled, []);
+  assert.equal(dropObsState(INITIAL_CONTROLS_STATE), INITIAL_CONTROLS_STATE);
 });

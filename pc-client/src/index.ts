@@ -596,7 +596,9 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         }
         sendMessage(socket, { type: 'obs.result', payload: { action, ok: true } });
       }
-      const obsState = await obsController.state();
+      const obsState = await obsController.state(
+        message.type === 'obs.state' ? { retry: message.payload?.retry === true } : undefined
+      );
       if (!isSocketAllowed(socket)) return;
       sendMessage(socket, { type: 'obs.state', payload: obsState });
     } catch (error) {
