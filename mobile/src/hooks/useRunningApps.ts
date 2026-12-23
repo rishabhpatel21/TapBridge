@@ -10,7 +10,8 @@ import {
   resultNotice,
   runningActionMessage,
   runningListMessage,
-  shouldPollRunning
+  shouldPollRunning,
+  UNREACHABLE_NOTICE
 } from '../services/runningApps';
 
 const NOTICE_MS = 6_000;
@@ -107,7 +108,11 @@ export const useRunningApps = (open: boolean) => {
     if (!message) return false;
     setNotice(null);
     setBusyId(id);
-    return sendRef.current(message);
+    if (sendRef.current(message)) return true;
+    // Nothing was sent, so no answer is coming: do not leave the row waiting for one.
+    setBusyId(null);
+    setNotice(UNREACHABLE_NOTICE);
+    return false;
   }, []);
 
   return {

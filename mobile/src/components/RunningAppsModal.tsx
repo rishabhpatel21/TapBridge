@@ -26,13 +26,17 @@ const DOT_SIZE = 8;
 /** The list scrolls inside this share of the screen height, so the sheet never fills it. */
 const LIST_HEIGHT_PORTRAIT = 0.58;
 const LIST_HEIGHT_LANDSCAPE = 0.52;
+/** Room around the list so the row shadows are not cut off at its edges. */
+const LIST_BLEED_PX = 12;
+const HANDLE_WIDTH = 48;
+const HANDLE_HEIGHT = 5;
 
 type Props = {
   visible: boolean;
   onClose: () => void;
   /** Launcher apps the phone already knows are running. Shown when the PC cannot list its own. */
   launcherRunning: { id: string; name: string }[];
-  /** An icon for an app id, from the phone's own tiles or the apps the PC sent. */
+  /** An icon for an id from the PC's app list (a row's appId), from the phone's tiles or that list. */
   iconFor: (id: string) => IconSpec | null;
 };
 
@@ -82,7 +86,7 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
         accessibilityLabel={item.label}
         accessibilityHint={item.canFocus ? 'Brings it to the front on your PC' : undefined}
       >
-        <AppIconTile name={item.name} icon={iconFor(item.id)} size={ICON_SIZE} />
+        <AppIconTile name={item.name} icon={iconFor(item.iconId)} size={ICON_SIZE} />
         <View style={styles.rowText}>
           <Text style={styles.name} numberOfLines={1}>
             {item.name}
@@ -136,6 +140,7 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
       closeLabel="Close the list of running apps"
     >
       <View style={[styles.panel, landscape ? styles.panelDialog : styles.panelSheet]}>
+        {landscape ? null : <View style={styles.handle} />}
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text style={styles.title} accessibilityRole="header">
@@ -179,11 +184,14 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
             renderItem={renderRow}
             numColumns={landscape ? 2 : 1}
             columnWrapperStyle={landscape ? styles.column : undefined}
-            style={{
-              maxHeight: Math.round(
-                height * (landscape ? LIST_HEIGHT_LANDSCAPE : LIST_HEIGHT_PORTRAIT)
-              )
-            }}
+            style={[
+              styles.listFrame,
+              {
+                maxHeight: Math.round(
+                  height * (landscape ? LIST_HEIGHT_LANDSCAPE : LIST_HEIGHT_PORTRAIT)
+                )
+              }
+            ]}
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
             extraData={running.busyId}
@@ -195,7 +203,7 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
 
       <CloseAppSheet
         app={closing}
-        icon={closing ? iconFor(closing.id) : null}
+        icon={closing ? iconFor(closing.appId ?? closing.id) : null}
         onCancel={() => setClosing(null)}
         onClose={() => closeSheet('close')}
         onForceClose={() => closeSheet('force_close')}
@@ -225,7 +233,21 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     headerText: { flex: 1, gap: 2 },
     title: { ...typography.title, color: colors.textPrimary },
     subtitle: { fontFamily: fontFamily.medium, fontSize: 12, color: colors.textSecondary },
-    list: { gap: ROW_GAP, paddingVertical: spacing.xs },
+    handle: {
+      alignSelf: 'center',
+      width: HANDLE_WIDTH,
+      height: HANDLE_HEIGHT,
+      borderRadius: radius.pill,
+      backgroundColor: colors.outline,
+      marginBottom: spacing.xs
+    },
+    listFrame: { marginHorizontal: -LIST_BLEED_PX },
+    list: {
+      gap: ROW_GAP,
+      paddingHorizontal: LIST_BLEED_PX,
+      paddingTop: spacing.xs,
+      paddingBottom: LIST_BLEED_PX
+    },
     column: { gap: ROW_GAP },
     row: {
       height: ROW_HEIGHT,
@@ -265,7 +287,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: ACTION_SIZE / 2,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.glassStrong
+      ...neuRaisedStyle(colors)
     },
     forcePill: {
       minHeight: ACTION_SIZE,
@@ -273,9 +295,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: radius.pill,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.danger
+      ...neuRaisedStyle(colors)
     },
-    forcePillText: { fontFamily: fontFamily.semibold, fontSize: 13, color: colors.onDanger },
+    forcePillText: { fontFamily: fontFamily.semibold, fontSize: 13, color: colors.danger },
     alert: { ...typography.body, color: colors.danger },
     note: { fontFamily: fontFamily.medium, fontSize: 12, color: colors.textSecondary },
     empty: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl },

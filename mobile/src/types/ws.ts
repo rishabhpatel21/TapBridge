@@ -29,7 +29,10 @@ export type ListRunningMessage = {
 export type RunningAppState = 'front' | 'open' | 'minimised';
 
 export type RunningApp = {
+  /** Identifies one program on the PC. Use it for actions and keys, never to find an icon. */
   id: string;
+  /** The id of the app in the PC's app list that this program matches. Only for the icon. */
+  appId?: string;
   name: string;
   state: RunningAppState;
   /** How many windows the app has open, at least 1. */

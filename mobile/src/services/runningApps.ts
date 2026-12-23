@@ -16,7 +16,9 @@ export const RUNNING_POLL_MS = 4000;
 const MAX_ID_LENGTH = 128;
 const MAX_NAME_LENGTH = 60;
 
-export const UPDATE_PC_NOTICE = 'To switch or close apps from here, update TapBridge on your PC.';
+export const UPDATE_PC_NOTICE =
+  'Switching and closing apps needs the latest TapBridge on a Windows PC.';
+export const UNREACHABLE_NOTICE = "Couldn't reach your PC. Try again.";
 export const CLOSING_OFF_NOTICE =
   'Closing apps is off. To use it, turn on "Close apps" in TapBridge Settings on your PC.';
 export const STILL_OPEN_TEXT = 'Still open. Check your PC.';
@@ -44,7 +46,7 @@ export const parseRunningApps = (value: unknown): RunningApp[] => {
   let frontTaken = false;
   for (const entry of value) {
     if (!isRecord(entry)) continue;
-    const { id, name, state, windows } = entry;
+    const { id, appId, name, state, windows } = entry;
     if (typeof id !== 'string' || id.length === 0 || id.length > MAX_ID_LENGTH) continue;
     if (typeof name !== 'string' || name.trim().length === 0) continue;
     if (!STATES.includes(state as RunningAppState) || seen.has(id)) continue;
@@ -57,6 +59,9 @@ export const parseRunningApps = (value: unknown): RunningApp[] => {
     const count = typeof windows === 'number' && Number.isFinite(windows) ? Math.floor(windows) : 1;
     apps.push({
       id,
+      ...(typeof appId === 'string' && appId.length > 0 && appId.length <= MAX_ID_LENGTH
+        ? { appId }
+        : {}),
       name: name.trim().slice(0, MAX_NAME_LENGTH),
       state: kept,
       windows: Math.max(1, count)
@@ -182,6 +187,8 @@ export const firstLetter = (name: string): string => {
 
 export type RunningRow = {
   id: string;
+  /** What to look the icon up by. */
+  iconId: string;
   name: string;
   stateText: string;
   tone: 'front' | 'normal' | 'danger';
@@ -203,6 +210,7 @@ export const buildRunningRows = (
     const canClose = manage?.close === true;
     return {
       id: app.id,
+      iconId: app.appId ?? app.id,
       name: app.name,
       stateText,
       tone: flagged ? 'danger' : app.state === 'front' ? 'front' : 'normal',
@@ -216,4 +224,10 @@ export const buildRunningRows = (
 
 /** Without manage the phone can only show what it already knows is running. */
 export const fallbackApps = (items: { id: string; name: string }[]): RunningApp[] =>
-  items.map((item) => ({ id: item.id, name: item.name, state: 'open', windows: 1 }));
+  items.map((item) => ({
+    id: item.id,
+    appId: item.id,
+    name: item.name,
+    state: 'open',
+    windows: 1
+  }));

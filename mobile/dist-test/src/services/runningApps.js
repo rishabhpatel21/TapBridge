@@ -1,12 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.fallbackApps = exports.buildRunningRows = exports.firstLetter = exports.resultNotice = exports.modalNotice = exports.closeSheetCopy = exports.cardSummary = exports.rowStateText = exports.pruneStillOpen = exports.markStillOpen = exports.orderRunningApps = exports.shouldPollRunning = exports.runningActionMessage = exports.runningListMessage = exports.parseManage = exports.parseRunningResult = exports.parseRunningApps = exports.SEE_WHATS_OPEN = exports.STILL_OPEN_TEXT = exports.CLOSING_OFF_NOTICE = exports.UPDATE_PC_NOTICE = exports.RUNNING_POLL_MS = exports.MAX_RUNNING_APPS = void 0;
+exports.fallbackApps = exports.buildRunningRows = exports.firstLetter = exports.resultNotice = exports.modalNotice = exports.closeSheetCopy = exports.cardSummary = exports.rowStateText = exports.pruneStillOpen = exports.markStillOpen = exports.orderRunningApps = exports.shouldPollRunning = exports.runningActionMessage = exports.runningListMessage = exports.parseManage = exports.parseRunningResult = exports.parseRunningApps = exports.SEE_WHATS_OPEN = exports.STILL_OPEN_TEXT = exports.CLOSING_OFF_NOTICE = exports.UNREACHABLE_NOTICE = exports.UPDATE_PC_NOTICE = exports.RUNNING_POLL_MS = exports.MAX_RUNNING_APPS = void 0;
 exports.MAX_RUNNING_APPS = 50;
 /** How often the pop-up asks the PC for a fresh list while it is open. */
 exports.RUNNING_POLL_MS = 4000;
 const MAX_ID_LENGTH = 128;
 const MAX_NAME_LENGTH = 60;
-exports.UPDATE_PC_NOTICE = 'To switch or close apps from here, update TapBridge on your PC.';
+exports.UPDATE_PC_NOTICE = 'Switching and closing apps needs the latest TapBridge on a Windows PC.';
+exports.UNREACHABLE_NOTICE = "Couldn't reach your PC. Try again.";
 exports.CLOSING_OFF_NOTICE = 'Closing apps is off. To use it, turn on "Close apps" in TapBridge Settings on your PC.';
 exports.STILL_OPEN_TEXT = 'Still open. Check your PC.';
 exports.SEE_WHATS_OPEN = "See what's open";
@@ -31,7 +32,7 @@ const parseRunningApps = (value) => {
     for (const entry of value) {
         if (!isRecord(entry))
             continue;
-        const { id, name, state, windows } = entry;
+        const { id, appId, name, state, windows } = entry;
         if (typeof id !== 'string' || id.length === 0 || id.length > MAX_ID_LENGTH)
             continue;
         if (typeof name !== 'string' || name.trim().length === 0)
@@ -48,6 +49,9 @@ const parseRunningApps = (value) => {
         const count = typeof windows === 'number' && Number.isFinite(windows) ? Math.floor(windows) : 1;
         apps.push({
             id,
+            ...(typeof appId === 'string' && appId.length > 0 && appId.length <= MAX_ID_LENGTH
+                ? { appId }
+                : {}),
             name: name.trim().slice(0, MAX_NAME_LENGTH),
             state: kept,
             windows: Math.max(1, count)
@@ -168,6 +172,7 @@ const buildRunningRows = (apps, manage, stillOpen) => apps.map((app) => {
     const canClose = manage?.close === true;
     return {
         id: app.id,
+        iconId: app.appId ?? app.id,
         name: app.name,
         stateText,
         tone: flagged ? 'danger' : app.state === 'front' ? 'front' : 'normal',
@@ -180,5 +185,11 @@ const buildRunningRows = (apps, manage, stillOpen) => apps.map((app) => {
 });
 exports.buildRunningRows = buildRunningRows;
 /** Without manage the phone can only show what it already knows is running. */
-const fallbackApps = (items) => items.map((item) => ({ id: item.id, name: item.name, state: 'open', windows: 1 }));
+const fallbackApps = (items) => items.map((item) => ({
+    id: item.id,
+    appId: item.id,
+    name: item.name,
+    state: 'open',
+    windows: 1
+}));
 exports.fallbackApps = fallbackApps;

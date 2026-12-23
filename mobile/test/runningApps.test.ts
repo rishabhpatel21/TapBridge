@@ -4,6 +4,7 @@ import {
   CLOSING_OFF_NOTICE,
   MAX_RUNNING_APPS,
   RUNNING_POLL_MS,
+  UNREACHABLE_NOTICE,
   UPDATE_PC_NOTICE,
   buildRunningRows,
   cardSummary,
@@ -139,7 +140,10 @@ test('polling runs only while the pop-up is open, connected, in the foreground a
 
 test('the notice depends on what the PC can do', () => {
   assert.equal(modalNotice(null), UPDATE_PC_NOTICE);
-  assert.equal(UPDATE_PC_NOTICE, 'To switch or close apps from here, update TapBridge on your PC.');
+  assert.equal(
+    UPDATE_PC_NOTICE,
+    'Switching and closing apps needs the latest TapBridge on a Windows PC.'
+  );
   assert.equal(modalNotice({ close: false }), CLOSING_OFF_NOTICE);
   assert.equal(
     CLOSING_OFF_NOTICE,
@@ -171,8 +175,8 @@ test('without manage the launcher apps known to be running are shown without but
     { id: 'y', name: 'Chrome' }
   ]);
   assert.deepEqual(rows, [
-    { id: 'x', name: 'Spotify', state: 'open', windows: 1 },
-    { id: 'y', name: 'Chrome', state: 'open', windows: 1 }
+    { id: 'x', appId: 'x', name: 'Spotify', state: 'open', windows: 1 },
+    { id: 'y', appId: 'y', name: 'Chrome', state: 'open', windows: 1 }
   ]);
   const view = buildRunningRows(rows, null, []);
   assert.ok(view.every((r) => !r.showClose && !r.showForceClose && !r.canFocus));
@@ -289,4 +293,33 @@ test('an older PC that sends no manage clears it, and a dropped connection forge
   assert.equal(dropped.runningApps, null);
   assert.equal(dropped.runningResult, null);
   assert.equal(dropped.runningError, null);
+});
+
+test('the icon is looked up by appId, never by the program id', () => {
+  const rows = buildRunningRows(
+    [app('run:0123456789abcdef', { appId: 'word-id' }), app('run:fedcba9876543210')],
+    { close: true },
+    []
+  );
+  assert.equal(rows[0].id, 'run:0123456789abcdef');
+  assert.equal(rows[0].iconId, 'word-id');
+  // Without a matching app in the PC's list the row has no icon to look up.
+  assert.equal(rows[1].iconId, 'run:fedcba9876543210');
+});
+
+test('appId is kept when it is a short text and dropped otherwise', () => {
+  const parsed = parseRunningApps([
+    { id: 'a', appId: 'word-id', name: 'A', state: 'open', windows: 1 },
+    { id: 'b', appId: 42, name: 'B', state: 'open', windows: 1 },
+    { id: 'c', appId: 'x'.repeat(129), name: 'C', state: 'open', windows: 1 }
+  ]);
+  assert.deepEqual(parsed, [
+    { id: 'a', appId: 'word-id', name: 'A', state: 'open', windows: 1 },
+    { id: 'b', name: 'B', state: 'open', windows: 1 },
+    { id: 'c', name: 'C', state: 'open', windows: 1 }
+  ]);
+});
+
+test('the unreachable notice tells the person to try again', () => {
+  assert.equal(UNREACHABLE_NOTICE, "Couldn't reach your PC. Try again.");
 });

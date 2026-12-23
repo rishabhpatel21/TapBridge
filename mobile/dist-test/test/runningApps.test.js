@@ -92,7 +92,7 @@ const app = (id, over = {}) => ({
 });
 (0, node_test_1.default)('the notice depends on what the PC can do', () => {
     strict_1.default.equal((0, runningApps_1.modalNotice)(null), runningApps_1.UPDATE_PC_NOTICE);
-    strict_1.default.equal(runningApps_1.UPDATE_PC_NOTICE, 'To switch or close apps from here, update TapBridge on your PC.');
+    strict_1.default.equal(runningApps_1.UPDATE_PC_NOTICE, 'Switching and closing apps needs the latest TapBridge on a Windows PC.');
     strict_1.default.equal((0, runningApps_1.modalNotice)({ close: false }), runningApps_1.CLOSING_OFF_NOTICE);
     strict_1.default.equal(runningApps_1.CLOSING_OFF_NOTICE, 'Closing apps is off. To use it, turn on "Close apps" in TapBridge Settings on your PC.');
     strict_1.default.equal((0, runningApps_1.modalNotice)({ close: true }), null);
@@ -116,8 +116,8 @@ const app = (id, over = {}) => ({
         { id: 'y', name: 'Chrome' }
     ]);
     strict_1.default.deepEqual(rows, [
-        { id: 'x', name: 'Spotify', state: 'open', windows: 1 },
-        { id: 'y', name: 'Chrome', state: 'open', windows: 1 }
+        { id: 'x', appId: 'x', name: 'Spotify', state: 'open', windows: 1 },
+        { id: 'y', appId: 'y', name: 'Chrome', state: 'open', windows: 1 }
     ]);
     const view = (0, runningApps_1.buildRunningRows)(rows, null, []);
     strict_1.default.ok(view.every((r) => !r.showClose && !r.showForceClose && !r.canFocus));
@@ -210,4 +210,26 @@ const app = (id, over = {}) => ({
     strict_1.default.equal(dropped.runningApps, null);
     strict_1.default.equal(dropped.runningResult, null);
     strict_1.default.equal(dropped.runningError, null);
+});
+(0, node_test_1.default)('the icon is looked up by appId, never by the program id', () => {
+    const rows = (0, runningApps_1.buildRunningRows)([app('run:0123456789abcdef', { appId: 'word-id' }), app('run:fedcba9876543210')], { close: true }, []);
+    strict_1.default.equal(rows[0].id, 'run:0123456789abcdef');
+    strict_1.default.equal(rows[0].iconId, 'word-id');
+    // Without a matching app in the PC's list the row has no icon to look up.
+    strict_1.default.equal(rows[1].iconId, 'run:fedcba9876543210');
+});
+(0, node_test_1.default)('appId is kept when it is a short text and dropped otherwise', () => {
+    const parsed = (0, runningApps_1.parseRunningApps)([
+        { id: 'a', appId: 'word-id', name: 'A', state: 'open', windows: 1 },
+        { id: 'b', appId: 42, name: 'B', state: 'open', windows: 1 },
+        { id: 'c', appId: 'x'.repeat(129), name: 'C', state: 'open', windows: 1 }
+    ]);
+    strict_1.default.deepEqual(parsed, [
+        { id: 'a', appId: 'word-id', name: 'A', state: 'open', windows: 1 },
+        { id: 'b', name: 'B', state: 'open', windows: 1 },
+        { id: 'c', name: 'C', state: 'open', windows: 1 }
+    ]);
+});
+(0, node_test_1.default)('the unreachable notice tells the person to try again', () => {
+    strict_1.default.equal(runningApps_1.UNREACHABLE_NOTICE, "Couldn't reach your PC. Try again.");
 });
