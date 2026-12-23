@@ -7,6 +7,7 @@ import {
   OBS_REQUEST_TIMEOUT_MS,
   ObsAuthError,
   ObsClient,
+  ObsUnconfirmedError,
   computeObsAuth
 } from '../src/obsClient';
 
@@ -168,4 +169,54 @@ test('connected turns false when OBS closes the socket', async () => {
   await obs.close();
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(client.connected, false);
+});
+
+test('a request that timed out after sending is unconfirmed', async () => {
+  const obs = await startFakeObs({ silent: true });
+  const client = new ObsClient({ port: obs.port, requestTimeoutMs: 80 });
+  try {
+    await client.connect();
+    await assert.rejects(
+      () => client.request('ToggleRecord'),
+      (error: Error) => error instanceof ObsUnconfirmedError
+    );
+  } finally {
+    client.close();
+    await obs.close();
+  }
+});
+
+test('losing the connection after sending is unconfirmed', async () => {
+  const obs = await startFakeObs({ silent: true });
+  const client = new ObsClient({ port: obs.port });
+  try {
+    await client.connect();
+    const pending = client.request('ToggleRecord');
+    client.close();
+    await assert.rejects(
+      () => pending,
+      (error: Error) => error instanceof ObsUnconfirmedError
+    );
+  } finally {
+    await obs.close();
+  }
+});
+
+test('a clear refusal and a request never sent are not unconfirmed', async () => {
+  const obs = await startFakeObs({ failRequests: true });
+  const client = new ObsClient({ port: obs.port });
+  try {
+    await client.connect();
+    await assert.rejects(
+      () => client.request('ToggleRecord'),
+      (error: Error) => !(error instanceof ObsUnconfirmedError)
+    );
+  } finally {
+    client.close();
+    await obs.close();
+  }
+  await assert.rejects(
+    () => new ObsClient({ port: 1 }).request('ToggleRecord'),
+    (error: Error) => !(error instanceof ObsUnconfirmedError)
+  );
 });

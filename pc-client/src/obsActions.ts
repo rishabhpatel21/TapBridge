@@ -1,4 +1,4 @@
-import { OBS_DEFAULT_PORT, ObsAuthError, ObsClient } from './obsClient';
+import { OBS_DEFAULT_PORT, ObsAuthError, ObsClient, ObsUnconfirmedError } from './obsClient';
 
 /**
  * OBS control for paired phones. The phone picks from a fixed list of actions; a scene or input
@@ -43,19 +43,40 @@ export type ObsState = {
   scenes: string[];
   /** Inputs that can be muted. Sources without audio are left out. */
   inputs: { name: string; muted: boolean }[];
+  /** How long the stream has run, in ms, while it is on. Null otherwise. */
+  streamMs: number | null;
+  /** How long the recording has run, in ms, while it is on. Null otherwise. */
+  recordMs: number | null;
+  recordPaused: boolean;
+  /** Null when OBS can't say, for example before the output exists. */
+  virtualCam: boolean | null;
+  replayBuffer: boolean | null;
+  /** The input OBS uses as the microphone, one that is also listed in `inputs`. */
+  micInput: string | null;
+};
+
+export type ObsStateOptions = {
+  /** A person's tap on Try again: skip the reconnect wait that polling keeps. */
+  retry?: boolean;
 };
 
 export type ObsResult =
   | { ok: true; message: string }
   | {
       ok: false;
-      code: ObsUnavailableReason | 'unknown_target' | 'cooldown' | 'failed' | 'not_allowed';
+      code:
+        | ObsUnavailableReason
+        | 'unknown_target'
+        | 'cooldown'
+        | 'failed'
+        | 'not_allowed'
+        | 'unconfirmed';
       message: string;
     };
 
 export type ObsController = {
   /** Never rejects. When OBS can't be reached, `available` is false and `reason` says why. */
-  state(): Promise<ObsState>;
+  state(options?: ObsStateOptions): Promise<ObsState>;
   /**
    * `isAllowed` is checked right before the mutating request goes out, so a phone revoked while
    * the connection or target was being checked changes nothing in OBS.
@@ -111,6 +132,9 @@ const FAILURE_MESSAGES: Record<ObsAction, string> = {
   'mic.toggle': 'OBS could not mute or unmute that input'
 };
 
+const UNCONFIRMED_MESSAGE = "OBS didn't confirm that. Check OBS before you try again.";
+const MIC_SLOTS = ['mic1', 'mic2', 'mic3', 'mic4'] as const;
+
 const unavailable = (reason: ObsUnavailableReason): ObsState => ({
   available: false,
   reason,
@@ -118,7 +142,13 @@ const unavailable = (reason: ObsUnavailableReason): ObsState => ({
   recording: false,
   currentScene: '',
   scenes: [],
-  inputs: []
+  inputs: [],
+  streamMs: null,
+  recordMs: null,
+  recordPaused: false,
+  virtualCam: null,
+  replayBuffer: null,
+  micInput: null
 });
 
 const refused = (reason: ObsUnavailableReason): ObsResult => ({
@@ -172,9 +202,65 @@ const listMutableInputs = async (client: ObsClientLike): Promise<ObsState['input
   const inputs = await Promise.all(
     names.map(async (name) => ({ name, muted: await readMuted(client, name) }))
   );
-  return inputs
-    .filter((input): input is { name: string; muted: boolean } => input.muted !== null)
-    .slice(0, MAX_LISTED_INPUTS);
+  return inputs.filter((input): input is { name: string; muted: boolean } => input.muted !== null);
+};
+
+type OutputStatus = { outputActive?: unknown; outputDuration?: unknown; outputPaused?: unknown };
+
+/** How long an output has run. Only meaningful while it is on, and only a sane number counts. */
+const readDuration = (status: OutputStatus): number | null =>
+  status.outputActive === true &&
+  typeof status.outputDuration === 'number' &&
+  Number.isFinite(status.outputDuration) &&
+  status.outputDuration >= 0
+    ? Math.round(status.outputDuration)
+    : null;
+
+/**
+ * Some requests are refused while the feature is off (the replay buffer, the virtual camera).
+ * That is "unknown" while OBS is still connected; a lost connection is rethrown.
+ */
+const readOptional = async <T>(
+  client: ObsClientLike,
+  read: () => Promise<T>
+): Promise<T | null> => {
+  try {
+    return await read();
+  } catch (error) {
+    if (!client.connected) throw error;
+    return null;
+  }
+};
+
+const readOutputActive = (client: ObsClientLike, type: string): Promise<boolean | null> =>
+  readOptional(client, async () => {
+    const reply = await client.request<{ outputActive?: unknown }>(type);
+    return typeof reply.outputActive === 'boolean' ? reply.outputActive : null;
+  });
+
+/** The first of OBS's four mic slots that is a real input with audio, and its mute state. */
+const findMic = async (client: ObsClientLike): Promise<{ name: string; muted: boolean } | null> => {
+  const special = await readOptional(client, () =>
+    client.request<Record<string, unknown>>('GetSpecialInputs')
+  );
+  if (!special) return null;
+  for (const slot of MIC_SLOTS) {
+    const name = special[slot];
+    if (typeof name !== 'string' || name.length === 0) continue;
+    const muted = await readMuted(client, name);
+    if (muted !== null) return { name, muted };
+  }
+  return null;
+};
+
+/** Caps the list but keeps the mic in it, so its mute state is never missing. */
+const withMic = (
+  inputs: ObsState['inputs'],
+  mic: { name: string; muted: boolean } | null
+): ObsState['inputs'] => {
+  const capped = inputs.slice(0, MAX_LISTED_INPUTS);
+  if (!mic || capped.some((input) => input.name === mic.name)) return capped;
+  return [...capped.slice(0, MAX_LISTED_INPUTS - 1), mic];
 };
 
 const formatObsVersion = (value: unknown): string | null => {
@@ -271,16 +357,19 @@ export const createObsController = (deps: ObsControllerDeps): ObsController => {
     return connecting;
   };
 
-  const state = async (): Promise<ObsState> => {
-    const connection = await connect(false);
+  const state = async (options: ObsStateOptions = {}): Promise<ObsState> => {
+    const connection = await connect(options.retry === true);
     if (!connection.ok) return unavailable(connection.reason);
     const active = connection.client;
     try {
-      const [stream, record, scenes, inputs] = await Promise.all([
-        active.request<{ outputActive?: unknown }>('GetStreamStatus'),
-        active.request<{ outputActive?: unknown }>('GetRecordStatus'),
+      const [stream, record, scenes, inputs, virtualCam, replayBuffer, mic] = await Promise.all([
+        active.request<OutputStatus>('GetStreamStatus'),
+        active.request<OutputStatus>('GetRecordStatus'),
         listScenes(active),
-        listMutableInputs(active)
+        listMutableInputs(active),
+        readOutputActive(active, 'GetVirtualCamStatus'),
+        readOutputActive(active, 'GetReplayBufferStatus'),
+        findMic(active)
       ]);
       return {
         available: true,
@@ -288,7 +377,13 @@ export const createObsController = (deps: ObsControllerDeps): ObsController => {
         recording: record.outputActive === true,
         currentScene: scenes.current,
         scenes: scenes.names.slice(0, MAX_LISTED_SCENES),
-        inputs
+        inputs: withMic(inputs, mic),
+        streamMs: readDuration(stream),
+        recordMs: readDuration(record),
+        recordPaused: record.outputActive === true && record.outputPaused === true,
+        virtualCam,
+        replayBuffer,
+        micInput: mic?.name ?? null
       };
     } catch (error) {
       deps.onFailure?.({ step: 'state', message: errorText(error) });
@@ -334,10 +429,19 @@ export const createObsController = (deps: ObsControllerDeps): ObsController => {
         }
         lastStreamToggleAt = now();
       }
+    } catch (error) {
+      deps.onFailure?.({ step: action, message: errorText(error) });
+      if (!active.connected) return refused('not_running');
+      return { ok: false, code: 'failed', message: FAILURE_MESSAGES[action] };
+    }
+    try {
       await sendAction(active, action, target ?? '');
       return { ok: true, message: 'Done' };
     } catch (error) {
       deps.onFailure?.({ step: action, message: errorText(error) });
+      if (error instanceof ObsUnconfirmedError) {
+        return { ok: false, code: 'unconfirmed', message: UNCONFIRMED_MESSAGE };
+      }
       if (!active.connected) return refused('not_running');
       return { ok: false, code: 'failed', message: FAILURE_MESSAGES[action] };
     }

@@ -13,7 +13,7 @@ import {
   ObsClientLike,
   createObsController
 } from '../src/obsActions';
-import { ObsAuthError } from '../src/obsClient';
+import { ObsAuthError, ObsUnconfirmedError } from '../src/obsClient';
 import {
   OWNER_SETTINGS_FILE_NAME,
   loadOwnerSettings,
@@ -98,8 +98,209 @@ test('state lists scenes and only the inputs that have a mute state', async () =
     recording: false,
     currentScene: 'Game',
     scenes: ['Break', 'Game'],
-    inputs: [{ name: 'Mic', muted: true }]
+    inputs: [{ name: 'Mic', muted: true }],
+    streamMs: null,
+    recordMs: null,
+    recordPaused: false,
+    virtualCam: null,
+    replayBuffer: null,
+    micInput: null
   });
+});
+
+/** An OBS that reports durations, the optional outputs and its special mic inputs. */
+const richReply =
+  (extra: Record<string, (data?: unknown) => unknown> = {}) =>
+  (type: string, data?: unknown): unknown => {
+    if (extra[type]) return extra[type](data);
+    switch (type) {
+      case 'GetStreamStatus':
+        return { outputActive: true, outputDuration: 61_000 };
+      case 'GetRecordStatus':
+        return { outputActive: true, outputPaused: true, outputDuration: 5_000 };
+      case 'GetVirtualCamStatus':
+        return { outputActive: true };
+      case 'GetReplayBufferStatus':
+        return { outputActive: false };
+      case 'GetSpecialInputs':
+        return { desktop1: 'Desktop Audio', mic1: 'Mic', mic2: null };
+      default:
+        return obsReply(type, data);
+    }
+  };
+
+test('state reports running times, pause, the optional outputs and the mic', async () => {
+  const { controller } = setup({ reply: richReply() });
+  const state = await controller.state();
+  assert.equal(state.streamMs, 61_000);
+  assert.equal(state.recordMs, 5_000);
+  assert.equal(state.recordPaused, true);
+  assert.equal(state.virtualCam, true);
+  assert.equal(state.replayBuffer, false);
+  assert.equal(state.micInput, 'Mic');
+});
+
+test('times are null while an output is off, and pause only counts while recording', async () => {
+  const { controller } = setup({
+    reply: richReply({
+      GetStreamStatus: () => ({ outputActive: false, outputDuration: 9_000 }),
+      GetRecordStatus: () => ({ outputActive: false, outputPaused: true, outputDuration: 9_000 })
+    })
+  });
+  const state = await controller.state();
+  assert.equal(state.streamMs, null);
+  assert.equal(state.recordMs, null);
+  assert.equal(state.recordPaused, false);
+});
+
+test('a bad duration is null rather than a made-up time', async () => {
+  for (const bad of [-5, 'soon', Number.NaN, undefined]) {
+    const { controller } = setup({
+      reply: richReply({ GetStreamStatus: () => ({ outputActive: true, outputDuration: bad }) })
+    });
+    assert.equal((await controller.state()).streamMs, null, String(bad));
+  }
+});
+
+test('outputs OBS refuses to report are null and do not break the state', async () => {
+  const refuse = () => {
+    throw new Error('OBS GetReplayBufferStatus failed: replay buffer is not enabled');
+  };
+  const { controller } = setup({
+    reply: richReply({
+      GetVirtualCamStatus: refuse,
+      GetReplayBufferStatus: refuse,
+      GetSpecialInputs: refuse
+    })
+  });
+  const state = await controller.state();
+  assert.equal(state.available, true);
+  assert.equal(state.virtualCam, null);
+  assert.equal(state.replayBuffer, null);
+  assert.equal(state.micInput, null);
+  assert.equal(state.scenes.length, 2);
+});
+
+test('losing OBS while reading an optional output gives not_running', async () => {
+  const holder: { clients: Array<{ connected: boolean }> } = { clients: [] };
+  const { controller, clients } = setup({
+    reply: richReply({
+      GetVirtualCamStatus: () => {
+        holder.clients[holder.clients.length - 1].connected = false;
+        throw new Error('OBS connection closed');
+      }
+    })
+  });
+  holder.clients = clients;
+  assert.equal((await controller.state()).reason, 'not_running');
+});
+
+test('the mic is the first mic slot that is a readable input with audio', async () => {
+  const { controller } = setup({
+    reply: richReply({
+      GetSpecialInputs: () => ({ mic1: 'Gone', mic2: 'Overlay', mic3: 'Mic', mic4: 'Other' }),
+      GetInputMute: (data) => {
+        const name = (data as { inputName: string }).inputName;
+        if (name === 'Mic') return { inputMuted: false };
+        throw new Error('No such input or no audio');
+      }
+    })
+  });
+  const state = await controller.state();
+  assert.equal(state.micInput, 'Mic');
+  assert.deepEqual(state.inputs, [{ name: 'Mic', muted: false }]);
+});
+
+test('the mic and its mute state are right even beyond the input cap', async () => {
+  const many = bigReply(300, () => true);
+  const { controller } = setup({
+    reply: (type, data) => {
+      if (type === 'GetSpecialInputs') return { mic1: 'Input 280' };
+      if (type === 'GetInputMute' && (data as { inputName: string }).inputName === 'Input 280') {
+        return { inputMuted: true };
+      }
+      return many(type, data);
+    }
+  });
+  const state = await controller.state();
+  assert.equal(state.micInput, 'Input 280');
+  assert.equal(state.inputs.length, 50);
+  assert.deepEqual(
+    state.inputs.find((input) => input.name === 'Input 280'),
+    { name: 'Input 280', muted: true }
+  );
+});
+
+test('state with retry skips the reconnect wait that polling keeps', async () => {
+  let down = true;
+  const { controller, clients } = setup({
+    connectError: () => (down ? new Error('ECONNREFUSED') : null)
+  });
+  await controller.state();
+  down = false;
+  assert.equal((await controller.state()).available, false, 'polling still waits');
+  assert.equal(clients.length, 1);
+  assert.equal((await controller.state({ retry: true })).available, true);
+  assert.equal(clients.length, 2);
+});
+
+test('a request OBS never confirmed is unconfirmed, not failed', async () => {
+  for (const make of [
+    () => new ObsUnconfirmedError('OBS request ToggleRecord timed out'),
+    () => new ObsUnconfirmedError('OBS connection closed')
+  ]) {
+    const { controller } = setup({
+      reply: (type, data) => {
+        if (type === 'ToggleRecord') throw make();
+        return obsReply(type, data);
+      }
+    });
+    const result = await controller.run('record.toggle');
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.code, 'unconfirmed');
+      assert.equal(result.message, "OBS didn't confirm that. Check OBS before you try again.");
+    }
+  }
+});
+
+test('a clear refusal stays failed and a connection that was already gone stays not_running', async () => {
+  const refused = setup({
+    reply: (type, data) => {
+      if (type === 'ToggleRecord') throw new Error('OBS ToggleRecord failed: no');
+      return obsReply(type, data);
+    }
+  });
+  const failed = await refused.controller.run('record.toggle');
+  assert.equal(failed.ok, false);
+  if (!failed.ok) assert.equal(failed.code, 'failed');
+
+  const holder: { clients: Array<{ connected: boolean }> } = { clients: [] };
+  const gone = setup({
+    reply: (type, data) => {
+      if (type === 'ToggleRecord') {
+        holder.clients[0].connected = false;
+        throw new Error('OBS is not connected');
+      }
+      return obsReply(type, data);
+    }
+  });
+  holder.clients = gone.clients;
+  const lost = await gone.controller.run('record.toggle');
+  assert.equal(lost.ok, false);
+  if (!lost.ok) assert.equal(lost.code, 'not_running');
+});
+
+test('a read that times out before the action is not reported as unconfirmed', async () => {
+  const { controller } = setup({
+    reply: (type, data) => {
+      if (type === 'GetSceneList') throw new ObsUnconfirmedError('OBS request timed out');
+      return obsReply(type, data);
+    }
+  });
+  const result = await controller.run('scene.set', 'Break');
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, 'failed');
 });
 
 test('each action sends exactly one matching OBS request', async () => {
@@ -340,6 +541,17 @@ test('parseClientMessage checks OBS messages', () => {
     ok: true,
     message: { type: 'obs.state' }
   });
+  assert.deepEqual(parseClientMessage({ type: 'obs.state', payload: { retry: true } }), {
+    ok: true,
+    message: { type: 'obs.state', payload: { retry: true } }
+  });
+  assert.deepEqual(parseClientMessage({ type: 'obs.state', payload: { retry: false } }), {
+    ok: true,
+    message: { type: 'obs.state' }
+  });
+  for (const bad of [{ retry: 'yes' }, { retry: 1 }, 'retry', 5, []]) {
+    assert.equal(parseClientMessage({ type: 'obs.state', payload: bad }).ok, false);
+  }
   const parse = (payload: unknown) => parseClientMessage({ type: 'obs.action', payload });
   assert.deepEqual(parse({ action: 'scene.set', target: 'Game' }), {
     ok: true,
