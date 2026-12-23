@@ -21,6 +21,8 @@ export type HelperWindow = {
   started: number;
   iconic: boolean;
   front: boolean;
+  /** Whether the window has a sizing frame. A splash or a small fixed app does not. */
+  sizable: boolean;
   monitor: number;
 };
 
@@ -39,6 +41,8 @@ export type MoveAnswer = { status: string; aligned: boolean };
 export type PlacementHelper = {
   /** Resolves when the helper has compiled its code and can take commands. */
   ready(): Promise<void>;
+  /** False once the helper has ended. A helper without this is taken to be alive. */
+  alive?(): boolean;
   list(): Promise<HelperSnapshot>;
   move(command: MoveCommand): Promise<MoveAnswer>;
   close(): void;
@@ -53,6 +57,8 @@ export const EXISTING_WINDOW_AFTER_MS = 3_000;
 export const MOVE_SETTLE_MS = 600;
 export const MAX_REMOVES = 2;
 export const WATCH_AFTER_MOVE_MS = 3_000;
+/** While no sizable window is held, a placement keeps watching until this long after launch. */
+export const EXTENDED_WATCH_MS = 20_000;
 const START_TOLERANCE_MS = 1_000;
 /** A window one placement moved stays reserved for a while after that placement ends. */
 const CLAIM_KEEP_MS = 30_000;
@@ -101,6 +107,8 @@ export type PlacementInput = {
   execute: () => Promise<LaunchResult>;
   /** False once the phone is gone or no longer signed in. */
   isAllowed: () => boolean;
+  /** Who asked: the device and the launch id. A window it moved stays its own for a while. */
+  owner?: string;
 };
 
 export type WindowPlacement = {
@@ -168,12 +176,15 @@ const isWindowRow = (value: unknown): value is HelperWindow => {
     typeof row.started === 'number' &&
     typeof row.iconic === 'boolean' &&
     typeof row.front === 'boolean' &&
+    (row.sizable === undefined || typeof row.sizable === 'boolean') &&
     typeof row.monitor === 'number'
   );
 };
 
 export const validWindows = (value: unknown): HelperWindow[] =>
-  Array.isArray(value) ? value.filter(isWindowRow) : [];
+  Array.isArray(value)
+    ? value.filter(isWindowRow).map((row) => ({ ...row, sizable: row.sizable !== false }))
+    : [];
 
 type ChosenScreen = { monitor: number; adapter: string; missing: boolean };
 
@@ -245,14 +256,17 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
   let active = 0;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
-  /** Window numbers some placement has taken, so no two placements share one. */
-  const claims = new Map<number, number>();
-  const isClaimed = (n: number): boolean => {
-    const until = claims.get(n);
-    if (until === undefined) return false;
-    if (until > now()) return true;
-    claims.delete(n);
-    return false;
+  /** Window numbers some owner has taken, so no other owner takes the same one. */
+  const claims = new Map<number, { until: number; owner: string }>();
+  let anonymous = 0;
+  const isClaimed = (n: number, owner: string): boolean => {
+    const claim = claims.get(n);
+    if (!claim) return false;
+    if (claim.until <= now()) {
+      claims.delete(n);
+      return false;
+    }
+    return claim.owner !== owner;
   };
   let inFlight: Promise<HelperSnapshot> | null = null;
 
@@ -285,6 +299,8 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
   const acquire = (): PlacementHelper => {
     stopIdleTimer();
     active += 1;
+    // A helper that has ended is never handed out again.
+    if (helper && helper.alive && !helper.alive()) endHelper();
     if (!helper) {
       helper = createHelper();
       const started = helper;
@@ -331,6 +347,7 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
     input: PlacementInput;
     helper: PlacementHelper;
     target: Target;
+    owner: string;
     chosen: ChosenScreen;
     before: Set<number>;
     launchedAt: number;
@@ -390,14 +407,17 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
 
   const newWindows = (session: Session, windows: HelperWindow[]): HelperWindow[] =>
     windows.filter(
-      (window) => !session.before.has(window.n) && !isClaimed(window.n) && !isExcluded(window.exe)
+      (window) =>
+        !session.before.has(window.n) &&
+        !isClaimed(window.n, session.owner) &&
+        !isExcluded(window.exe)
     );
 
-  const claimFirst = (candidates: HelperWindow[]): HelperWindow | null => {
+  const claimFirst = (candidates: HelperWindow[], owner: string): HelperWindow | null => {
     const first = candidates[0];
     if (!first) return null;
-    if (claims.size > MAX_CLAIMS) for (const n of [...claims.keys()]) isClaimed(n);
-    claims.set(first.n, Number.POSITIVE_INFINITY);
+    if (claims.size > MAX_CLAIMS) for (const n of [...claims.keys()]) isClaimed(n, owner);
+    claims.set(first.n, { until: Number.POSITIVE_INFINITY, owner });
     return first;
   };
 
@@ -407,16 +427,21 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
     const fresh = newWindows(session, windows).filter(
       (window) => window.started >= session.launchedAt - START_TOLERANCE_MS
     );
-    return fresh.length === 1 ? claimFirst(fresh) : null;
+    return fresh.length === 1 ? claimFirst(fresh, session.owner) : null;
   };
 
-  const existingWindow = (session: Session, windows: HelperWindow[]): HelperWindow | null =>
-    claimFirst(
-      windows.filter(
-        (window) =>
-          !isClaimed(window.n) && !isExcluded(window.exe) && matches(window, session.target)
-      )
+  /**
+   * An app that was already open: only its front-most window counts. If another owner has that
+   * one, nothing is moved, because any other window of the program may be one the person is using.
+   */
+  const existingWindow = (session: Session, windows: HelperWindow[]): HelperWindow | null => {
+    const candidates = windows.filter(
+      (window) => !isExcluded(window.exe) && matches(window, session.target)
     );
+    const frontMost = candidates.find((window) => window.front) ?? candidates[0];
+    if (!frontMost || isClaimed(frontMost.n, session.owner)) return null;
+    return claimFirst([frontMost], session.owner);
+  };
 
   const track = async (session: Session): Promise<PlaceResult | null> => {
     const taken: number[] = [];
@@ -434,9 +459,19 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
         }
         const stop = gate(session.input);
         if (stop) return stop === 'stop' ? null : stop;
-        let pick = claimFirst(
-          newWindows(session, windows).filter((window) => matches(window, session.target))
-        );
+        // A further window is taken only when every window taken so far is gone or cannot be
+        // resized (a splash); then only a window that can be resized, unless all are gone.
+        const alive = windows.filter((window) => taken.includes(window.n));
+        const holdsSizable = alive.some((window) => window.sizable);
+        let pick = holdsSizable
+          ? null
+          : claimFirst(
+              newWindows(session, windows).filter(
+                (window) =>
+                  matches(window, session.target) && (alive.length === 0 || window.sizable)
+              ),
+              session.owner
+            );
         const elapsed = nowMs - session.launchedAt;
         if (!pick && taken.length === 0 && elapsed >= EXISTING_WINDOW_AFTER_MS) {
           pick = existingWindow(session, windows);
@@ -451,18 +486,20 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
           last = result;
           movedAt = now();
           if (!result.ok) return result;
-        } else if (taken.length > 0) {
-          // A splash window may close and give way to the real one.
-          const stillThere = taken.some((n) => windows.some((window) => window.n === n));
-          if (stillThere && now() - movedAt >= WATCH_AFTER_MOVE_MS) return last;
-        } else if (nowMs >= deadline) {
-          return fail('no_window');
+        } else if (taken.length === 0) {
+          if (nowMs >= deadline) return fail('no_window');
+        } else if (holdsSizable) {
+          if (now() - movedAt >= WATCH_AFTER_MOVE_MS) return last;
+        } else if (now() >= session.launchedAt + EXTENDED_WATCH_MS) {
+          // The window is gone or cannot be resized: a bigger one may still come.
+          return last;
         }
-        if (now() >= deadline) return last ?? fail('no_window');
         await sleep(POLL_INTERVAL_MS);
       }
     } finally {
-      for (const n of taken) claims.set(n, now() + CLAIM_KEEP_MS);
+      for (const n of taken) {
+        claims.set(n, { until: now() + CLAIM_KEEP_MS, owner: session.owner });
+      }
     }
   };
 
@@ -520,6 +557,7 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
           input,
           helper: current,
           target,
+          owner: input.owner ?? `anonymous:${(anonymous += 1)}`,
           chosen,
           before: new Set(validWindows(before.windows).map((window) => window.n)),
           launchedAt

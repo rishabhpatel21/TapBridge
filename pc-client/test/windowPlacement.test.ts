@@ -57,6 +57,7 @@ const win = (n: number, exe: string, extra: Partial<HelperWindow> = {}): HelperW
   started: 0,
   iconic: false,
   front: false,
+  sizable: true,
   monitor: 0,
   ...extra
 });
@@ -79,7 +80,9 @@ const setup = (
   let clock = 0;
   const moves: MoveCommand[] = [];
   const counters = { created: 0, closed: 0, lists: 0 };
+  let dead = false;
   const helper: PlacementHelper = {
+    alive: () => !dead,
     ready: () =>
       options.readyNever
         ? new Promise<void>(() => undefined)
@@ -112,6 +115,7 @@ const setup = (
   const placement = createWindowPlacement({
     createHelper: () => {
       counters.created += 1;
+      dead = false;
       return helper;
     },
     now: () => clock,
@@ -130,12 +134,14 @@ const setup = (
   const go = (
     launcher: ResolvedLauncher,
     place: PlaceRequest,
-    isAllowed: () => boolean = () => true
+    isAllowed: () => boolean = () => true,
+    owner?: string
   ) =>
     placement.run({
       launcher,
       place,
       isAllowed,
+      owner,
       execute: async (): Promise<LaunchResult> => {
         launches.push(launcher);
         return { status: 'accepted', message: 'Launch accepted' };
@@ -148,7 +154,10 @@ const setup = (
     launches,
     go,
     clock: () => clock,
-    setClock: (v: number) => (clock = v)
+    setClock: (v: number) => (clock = v),
+    killHelper: () => {
+      dead = true;
+    }
   };
 };
 
@@ -527,4 +536,101 @@ test('a Store app launched by its family name is found in its package folder', a
   );
   assert.equal((await run.placed)?.ok, true);
   assert.equal(env.moves[0].window, 4);
+});
+
+const FOO = 'C:\\Apps\\foo.exe';
+const RIGHT: PlaceRequest = { screenId: MAIN_ID, layout: 'right' };
+
+test('the same launch moves its own window again after a few seconds, another launch cannot', async () => {
+  const env = setup({ scheduled: [{ ...win(5, FOO), at: 100 }] });
+  const first = env.go(app(FOO), LEFT, () => true, 'dev1:scene-a');
+  assert.equal((await first.placed)?.ok, true);
+  env.setClock(env.clock() + 5_000);
+  const again = env.go(app(FOO), RIGHT, () => true, 'dev1:scene-a');
+  assert.equal((await again.placed)?.ok, true);
+  assert.deepEqual(
+    env.moves.map((move) => [move.window, move.layout]),
+    [
+      [5, 'left'],
+      [5, 'right']
+    ]
+  );
+  const other = env.go(app(FOO), LEFT, () => true, 'dev1:scene-b');
+  assert.equal((await other.placed)?.code, 'no_window');
+  assert.equal(env.moves.length, 2, 'the other launch moved nothing');
+});
+
+test('only the front-most window of the program is considered, and not when someone else has it', async () => {
+  const env = setup({ base: [win(3, FOO, { front: true }), win(4, FOO)] });
+  const a = env.go(app(FOO), LEFT, () => true, 'dev1:a');
+  const b = env.go(app(FOO), RIGHT, () => true, 'dev1:b');
+  const results = await Promise.all([a.placed, b.placed]);
+  assert.deepEqual(results.map((result) => result?.code ?? 'ok').sort(), ['no_window', 'ok']);
+  assert.deepEqual(
+    env.moves.map((move) => move.window),
+    [3],
+    'the second window is never taken as a stand-in'
+  );
+});
+
+test('a splash that is not sizable and closes after six seconds gives way to the main window', async () => {
+  const env = setup({
+    scheduled: [
+      { ...win(5, FOO, { sizable: false }), at: 200, until: 6_000 },
+      { ...win(6, FOO), at: 6_500 }
+    ]
+  });
+  assert.equal((await env.go(app(FOO), LEFT).placed)?.ok, true);
+  assert.deepEqual(
+    env.moves.map((move) => move.window),
+    [5, 6]
+  );
+});
+
+test('a splash and the main window open together are both moved', async () => {
+  const env = setup({
+    scheduled: [
+      { ...win(5, FOO, { sizable: false }), at: 200, until: 6_000 },
+      { ...win(6, FOO), at: 2_000 }
+    ]
+  });
+  assert.equal((await env.go(app(FOO), LEFT).placed)?.ok, true);
+  assert.deepEqual(
+    env.moves.map((move) => move.window),
+    [5, 6]
+  );
+});
+
+test('a small app whose window can never be resized ends with ok', async () => {
+  const env = setup({ scheduled: [{ ...win(5, FOO, { sizable: false }), at: 100 }] });
+  const result = await env.go(app(FOO), LEFT).placed;
+  assert.equal(result?.ok, true);
+  assert.equal(env.moves.length, 1);
+  assert.ok(env.clock() >= 19_000 && env.clock() <= 21_000, `watched ${env.clock()} ms`);
+});
+
+test('a further window of a program that already has a sizable moved window is left alone', async () => {
+  const env = setup({
+    scheduled: [
+      { ...win(5, FOO), at: 100 },
+      { ...win(6, FOO), at: 1_000 }
+    ]
+  });
+  assert.equal((await env.go(app(FOO), LEFT).placed)?.ok, true);
+  assert.deepEqual(
+    env.moves.map((move) => move.window),
+    [5]
+  );
+  assert.ok(env.clock() < 6_000, 'the three second watch applies');
+});
+
+test('a helper that died during a placement is replaced by a new one for the next', async () => {
+  const env = setup({ scheduled: [{ ...win(5, FOO), at: 100 }] });
+  assert.equal((await env.go(app(FOO), LEFT, () => true, 'dev1:x').placed)?.ok, true);
+  env.killHelper();
+  assert.equal(env.counters.created, 1);
+  const next = env.go(app(FOO), RIGHT, () => true, 'dev1:x');
+  assert.equal((await next.placed)?.ok, true);
+  assert.equal(env.counters.created, 2);
+  assert.equal(env.counters.closed >= 1, true, 'the old helper was closed');
 });

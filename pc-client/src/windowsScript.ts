@@ -29,6 +29,7 @@ public class TBWin {
   public string desc { get; set; }
   public bool iconic { get; set; }
   public bool front { get; set; }
+  public bool sizable { get; set; }
   public long hwnd { get; set; }
   public int monitor { get; set; }
 }
@@ -251,7 +252,7 @@ public static partial class TBW {
       if (exe == null) return true;
       string desc;
       if (!descriptions.TryGetValue(exe, out desc)) { desc = Description(exe); descriptions[exe] = desc; }
-      rows.Add(new TBWin { exe = exe, pid = (int)pid, desc = desc, iconic = IsIconic(h), front = h == front, hwnd = h.ToInt64(), monitor = -1 });
+      rows.Add(new TBWin { exe = exe, pid = (int)pid, desc = desc, iconic = IsIconic(h), front = h == front, sizable = (GetWindowLong(h, GWL_STYLE) & WS_THICKFRAME) != 0, hwnd = h.ToInt64(), monitor = -1 });
       return true;
     }, IntPtr.Zero);
     return rows;
@@ -356,6 +357,7 @@ public class TBHRow {
   public long started { get; set; }
   public bool iconic { get; set; }
   public bool front { get; set; }
+  public bool sizable { get; set; }
   public int monitor { get; set; }
 }
 
@@ -377,6 +379,7 @@ public static partial class TBW {
 
   const int GWL_STYLE = -16;
   const int WS_CAPTION = 0xC00000;
+  const int WS_THICKFRAME = 0x40000;
   const int WS_MAXIMIZEBOX = 0x10000;
   const int SW_MAXIMIZE = 3;
   const int SW_SHOWNOACTIVATE = 4;
@@ -420,7 +423,7 @@ public static partial class TBW {
         handleByNumber[n] = new IntPtr(w.hwnd);
         exeByNumber[n] = w.exe;
       }
-      result.windows.Add(new TBHRow { n = n, exe = w.exe, started = StartOf(w.pid, w.exe), iconic = w.iconic, front = w.front, monitor = w.monitor });
+      result.windows.Add(new TBHRow { n = n, exe = w.exe, started = StartOf(w.pid, w.exe), iconic = w.iconic, front = w.front, sizable = w.sizable, monitor = w.monitor });
     }
     return result;
   }
@@ -603,7 +606,7 @@ while ($true) {
     $id = $cmd.id
     if ($cmd.cmd -eq 'list') {
       $l = [TBW]::HelperList()
-      $w = @($l.windows | ForEach-Object { [pscustomobject]@{ n = $_.n; exe = $_.exe; started = $_.started; iconic = $_.iconic; front = $_.front; monitor = $_.monitor } })
+      $w = @($l.windows | ForEach-Object { [pscustomobject]@{ n = $_.n; exe = $_.exe; started = $_.started; iconic = $_.iconic; front = $_.front; sizable = $_.sizable; monitor = $_.monitor } })
       $sc = @($l.screens | ForEach-Object { [pscustomobject]@{ adapter = $_.adapter; deviceId = $_.deviceId; main = $_.main; x = $_.x; y = $_.y; width = $_.width; height = $_.height } })
       Send-Line ([pscustomobject]@{ id = $id; windows = $w; screens = $sc })
     } elseif ($cmd.cmd -eq 'move') {

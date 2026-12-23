@@ -147,6 +147,7 @@ export const createProcessHelper = (deps: ProcessHelperDeps = {}): PlacementHelp
         aligned: answer.aligned === true
       };
     },
+    alive: () => !dead,
     close: () => kill('Helper closed')
   };
 };
