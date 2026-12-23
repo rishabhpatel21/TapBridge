@@ -108,6 +108,8 @@ export type ClientMessage =
         name?: string;
         kind: LauncherKind;
         target?: string;
+        /** Echoed on the `status` or `error` answer so the phone can match it to a tile. */
+        requestId?: string;
         /** Where to put the launched window. Needs the owner's Move windows switch. */
         place?: PlaceRequest;
       };
@@ -210,8 +212,11 @@ export type ServerMessage =
       };
     }
   | { type: 'pong'; payload: { ts: number } }
-  | { type: 'status'; payload: { ok: boolean; launchStatus?: LaunchOutcome; message?: string } }
-  | { type: 'error'; payload: { code?: string; message: string } }
+  | {
+      type: 'status';
+      payload: { ok: boolean; launchStatus?: LaunchOutcome; message?: string; requestId?: string };
+    }
+  | { type: 'error'; payload: { code?: string; message: string; requestId?: string } }
   | { type: 'apps'; payload: { apps: DiscoveredApp[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
   | {
