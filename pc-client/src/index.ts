@@ -720,8 +720,11 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   let appsSignature = '';
   const iconDataCache = new Map<string, string>();
 
-  const sendError = (socket: WebSocket, message: string, code?: string) => {
-    sendMessage(socket, { type: 'error', payload: { code, message } });
+  const sendError = (socket: WebSocket, message: string, code?: string, requestId?: string) => {
+    sendMessage(socket, {
+      type: 'error',
+      payload: { code, message, ...(requestId ? { requestId } : {}) }
+    });
   };
 
   const broadcastAuthenticated = (message: ServerMessage) => {
@@ -1318,7 +1321,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           }
           const resolution = resolveLauncher(message, { config, discoveredApps });
           if (!resolution.ok) {
-            sendError(socket, resolution.error, 'launcher_rejected');
+            sendError(socket, resolution.error, 'launcher_rejected', message.payload.requestId);
             if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
             return;
           }
@@ -1362,7 +1365,12 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
               outcome: 'failed'
             });
             emitDesktopState();
-            sendError(socket, result.message, result.code ?? 'launch_failed');
+            sendError(
+              socket,
+              result.message,
+              result.code ?? 'launch_failed',
+              message.payload.requestId
+            );
             return;
           }
 
@@ -1377,7 +1385,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             payload: {
               ok: true,
               launchStatus: result.status,
-              message: result.message
+              message: result.message,
+              ...(message.payload.requestId ? { requestId: message.payload.requestId } : {})
             }
           });
           // The move is told apart from the launch, which never waits for it.

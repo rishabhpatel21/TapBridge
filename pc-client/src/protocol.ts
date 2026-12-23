@@ -17,6 +17,15 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isNonEmptyString = (value: unknown, maxLength: number): value is string =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= maxLength;
 
+/** A phone-made id that ties a launch to its answer: short, plain characters only. */
+export const MAX_REQUEST_ID_LENGTH = 64;
+const REQUEST_ID_PATTERN = /^[A-Za-z0-9_.:-]+$/;
+export const isRequestId = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value.length <= MAX_REQUEST_ID_LENGTH &&
+  REQUEST_ID_PATTERN.test(value);
+
 const isOptionalString = (value: unknown, maxLength: number): value is string | undefined =>
   value === undefined || (typeof value === 'string' && value.length <= maxLength);
 
@@ -297,6 +306,9 @@ export const parseClientMessage = (
     if (!isOptionalString(payload.id, 120) || !isOptionalString(payload.name, 200)) {
       return { ok: false, error: 'Invalid launch metadata' };
     }
+    if (payload.requestId !== undefined && !isRequestId(payload.requestId)) {
+      return { ok: false, error: 'Invalid launch request id' };
+    }
     const place = payload.place === undefined ? undefined : parsePlaceRequest(payload.place);
     if (place === null) {
       return { ok: false, error: 'Invalid launch place' };
@@ -310,6 +322,7 @@ export const parseClientMessage = (
           name: payload.name as string | undefined,
           kind,
           target: payload.target as string | undefined,
+          ...(payload.requestId !== undefined ? { requestId: payload.requestId as string } : {}),
           ...(place ? { place } : {})
         }
       }

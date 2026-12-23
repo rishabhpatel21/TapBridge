@@ -44,7 +44,7 @@ import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { IconSpec, LauncherCategory, LauncherItem } from '../types/launcher';
-import { LaunchFeedback, launchFeedbackFor } from '../services/launchFeedback';
+import { LaunchFeedback, createLaunchTracker, launchFeedbackFor } from '../services/launchFeedback';
 import {
   DEFAULT_CATEGORY,
   filterByCategory,
@@ -249,18 +249,21 @@ const LauncherScreen = ({ navigation }: Props) => {
     });
   }, [apps, items, updateItem]);
 
-  // The PC's answer to a launch has no tile id: it belongs to the tile tapped last.
-  const pendingLaunchId = useRef<string | null>(null);
+  // A new PC echoes the request id of a launch on its answer, which names the tile. An older PC
+  // does not, and its answer belongs to the tile tapped last that is still waiting.
+  const launchTracker = useRef(createLaunchTracker()).current;
   const [launchFeedback, setLaunchFeedback] = useState<{
     id: string;
     result: LaunchFeedback;
   } | null>(null);
   useEffect(() => {
     if (!lastLaunchStatus) return;
-    const shown = launchFeedbackFor(pendingLaunchId.current, lastLaunchStatus.outcome);
-    pendingLaunchId.current = null;
+    const shown = launchFeedbackFor(
+      launchTracker.take(lastLaunchStatus.requestId),
+      lastLaunchStatus.outcome
+    );
     if (shown) setLaunchFeedback(shown);
-  }, [lastLaunchStatus]);
+  }, [lastLaunchStatus, launchTracker]);
   const clearLaunchFeedback = useCallback(() => setLaunchFeedback(null), []);
 
   const handleLaunch = (item: LauncherItem) => {
@@ -273,10 +276,10 @@ const LauncherScreen = ({ navigation }: Props) => {
       return;
     }
     setActionNotice(null);
-    pendingLaunchId.current = item.id;
     send({
       type: 'launch',
       payload: {
+        requestId: launchTracker.begin(item.id),
         id: item.id,
         name: item.name,
         kind: item.kind,
@@ -290,6 +293,8 @@ const LauncherScreen = ({ navigation }: Props) => {
       send({
         type: 'launch',
         payload: {
+          // Scene launches show no tile feedback; an empty tile id keeps their answers apart.
+          requestId: launchTracker.begin(''),
           id: item.id,
           name: item.name,
           kind: item.kind,

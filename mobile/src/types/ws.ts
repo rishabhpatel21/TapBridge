@@ -27,6 +27,8 @@ export type LaunchMessage = {
     name?: string;
     kind: LauncherKind;
     target?: string;
+    /** Made by the phone (1 to 64 of A-Z a-z 0-9 _ . : -). A new PC echoes it on the answer. */
+    requestId?: string;
     /** Needs `manage.move` from the PC. Anything else makes the PC reject the message. */
     place?: { screenId: string; layout: WindowLayout };
   };
@@ -300,8 +302,11 @@ export type ServerMessage =
       };
     }
   | { type: 'pong'; payload: { ts: number } }
-  | { type: 'status'; payload: { ok: boolean; launchStatus?: LaunchOutcome; message?: string } }
-  | { type: 'error'; payload: { code?: string; message: string } }
+  | {
+      type: 'status';
+      payload: { ok: boolean; launchStatus?: LaunchOutcome; message?: string; requestId?: string };
+    }
+  | { type: 'error'; payload: { code?: string; message: string; requestId?: string } }
   | { type: 'apps'; payload: { apps: AppEntry[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
   | {

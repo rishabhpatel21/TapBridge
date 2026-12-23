@@ -124,6 +124,26 @@ test('parseClientMessage rejects invalid launch schemas before execution layer',
   );
 });
 
+test('parseClientMessage accepts a launch request id and rejects bad ones', () => {
+  const launchWith = (requestId: unknown) =>
+    parseClientMessage({ type: 'launch', payload: { kind: 'app', id: 'vscode', requestId } });
+  const ok = launchWith('req-1');
+  assert.equal(ok.ok, true);
+  if (ok.ok && ok.message.type === 'launch') assert.equal(ok.message.payload.requestId, 'req-1');
+  const none = parseClientMessage({ type: 'launch', payload: { kind: 'app', id: 'vscode' } });
+  assert.equal(none.ok, true);
+  if (none.ok && none.message.type === 'launch') {
+    assert.equal('requestId' in none.message.payload, false);
+  }
+  assert.equal(launchWith('x'.repeat(64)).ok, true);
+  assert.equal(launchWith('x'.repeat(65)).ok, false);
+  assert.equal(launchWith('').ok, false);
+  assert.equal(launchWith(42).ok, false);
+  assert.equal(launchWith({ a: 1 }).ok, false);
+  assert.equal(launchWith('has space').ok, false);
+  assert.equal(launchWith('semi;colon').ok, false);
+});
+
 test('WebSocket integration: device auth, launcher authorization, target override protection, and status reporting', async () => {
   const executed: ResolvedLauncher[] = [];
   let nextMode: 'accepted' | 'unknown' | 'failed' = 'accepted';
@@ -200,9 +220,10 @@ test('WebSocket integration: device auth, launcher authorization, target overrid
     // 3. Authenticated unknown launcher ID rejected.
     const unknownId = await sendAndWait(ws, {
       type: 'launch',
-      payload: { id: 'does-not-exist', kind: 'app', target: 'calc.exe' }
+      payload: { id: 'does-not-exist', kind: 'app', target: 'calc.exe', requestId: 'req-rej' }
     });
     assert.equal(unknownId.type, 'error');
+    if (unknownId.type === 'error') assert.equal(unknownId.payload.requestId, 'req-rej');
     assert.equal(executed.length, 0);
 
     // 4. Unregistered website rejected when allowUnregisteredWebsites is false.
@@ -216,10 +237,16 @@ test('WebSocket integration: device auth, launcher authorization, target overrid
     // 5. Client-provided target cannot override configured launcher target.
     const validApp = await sendAndWait(ws, {
       type: 'launch',
-      payload: { id: 'vscode', kind: 'app', target: 'C:\\Windows\\notepad.exe' }
+      payload: {
+        id: 'vscode',
+        kind: 'app',
+        target: 'C:\\Windows\\notepad.exe',
+        requestId: 'req-ok'
+      }
     });
     assert.equal(validApp.type, 'status');
     if (validApp.type === 'status') {
+      assert.equal(validApp.payload.requestId, 'req-ok');
       assert.equal(validApp.payload.ok, true);
       assert.equal(validApp.payload.launchStatus, 'accepted');
     }
@@ -237,6 +264,8 @@ test('WebSocket integration: device auth, launcher authorization, target overrid
     });
     assert.equal(delegatedApp.type, 'status');
     if (delegatedApp.type === 'status') {
+      // An older phone sends no request id and must get a reply without one.
+      assert.equal('requestId' in delegatedApp.payload, false);
       assert.equal(delegatedApp.payload.launchStatus, 'unknown');
     }
 
@@ -244,10 +273,11 @@ test('WebSocket integration: device auth, launcher authorization, target overrid
     nextMode = 'failed';
     const failedApp = await sendAndWait(ws, {
       type: 'launch',
-      payload: { id: 'vscode', kind: 'app' }
+      payload: { id: 'vscode', kind: 'app', requestId: 'req-fail' }
     });
     assert.equal(failedApp.type, 'error');
     if (failedApp.type === 'error') {
+      assert.equal(failedApp.payload.requestId, 'req-fail');
       assert.equal(failedApp.payload.message, 'Executable not found');
     }
 
@@ -257,6 +287,14 @@ test('WebSocket integration: device auth, launcher authorization, target overrid
       payload: { kind: 'invalid' }
     });
     assert.equal(invalidSchema.type, 'error');
+    assert.equal(executed.length, 3);
+
+    // 8b. A malformed request id is rejected by the schema and never executes.
+    const badRequestId = await sendAndWait(ws, {
+      type: 'launch',
+      payload: { id: 'vscode', kind: 'app', requestId: 'x'.repeat(65) }
+    });
+    assert.equal(badRequestId.type, 'error');
     assert.equal(executed.length, 3);
 
     ws.close();
