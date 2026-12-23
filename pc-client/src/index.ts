@@ -609,6 +609,32 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const isSocketAllowed = (socket: WebSocket) =>
     socket.readyState === WebSocket.OPEN && authMiddleware.isAuthenticated(socket);
 
+  /**
+   * Launches from one connection start in the order they arrived. A launch that has to wait for
+   * the move helper must not be overtaken by a plain launch behind it. A launch with nothing
+   * before it gets `before: null` and does not wait at all.
+   */
+  type LaunchQueue = { tail: Promise<void>; pending: number };
+  const launchQueues = new WeakMap<WebSocket, LaunchQueue>();
+  const enterLaunchQueue = (socket: WebSocket) => {
+    const queue = launchQueues.get(socket) ?? { tail: Promise.resolve(), pending: 0 };
+    launchQueues.set(socket, queue);
+    const before = queue.pending > 0 ? queue.tail : null;
+    let finish!: () => void;
+    queue.tail = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    queue.pending += 1;
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      queue.pending -= 1;
+      finish();
+    };
+    return { before, release };
+  };
+
   type ObsClientMessage = Extract<ClientMessage, { type: 'obs.state' | 'obs.action' }>;
 
   const handleObsMessage = async (
@@ -1264,92 +1290,109 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       }
 
       if (message.type === 'launch') {
-        const discoveredApps = await getDiscoveredApps(false);
-        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
-          sendError(
-            socket,
-            'Unauthorized: device authentication revoked or expired',
-            'unauthorized'
-          );
-          socket.close(1008, 'Unauthorized');
-          return;
-        }
-        const resolution = resolveLauncher(message, { config, discoveredApps });
-        if (!resolution.ok) {
-          sendError(socket, resolution.error, 'launcher_rejected');
-          if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
-          return;
-        }
-        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
-          sendError(
-            socket,
-            'Unauthorized: device authentication revoked or expired',
-            'unauthorized'
-          );
-          socket.close(1008, 'Unauthorized');
-          return;
-        }
+        const turn = enterLaunchQueue(socket);
+        try {
+          if (turn.before) {
+            await turn.before;
+            if (!isSocketAllowed(socket)) {
+              sendError(
+                socket,
+                'Unauthorized: device authentication revoked or expired',
+                'unauthorized'
+              );
+              socket.close(1008, 'Unauthorized');
+              return;
+            }
+          }
+          const discoveredApps = await getDiscoveredApps(false);
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
+            sendError(
+              socket,
+              'Unauthorized: device authentication revoked or expired',
+              'unauthorized'
+            );
+            socket.close(1008, 'Unauthorized');
+            return;
+          }
+          const resolution = resolveLauncher(message, { config, discoveredApps });
+          if (!resolution.ok) {
+            sendError(socket, resolution.error, 'launcher_rejected');
+            if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
+            return;
+          }
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
+            sendError(
+              socket,
+              'Unauthorized: device authentication revoked or expired',
+              'unauthorized'
+            );
+            socket.close(1008, 'Unauthorized');
+            return;
+          }
 
-        const { place } = message.payload;
-        const launcher = resolution.launcher;
-        let result: LaunchResult;
-        let placed: Promise<PlaceResult | null> | null = null;
-        if (place) {
-          const run = windowPlacement.run({
-            launcher,
-            place,
-            execute: () => executeFn(launcher),
-            isAllowed: () => isSocketAllowed(socket)
-          });
-          placed = run.placed;
-          result = await run.launched;
-        } else {
-          result = await executeFn(launcher);
-        }
-        if (socket.readyState !== WebSocket.OPEN) return;
-
-        if (result.status === 'failed') {
-          if (!quiet)
-            logger.warn('launch', 'Launch failed', {
-              app: resolution.launcher.name,
-              reason: result.message
+          const { place } = message.payload;
+          const launcher = resolution.launcher;
+          let result: LaunchResult;
+          let placed: Promise<PlaceResult | null> | null = null;
+          if (place) {
+            const run = windowPlacement.run({
+              launcher,
+              place,
+              execute: () => executeFn(launcher),
+              isAllowed: () => isSocketAllowed(socket)
             });
-          pushActivity('launch', `Failed to launch ${resolution.launcher.name}`, {
+            placed = run.placed;
+            result = await run.launched;
+          } else {
+            result = await executeFn(launcher);
+          }
+          if (socket.readyState !== WebSocket.OPEN) return;
+
+          if (result.status === 'failed') {
+            if (!quiet)
+              logger.warn('launch', 'Launch failed', {
+                app: resolution.launcher.name,
+                reason: result.message
+              });
+            pushActivity('launch', `Failed to launch ${resolution.launcher.name}`, {
+              deviceId: authCtx?.deviceId,
+              outcome: 'failed'
+            });
+            emitDesktopState();
+            sendError(socket, result.message, result.code ?? 'launch_failed');
+            return;
+          }
+
+          pushActivity('launch', `Launched ${resolution.launcher.name}`, {
             deviceId: authCtx?.deviceId,
-            outcome: 'failed'
+            outcome: 'ok'
           });
           emitDesktopState();
-          sendError(socket, result.message, result.code ?? 'launch_failed');
-          return;
-        }
 
-        pushActivity('launch', `Launched ${resolution.launcher.name}`, {
-          deviceId: authCtx?.deviceId,
-          outcome: 'ok'
-        });
-        emitDesktopState();
-
-        sendMessage(socket, {
-          type: 'status',
-          payload: {
-            ok: true,
-            launchStatus: result.status,
-            message: result.message
-          }
-        });
-        // The move is told apart from the launch, which never waits for it.
-        void placed?.then((outcome) => {
-          if (!outcome || !isSocketAllowed(socket)) return;
           sendMessage(socket, {
-            type: 'place.result',
+            type: 'status',
             payload: {
-              id: message.payload.id ?? launcher.id,
-              ok: outcome.ok,
-              ...(outcome.code ? { code: outcome.code } : {}),
-              message: outcome.message
+              ok: true,
+              launchStatus: result.status,
+              message: result.message
             }
           });
-        });
+          // The move is told apart from the launch, which never waits for it.
+          void placed?.then((outcome) => {
+            if (!outcome || !isSocketAllowed(socket)) return;
+            sendMessage(socket, {
+              type: 'place.result',
+              payload: {
+                id: message.payload.id ?? launcher.id,
+                ok: outcome.ok,
+                ...(outcome.code ? { code: outcome.code } : {}),
+                message: outcome.message
+              }
+            });
+          });
+        } finally {
+          turn.release();
+        }
       }
     });
 

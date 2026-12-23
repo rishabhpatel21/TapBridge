@@ -25,11 +25,21 @@ const RAW_SCREENS = [
 const SCREEN_ID = buildScreens(RAW_SCREENS).screens[0].id;
 const EXE = 'C:\\Apps\\foo.exe';
 
-const connect = async (systemActions: ServerConfig['systemActions']) => {
-  const counters = { helpers: 0, moves: [] as MoveCommand[], launches: 0 };
+type ConnectOptions = { readyDelayMs?: number; failIds?: string[] };
+
+const connect = async (
+  systemActions: ServerConfig['systemActions'],
+  options: ConnectOptions = {}
+) => {
+  const counters = {
+    helpers: 0,
+    moves: [] as MoveCommand[],
+    launches: 0,
+    order: [] as string[]
+  };
   let lists = 0;
   const helper: PlacementHelper = {
-    ready: async () => undefined,
+    ready: () => new Promise<void>((resolve) => setTimeout(resolve, options.readyDelayMs ?? 0)),
     list: async () => {
       lists += 1;
       const windows =
@@ -56,7 +66,10 @@ const connect = async (systemActions: ServerConfig['systemActions']) => {
     config: {
       port: 0,
       insecureDevTransport: true,
-      launchers: [{ id: 'foo', name: 'Foo', kind: 'app', target: EXE }],
+      launchers: [
+        { id: 'foo', name: 'Foo', kind: 'app', target: EXE },
+        { id: 'bar', name: 'Bar', kind: 'app', target: 'C:\\Apps\\bar.exe' }
+      ],
       systemActions
     },
     host: '127.0.0.1',
@@ -65,8 +78,12 @@ const connect = async (systemActions: ServerConfig['systemActions']) => {
     disableAutoRefresh: true,
     quiet: true,
     discoverAppsFn: async () => [],
-    executeLauncherFn: async () => {
+    executeLauncherFn: async (launcher) => {
       counters.launches += 1;
+      counters.order.push(launcher.id);
+      if (options.failIds?.includes(launcher.id)) {
+        return { status: 'failed', message: 'Failed to launch process' };
+      }
       return { status: 'accepted', message: 'Launch accepted' };
     },
     windowPlacement
@@ -193,6 +210,51 @@ test('a broken place is rejected before anything launches', async () => {
     const error = await ctx.next((m) => m.type === 'error');
     assert.equal(error.type === 'error' && error.payload.code, 'invalid_schema');
     assert.equal(ctx.counters.launches, 0);
+  } finally {
+    await ctx.finish();
+  }
+});
+
+const PLACED_FOO = {
+  type: 'launch',
+  payload: { id: 'foo', kind: 'app', place: { screenId: SCREEN_ID, layout: 'left' } }
+};
+const PLAIN_BAR = { type: 'launch', payload: { id: 'bar', kind: 'app' } };
+
+test('launches of one connection start in the order they arrived, even when the first waits for the helper', async () => {
+  const ctx = await connect({ windows: true }, { readyDelayMs: 200 });
+  try {
+    ctx.send(PLACED_FOO);
+    ctx.send(PLAIN_BAR);
+    await ctx.next((m) => m.type === 'status');
+    await ctx.next((m) => m.type === 'status');
+    assert.deepEqual(ctx.counters.order, ['foo', 'bar']);
+  } finally {
+    await ctx.finish();
+  }
+});
+
+test('a launch that fails does not hold up the one behind it', async () => {
+  const ctx = await connect({ windows: true }, { readyDelayMs: 100, failIds: ['foo'] });
+  try {
+    ctx.send(PLACED_FOO);
+    ctx.send(PLAIN_BAR);
+    const error = await ctx.next((m) => m.type === 'error');
+    assert.equal(error.type === 'error' && error.payload.code, 'launch_failed');
+    await ctx.next((m) => m.type === 'status');
+    assert.deepEqual(ctx.counters.order, ['foo', 'bar']);
+  } finally {
+    await ctx.finish();
+  }
+});
+
+test('a launch with nothing before it does not wait', async () => {
+  const ctx = await connect({ windows: true }, { readyDelayMs: 300 });
+  try {
+    const started = Date.now();
+    ctx.send(PLAIN_BAR);
+    await ctx.next((m) => m.type === 'status');
+    assert.ok(Date.now() - started < 250, 'no helper was waited for');
   } finally {
     await ctx.finish();
   }
