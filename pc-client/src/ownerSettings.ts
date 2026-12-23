@@ -5,7 +5,7 @@ import type { SystemActionGroup, SystemActionsConfig } from './systemActions';
 
 export const OWNER_SETTINGS_FILE_NAME = 'settings.json';
 const MAX_SETTINGS_FILE_BYTES = 16 * 1024;
-const ACTION_GROUPS: readonly SystemActionGroup[] = ['media', 'volume', 'power'];
+const ACTION_GROUPS: readonly SystemActionGroup[] = ['media', 'volume', 'power', 'apps'];
 
 /** Choices the PC owner makes in the desktop app. They win over config.json. */
 export type OwnerSettings = {
@@ -89,7 +89,8 @@ export const parseSystemActionsUpdate = (
 const GROUP_LABELS: Record<SystemActionGroup, string> = {
   media: 'Media controls',
   volume: 'Volume controls',
-  power: 'Lock and sleep'
+  power: 'Lock and sleep',
+  apps: 'Close apps'
 };
 
 /** One short activity line for a settings change, such as "Lock and sleep turned on". */

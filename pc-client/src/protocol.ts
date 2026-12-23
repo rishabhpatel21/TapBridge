@@ -2,6 +2,7 @@ import { ClientMessage } from './types';
 import { isSystemAction } from './systemActions';
 import { isValidVolumeLevel } from './volumeControl';
 import { MAX_OBS_TARGET_LENGTH, isObsAction, obsActionNeedsTarget } from './obsActions';
+import { isRunningAppAction, isValidRunningAppId } from './appWindows';
 import { isMediaCommand, isValidPlayerId, isValidSeekPosition } from './mediaSessions';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -138,6 +139,27 @@ export const parseClientMessage = (
 
   if (type === 'list_running') {
     return { ok: true, message: { type: 'list_running' } };
+  }
+
+  if (type === 'running.list') {
+    return { ok: true, message: { type: 'running.list' } };
+  }
+
+  if (type === 'running.action') {
+    if (
+      !isObject(value.payload) ||
+      !isRunningAppAction(value.payload.action) ||
+      !isValidRunningAppId(value.payload.id)
+    ) {
+      return { ok: false, error: 'Invalid running app action' };
+    }
+    return {
+      ok: true,
+      message: {
+        type: 'running.action',
+        payload: { action: value.payload.action, id: value.payload.id }
+      }
+    };
   }
 
   if (type === 'list_system_actions') {

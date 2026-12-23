@@ -125,3 +125,32 @@ test('settings.update rejects an invalid systemActions payload without changing 
   assert.equal(fs.existsSync(path.join(dir, OWNER_SETTINGS_FILE_NAME)), false);
   await server.close();
 });
+
+test('the Close apps group is saved, loaded and ignored when not a boolean', () => {
+  const file = path.join(tmpDir(), OWNER_SETTINGS_FILE_NAME);
+  saveOwnerSettings(file, { systemActions: { apps: true } });
+  assert.deepEqual(loadOwnerSettings(file).systemActions, { apps: true });
+  assert.deepEqual(parseOwnerSettings('{"systemActions":{"apps":"yes"}}').systemActions, {});
+  assert.deepEqual(parseSystemActionsUpdate({ apps: true }), { ok: true, update: { apps: true } });
+  assert.equal(parseSystemActionsUpdate({ apps: 1 }).ok, false);
+  assert.equal(describeSystemActionsChange({ apps: true }), 'Close apps turned on');
+});
+
+test('Close apps defaults to off, can be turned on and survives a restart', async () => {
+  type Snapshot = { settings: { systemActions: { apps: boolean } } };
+  const dir = tmpDir();
+  const server = startServer(dir);
+  const before = server.handleControlRequest({ requestId: '1', action: 'state.get' });
+  assert.equal((before.data as Snapshot).settings.systemActions.apps, false);
+  const res = server.handleControlRequest({
+    requestId: '2',
+    action: 'settings.update',
+    settings: { systemActions: { apps: true } }
+  });
+  assert.equal((res.data as { systemActions: { apps: boolean } }).systemActions.apps, true);
+  await server.close();
+  const again = startServer(dir);
+  const state = again.handleControlRequest({ requestId: '3', action: 'state.get' });
+  assert.equal((state.data as Snapshot).settings.systemActions.apps, true);
+  await again.close();
+});
