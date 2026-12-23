@@ -1,6 +1,8 @@
-import React, { useMemo } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { AnimatedModal } from './AnimatedModal';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -22,7 +24,18 @@ export type ConfirmSheetProps = {
   onConfirm: () => void;
 };
 
-/** The shared layout for a "are you sure?" card: icon, title, body, Cancel and a confirm button. */
+const BUTTON_HEIGHT = 52;
+const DIALOG_MAX_WIDTH = 420;
+const HANDLE_WIDTH = 48;
+const HANDLE_HEIGHT = 5;
+const ICON_SIZE = 44;
+
+type Content = Pick<ConfirmSheetProps, 'icon' | 'title' | 'body' | 'confirmLabel' | 'tone'>;
+
+/**
+ * The shared layout for a "are you sure?" card: icon, title, body, Cancel and a confirm button.
+ * A bottom sheet with a handle in portrait, a centred dialog in landscape.
+ */
 export const ConfirmSheet = ({
   visible,
   icon,
@@ -34,65 +47,85 @@ export const ConfirmSheet = ({
   onConfirm
 }: ConfirmSheetProps) => {
   const { colors } = useTheme();
+  const { landscape } = useScreenLayout();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
+  // Callers pass empty text once they close the sheet. Keep the last text while it slides away.
+  const last = useRef<Content>({ icon, title, body, confirmLabel, tone });
+  useEffect(() => {
+    if (visible) last.current = { icon, title, body, confirmLabel, tone };
+  }, [visible, icon, title, body, confirmLabel, tone]);
+  const shown: Content = visible ? { icon, title, body, confirmLabel, tone } : last.current;
+  const danger = shown.tone === 'danger';
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <Pressable
-        style={styles.backdrop}
-        onPress={onCancel}
-        accessibilityRole="button"
-        accessibilityLabel="Cancel"
-      />
-      <View style={styles.center} pointerEvents="box-none">
-        <View style={styles.card} accessibilityViewIsModal>
-          <View style={styles.icon}>
-            <Ionicons name={icon} size={22} color={colors.onAccent} />
-          </View>
-          <Text style={styles.title} accessibilityRole="header">
-            {title}
-          </Text>
-          <Text style={styles.body}>{body}</Text>
-          <View style={styles.buttons}>
-            <Pressable
-              style={[styles.btn, styles.cancel]}
-              onPress={onCancel}
-              accessibilityRole="button"
-            >
-              <Text style={styles.cancelText}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.btn, tone === 'danger' ? styles.confirmDanger : styles.confirm]}
-              onPress={onConfirm}
-              accessibilityRole="button"
-            >
-              <Text style={tone === 'danger' ? styles.confirmDangerText : styles.confirmText}>
-                {confirmLabel}
-              </Text>
-            </Pressable>
-          </View>
+    <AnimatedModal
+      visible={visible}
+      onClose={onCancel}
+      variant={landscape ? 'center' : 'sheet'}
+      backdropColor="rgba(0, 0, 0, 0.55)"
+      closeLabel="Cancel"
+    >
+      <View
+        style={[styles.card, landscape ? styles.dialog : styles.sheet]}
+        accessibilityViewIsModal
+      >
+        {landscape ? null : <View style={styles.handle} />}
+        <View style={styles.icon}>
+          <Ionicons name={shown.icon} size={22} color={colors.onAccent} />
+        </View>
+        <Text style={styles.title} accessibilityRole="header">
+          {shown.title}
+        </Text>
+        <Text style={styles.body}>{shown.body}</Text>
+        <View style={styles.buttons}>
+          <Pressable
+            style={[styles.btn, styles.cancel]}
+            onPress={onCancel}
+            accessibilityRole="button"
+          >
+            <Text style={styles.cancelText}>Cancel</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.btn, danger ? styles.confirmDanger : styles.confirm]}
+            onPress={onConfirm}
+            accessibilityRole="button"
+          >
+            <Text style={danger ? styles.confirmDangerText : styles.confirmText}>
+              {shown.confirmLabel}
+            </Text>
+          </Pressable>
         </View>
       </View>
-    </Modal>
+    </AnimatedModal>
   );
 };
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.55)' },
-    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
     card: {
-      width: '100%',
-      maxWidth: 420,
       alignItems: 'center',
       gap: spacing.sm,
       padding: spacing.lg,
-      borderRadius: radius.xl,
-      ...neuRaisedStyle(colors)
+      backgroundColor: colors.panel
+    },
+    sheet: { borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl },
+    dialog: {
+      width: '100%',
+      maxWidth: DIALOG_MAX_WIDTH,
+      alignSelf: 'center',
+      borderRadius: radius.xl
+    },
+    handle: {
+      width: HANDLE_WIDTH,
+      height: HANDLE_HEIGHT,
+      borderRadius: radius.pill,
+      backgroundColor: colors.outline,
+      marginBottom: spacing.xs
     },
     icon: {
-      height: 44,
-      width: 44,
+      height: ICON_SIZE,
+      width: ICON_SIZE,
       borderRadius: 14,
       alignItems: 'center',
       justifyContent: 'center',
@@ -103,13 +136,13 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     buttons: { alignSelf: 'stretch', flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
     btn: {
       flex: 1,
-      minHeight: 44,
+      minHeight: BUTTON_HEIGHT,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: spacing.md,
       borderRadius: radius.pill
     },
-    cancel: { borderWidth: 1, borderColor: colors.outlineStrong },
+    // Raised, and no outline: the edge line of the raised style is switched off.
+    cancel: { ...neuRaisedStyle(colors), borderWidth: 0 },
     cancelText: { ...typography.subtitle, color: colors.textPrimary },
     confirm: { backgroundColor: colors.accent },
     confirmText: { ...typography.subtitle, color: colors.onAccent },
