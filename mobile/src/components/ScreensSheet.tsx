@@ -34,6 +34,9 @@ const CLOSE_SIZE = 40;
 const HIT_SLOP = { top: 2, bottom: 2, left: 2, right: 2 };
 const HANDLE_WIDTH = 48;
 const HANDLE_HEIGHT = 5;
+const FOOTER_FONT_SIZE = 11;
+/** The note or failure message has room for two lines, so it never moves the layout. */
+const FOOTER_LINE_HEIGHT = 14;
 /** Room around the rows so their shadows are not cut off at the edges of the scroll area. */
 const LIST_BLEED_PX = 12;
 
@@ -56,19 +59,32 @@ export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor 
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { landscape, height, insetTop } = useScreenLayout();
-  const { waiting, notice, identify } = useScreensIdentify(visible);
+  const { waiting, disabled, notice, identify } = useScreensIdentify(visible);
   const rows = useMemo(() => buildScreenRows(screens, apps), [screens, apps]);
   const panelMaxHeight = Math.max(240, height - insetTop - spacing.lg);
+
+  // The failure message takes the place of the Identify note: same spot, same small text, and room
+  // for two lines, so nothing moves when it appears.
+  const footer = (note: string, centred: boolean) => (
+    <Text
+      style={[styles.footer, centred && styles.footerCentred, notice ? styles.footerDanger : null]}
+      numberOfLines={2}
+      accessibilityLiveRegion="polite"
+      accessibilityRole={notice ? 'alert' : undefined}
+    >
+      {notice ?? note}
+    </Text>
+  );
 
   const identifyButton = (
     <View style={styles.identifyBlock}>
       <Pressable
         onPress={identify}
-        disabled={waiting}
-        style={[styles.identifyPressable, waiting && styles.identifyBusy]}
+        disabled={disabled}
+        style={[styles.identifyPressable, disabled && styles.identifyBusy]}
         accessibilityRole="button"
         accessibilityLabel="Identify screens"
-        accessibilityState={{ disabled: waiting, busy: waiting }}
+        accessibilityState={{ disabled, busy: waiting }}
         accessibilityHint="Shows a big number on each screen of your PC"
       >
         <LinearGradient
@@ -81,15 +97,9 @@ export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor 
           <Text style={styles.identifyText}>Identify screens</Text>
         </LinearGradient>
       </Pressable>
-      {landscape ? null : <Text style={styles.identifyNote}>{IDENTIFY_NOTE}</Text>}
+      {landscape ? null : footer(IDENTIFY_NOTE, true)}
     </View>
   );
-
-  const alert = notice ? (
-    <Text style={styles.alert} accessibilityLiveRegion="polite" accessibilityRole="alert">
-      {notice}
-    </Text>
-  ) : null;
 
   const list = (
     <ScrollView
@@ -175,12 +185,11 @@ export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor 
                 height={MAP_HEIGHT_LANDSCAPE}
               />
               {identifyButton}
-              {alert}
             </View>
             <View style={styles.rightColumn}>
               <Text style={styles.sectionLabel}>SCREENS</Text>
               {list}
-              <Text style={styles.note}>{IDENTIFY_NOTE_SHORT}</Text>
+              {footer(IDENTIFY_NOTE_SHORT, false)}
             </View>
           </View>
         ) : (
@@ -192,7 +201,6 @@ export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor 
               height={MAP_HEIGHT_PORTRAIT}
             />
             {identifyButton}
-            {alert}
             <Text style={styles.sectionLabel}>SCREENS</Text>
             {list}
           </>
@@ -253,13 +261,15 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: spacing.md
     },
     identifyText: { ...typography.subtitle, color: colors.onAccent },
-    identifyNote: {
+    footer: {
       fontFamily: fontFamily.medium,
-      fontSize: 11,
-      color: colors.textSecondary,
-      textAlign: 'center'
+      fontSize: FOOTER_FONT_SIZE,
+      lineHeight: FOOTER_LINE_HEIGHT,
+      minHeight: FOOTER_LINE_HEIGHT * 2,
+      color: colors.textSecondary
     },
-    alert: { ...typography.body, color: colors.danger },
+    footerCentred: { textAlign: 'center' },
+    footerDanger: { color: colors.danger },
     sectionLabel: {
       ...typography.label,
       color: colors.textSecondary,
@@ -291,6 +301,5 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     tileNumber: { fontFamily: fontFamily.bold, fontSize: 16, color: colors.onAccent },
     rowText: { flex: 1, gap: 1 },
     rowTitle: { fontFamily: fontFamily.semibold, fontSize: 14, color: colors.textPrimary },
-    rowDetail: { fontFamily: fontFamily.medium, fontSize: 11, color: colors.textSecondary },
-    note: { fontFamily: fontFamily.medium, fontSize: 11, color: colors.textSecondary }
+    rowDetail: { fontFamily: fontFamily.medium, fontSize: 11, color: colors.textSecondary }
   });
