@@ -95,3 +95,11 @@ test('power confirmations name the PC and the action', () => {
   assert.equal(sleep.confirmLabel, 'Sleep PC');
   assert.match(sleep.body, /^This PC will go to sleep/);
 });
+
+test('a slider position can be turned into a finer scale than 100', () => {
+  assert.equal(levelFromPosition(100, 200, 1000), 500);
+  assert.equal(levelFromPosition(200, 200, 1000), 1000);
+  assert.equal(levelFromPosition(-5, 200, 1000), 0);
+  assert.equal(levelFromPosition(1, 3, 1000), 333);
+  assert.equal(levelFromPosition(100, 200), 50);
+});
