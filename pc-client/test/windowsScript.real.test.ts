@@ -11,12 +11,14 @@ import { chooseScreen, validWindows } from '../src/windowPlacement';
  */
 const onWindows = process.platform === 'win32';
 const SLOW_MS = 90_000;
+/** The first compile on a cold CI machine takes longer than the 8 s a running PC allows. */
+const COLD_COMPILE_MS = 60_000;
 
 test(
   'the real one-shot list script compiles and prints windows and screens',
   { skip: !onWindows, timeout: SLOW_MS },
   async () => {
-    const output = await runPowerShell({ mode: 'list' });
+    const output = await runPowerShell({ mode: 'list' }, COLD_COMPILE_MS);
     const parsed = JSON.parse(output.trim()) as { windows?: unknown; screens?: unknown };
     assert.ok(Array.isArray(parsed.windows) || parsed.windows === undefined);
     assert.ok(Array.isArray(parsed.screens), 'screens are listed');

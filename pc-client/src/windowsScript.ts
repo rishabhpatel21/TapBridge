@@ -687,14 +687,17 @@ export const buildPowerShellCommand = (request: ScriptRequest): PowerShellComman
 });
 
 /** Runs the fixed script and returns what it printed. Rejects on a timeout or a failure. */
-export const runPowerShell = (request: ScriptRequest): Promise<string> =>
+export const runPowerShell = (
+  request: ScriptRequest,
+  timeoutMs: number = SCRIPT_TIMEOUT_MS
+): Promise<string> =>
   new Promise((resolve, reject) => {
     const command = buildPowerShellCommand(request);
     execFile(
       command.file,
       command.args,
       {
-        timeout: SCRIPT_TIMEOUT_MS,
+        timeout: timeoutMs,
         maxBuffer: SCRIPT_MAX_BYTES,
         windowsHide: true,
         encoding: 'utf8',
