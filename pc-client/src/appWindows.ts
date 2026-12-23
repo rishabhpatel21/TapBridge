@@ -492,8 +492,9 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     }
     cached = null;
     if (result.code === 'not_running') known.delete(id);
-    if (result.code !== 'not_running')
-      onEvent?.({ action: 'move', app: program.name, ok: result.ok });
+    // Only a move that was tried is logged: not one that was refused before anything happened.
+    const tried = result.ok || ['fullscreen', 'blocked', 'failed'].includes(result.code ?? '');
+    if (tried) onEvent?.({ action: 'move', app: program.name, ok: result.ok });
     return result;
   };
 

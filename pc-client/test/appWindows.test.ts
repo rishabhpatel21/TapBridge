@@ -720,6 +720,21 @@ test('each answer of the move maps to its code and message', async () => {
   }
 });
 
+test('only a move that was tried goes to the activity log', async () => {
+  for (const [code, logged] of [
+    ['moving_off', false],
+    ['screen_missing', false],
+    ['no_window', false],
+    ['fullscreen', true],
+    ['blocked', true],
+    ['failed', true]
+  ] as const) {
+    const { windows, logs } = moveSetup(async () => ({ ok: false, code }));
+    await windows.run('move', opaqueAppId(NOTEPAD), () => true, undefined, SCREEN);
+    assert.equal(logs.length, logged ? 1 : 0, code);
+  }
+});
+
 test('a move for an app that is gone, a revoked phone or a throwing move changes nothing', async () => {
   let moves = 0;
   const { windows } = moveSetup(async () => {

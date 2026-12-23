@@ -511,10 +511,10 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       onFailure: (failure) => logger.warn('media', 'Media command failed', failure)
     });
 
-  // Apps with open windows: list, bring to front, close. Closing needs the owner's "Close apps" choice.
   const windowPlacement =
     options.windowPlacement ??
     createWindowPlacement({ isMovingEnabled: () => isWindowsEnabled(systemActionsConfig) });
+  // Apps with open windows: list, bring to front, close. Closing needs the owner's "Close apps" choice.
   const appWindows =
     options.appWindows ??
     createAppWindows({

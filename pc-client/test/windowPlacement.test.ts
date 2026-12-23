@@ -731,10 +731,27 @@ test('a helper that cannot start, a dead list and another platform all fail with
   assert.equal(mac.counters.created, 0);
 });
 
-test('a window that is not where it should be after the move is moved once more, no more', async () => {
+test('an app that always moves itself back is moved once more, then reported as failed', async () => {
   const env = setup({
     base: [win(3, FOO)],
     moveAnswer: () => ({ status: 'ok', aligned: false })
+  });
+  assert.deepEqual(await env.placement.moveOpen(OPEN(FOO, MAIN_ID)), {
+    ok: false,
+    code: 'failed'
+  });
+  assert.equal(env.moves.length, 2);
+});
+
+test('a window that is back in place after the second move counts as moved', async () => {
+  let checks = 0;
+  const env = setup({
+    base: [win(3, FOO)],
+    moveAnswer: (command) => {
+      if (!command.dry) return { status: 'ok', aligned: true };
+      checks += 1;
+      return { status: 'ok', aligned: checks > 1 };
+    }
   });
   assert.deepEqual(await env.placement.moveOpen(OPEN(FOO, MAIN_ID)), { ok: true });
   assert.equal(env.moves.length, 2);

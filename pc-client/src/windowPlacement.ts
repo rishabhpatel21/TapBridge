@@ -631,6 +631,8 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
       if (stop === 'stop') return failed;
       if (stop) return { ok: false, code: 'moving_off' };
       released.add(frontMost.n);
+      // Moved only counts when the last look says the window is where it should be.
+      let aligned = false;
       for (let attempt = 0; attempt < 2; attempt += 1) {
         let answer: MoveAnswer;
         try {
@@ -643,16 +645,16 @@ export const createWindowPlacement = (deps: PlacementDeps = {}): WindowPlacement
           return { ok: false, code };
         }
         await sleep(MOVE_SETTLE_MS);
-        if (attempt === 1) break;
         try {
           const check = await current.move({ ...command, dry: true });
-          if (check.status !== 'ok' || check.aligned) break;
+          aligned = check.status === 'ok' && check.aligned === true;
         } catch {
-          break;
+          aligned = false;
         }
+        if (aligned || attempt === 1) break;
         if (gate({ isAllowed: input.isAllowed } as PlacementInput)) return failed;
       }
-      return { ok: true };
+      return aligned ? { ok: true } : failed;
     } catch {
       return failed;
     } finally {

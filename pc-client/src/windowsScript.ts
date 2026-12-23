@@ -581,7 +581,12 @@ public static partial class TBW {
         else if (layout == "keep") result.aligned = now == target;
         else result.aligned = Near(VisibleRect(h), Half(toWork, layout == "left"));
         // A moved window is raised without taking the focus, so it is not hidden behind another one.
-        if (same) SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        // HWND_TOP alone is often ignored from a background process, so it is put on top and
+        // right away taken off the topmost layer. A window that was topmost is left alone.
+        if (same && (GetWindowLong(h, GWL_EXSTYLE) & 0x8) == 0) {
+          SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+          SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
       }
       return result;
     } catch { return result; }
