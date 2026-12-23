@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { useAppActive } from './useAppActive';
-import type { RunningApp, RunningAppAction } from '../types/ws';
+import type { RunningApp, RunningAppAction, Screen } from '../types/ws';
 import {
   RUNNING_POLL_MS,
   markStillOpen,
@@ -14,6 +14,7 @@ import {
   UNREACHABLE_NOTICE
 } from '../services/runningApps';
 
+const NO_SCREENS: Screen[] = [];
 const NOTICE_MS = 6_000;
 /** Longest wait for the PC's answer before a row stops showing it is busy. */
 const BUSY_MS = 10_000;
@@ -117,6 +118,8 @@ export const useRunningApps = (open: boolean) => {
 
   return {
     manage,
+    /** The PC's screens. Empty until it has listed them, and on a PC that cannot. */
+    screens: controls.runningScreens ?? NO_SCREENS,
     /** The apps open on the PC, or null until it has answered. */
     apps: ordered,
     stillOpen,
