@@ -252,7 +252,7 @@ public static partial class TBW {
       if (exe == null) return true;
       string desc;
       if (!descriptions.TryGetValue(exe, out desc)) { desc = Description(exe); descriptions[exe] = desc; }
-      rows.Add(new TBWin { exe = exe, pid = (int)pid, desc = desc, iconic = IsIconic(h), front = h == front, sizable = (GetWindowLong(h, GWL_STYLE) & WS_THICKFRAME) != 0, hwnd = h.ToInt64(), monitor = -1 });
+      rows.Add(new TBWin { exe = exe, pid = (int)pid, desc = desc, iconic = IsIconic(h), front = h == front, sizable = (GetWindowLong(h, -16) & 0x40000) != 0, hwnd = h.ToInt64(), monitor = -1 });
       return true;
     }, IntPtr.Zero);
     return rows;
@@ -379,7 +379,6 @@ public static partial class TBW {
 
   const int GWL_STYLE = -16;
   const int WS_CAPTION = 0xC00000;
-  const int WS_THICKFRAME = 0x40000;
   const int WS_MAXIMIZEBOX = 0x10000;
   const int SW_MAXIMIZE = 3;
   const int SW_SHOWNOACTIVATE = 4;

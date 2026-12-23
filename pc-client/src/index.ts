@@ -1338,6 +1338,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             const run = windowPlacement.run({
               launcher,
               place,
+              owner: `${authCtx?.deviceId ?? ''}:${message.payload.id ?? launcher.id}`,
               execute: () => executeFn(launcher),
               isAllowed: () => isSocketAllowed(socket)
             });
