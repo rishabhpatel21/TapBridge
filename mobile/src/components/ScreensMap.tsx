@@ -244,7 +244,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     notFound: {
       fontFamily: fontFamily.bold,
       fontSize: 9,
-      paddingHorizontal: CAPTION_SIDE_PX,
       color: colors.textSecondary
     },
     faded: { opacity: 0.4 },
