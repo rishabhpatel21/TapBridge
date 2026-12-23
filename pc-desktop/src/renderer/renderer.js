@@ -26,15 +26,11 @@ const viewMeta = {
 
 const el = (id) => document.getElementById(id);
 
-// OBS settings. The password is never kept here after a save and is only sent when edited.
-const OBS_MIN_PORT = 1024;
-const OBS_MAX_PORT = 65535;
-const OBS_DEFAULT_SAVED = { enabled: false, port: 4455, hasPassword: false };
-let obsSaved = OBS_DEFAULT_SAVED;
-let obsPortEdited = false;
-let obsPasswordEdited = false;
-let obsQueue = Promise.resolve();
-let obsTesting = false;
+// OBS settings: state and save rules live in obsSettings.js.
+const obsSettings = window.ObsSettings.create({
+  api: window.tapbridge,
+  onChange: () => renderObsSettings()
+});
 
 const formatTime = (ts) => {
   if (!ts) return 'Never';
@@ -412,94 +408,28 @@ const renderCodeAddress = (ip, port) => {
   el('pair-code-hint').textContent = 'On your phone, type the highlighted number and this code.';
 };
 
-const setObsStatus = (text, failed) => {
+/** Draws the OBS card from the model. Typed text lives in the model, so a state update that
+ * arrives while someone is typing writes back what they typed. */
+const renderObsSettings = () => {
+  const view = obsSettings.view();
+  el('setting-obs-enabled').checked = view.enabled;
+  const port = el('setting-obs-port');
+  if (port.value !== view.port) port.value = view.port;
+  const password = el('setting-obs-password');
+  if (password.value !== view.password) password.value = view.password;
+  password.type = view.revealed ? 'text' : 'password';
+  password.placeholder = view.placeholder;
+  const action = el('btn-obs-reveal');
+  action.hidden = view.action === null;
+  action.dataset.action = view.action || '';
+  action.textContent = { show: 'Show', hide: 'Hide', remove: 'Remove' }[view.action] || '';
   const status = el('obs-status');
-  status.hidden = !text;
-  status.classList.toggle('failed', Boolean(failed));
-  el('obs-status-text').textContent = text || '';
-};
-
-const isFocused = (id) => document.activeElement === el(id);
-
-/** Shows saved values, but never over a field the person is using or has edited. */
-const renderObsSettings = (obs, { force = false } = {}) => {
-  obsSaved = obs || OBS_DEFAULT_SAVED;
-  if (force) {
-    obsPortEdited = false;
-    obsPasswordEdited = false;
-  }
-  el('setting-obs-enabled').checked = obsSaved.enabled;
-  if (force || (!obsPortEdited && !isFocused('setting-obs-port'))) {
-    el('setting-obs-port').value = String(obsSaved.port);
-  }
-  if (force || (!obsPasswordEdited && !isFocused('setting-obs-password'))) {
-    el('setting-obs-password').value = '';
-  }
-  el('setting-obs-password').placeholder = obsSaved.hasPassword
-    ? 'A password is saved'
-    : 'No password';
-};
-
-const parseObsPort = (text) => {
-  const trimmed = text.trim();
-  const port = /^\d{1,5}$/.test(trimmed) ? Number(trimmed) : Number.NaN;
-  return port >= OBS_MIN_PORT && port <= OBS_MAX_PORT ? port : null;
-};
-
-const hasUnsavedObsEdits = () =>
-  obsPasswordEdited ||
-  el('setting-obs-enabled').checked !== obsSaved.enabled ||
-  el('setting-obs-port').value.trim() !== String(obsSaved.port);
-
-/** Saves what is on screen. Resolves to true when OBS settings are saved or nothing changed. */
-const saveObsSettings = () => {
-  const run = async () => {
-    if (!hasUnsavedObsEdits()) {
-      obsPortEdited = false;
-      return true;
-    }
-    const sentPortText = el('setting-obs-port').value;
-    const port = parseObsPort(sentPortText);
-    if (port === null) {
-      el('setting-obs-port').value = String(obsSaved.port);
-      obsPortEdited = false;
-      setObsStatus(`Enter a port from ${OBS_MIN_PORT} to ${OBS_MAX_PORT}.`, true);
-      return false;
-    }
-    const payload = { enabled: el('setting-obs-enabled').checked, port };
-    const sentPassword = obsPasswordEdited ? el('setting-obs-password').value : undefined;
-    if (sentPassword !== undefined) payload.password = sentPassword;
-    let res;
-    try {
-      res = await window.tapbridge.configureObs(payload);
-    } catch {
-      res = { ok: false, error: 'TapBridge could not save the OBS settings' };
-    }
-    if (!res || !res.ok) {
-      renderObsSettings(obsSaved, { force: true });
-      setObsStatus((res && res.error) || 'TapBridge could not save the OBS settings', true);
-      return false;
-    }
-    // Anything typed while the save was running is kept and saves on its own change event.
-    const laterPort = el('setting-obs-port').value;
-    const laterPassword = el('setting-obs-password').value;
-    const portChanged = laterPort !== sentPortText;
-    const passwordChanged = sentPassword !== undefined && laterPassword !== sentPassword;
-    renderObsSettings(res.data && res.data.obs, { force: true });
-    if (portChanged) {
-      el('setting-obs-port').value = laterPort;
-      obsPortEdited = true;
-    }
-    if (passwordChanged) {
-      el('setting-obs-password').value = laterPassword;
-      obsPasswordEdited = true;
-    }
-    setObsStatus('');
-    el('settings-feedback').textContent = 'OBS settings saved.';
-    return true;
-  };
-  obsQueue = obsQueue.then(run, run);
-  return obsQueue;
+  status.hidden = !view.status;
+  status.classList.toggle('failed', Boolean(view.status && view.status.failed));
+  el('obs-status-text').textContent = view.status ? view.status.text : '';
+  const test = el('btn-obs-test');
+  test.disabled = view.testing;
+  test.textContent = view.testing ? 'Testing…' : 'Test connection';
 };
 
 const renderState = (state) => {
@@ -803,7 +733,7 @@ const renderState = (state) => {
   const actions = settings.systemActions || { media: true, volume: true, power: false };
   el('setting-actions-media').checked = Boolean(actions.media && actions.volume);
   el('setting-actions-power').checked = Boolean(actions.power);
-  renderObsSettings(settings.obs);
+  obsSettings.receive(settings.obs);
   el('setting-pairing-ttl').value = String(settings.pairingTtlMs || 120000);
   el('setting-dev-insecure').checked = isDevInsecure;
   el('settings-limits-desc').textContent =
@@ -990,62 +920,37 @@ el('setting-actions-power').addEventListener('change', async (e) => {
     : res.error || 'Update failed';
 });
 
-el('setting-obs-enabled').addEventListener('change', () => {
-  setObsStatus('');
-  void saveObsSettings();
+el('setting-obs-enabled').addEventListener('change', (e) => {
+  void obsSettings.setEnabled(e.target.checked);
 });
 
-el('setting-obs-port').addEventListener('input', () => {
-  obsPortEdited = true;
-});
+el('setting-obs-port').addEventListener('input', (e) => obsSettings.setPortText(e.target.value));
 el('setting-obs-port').addEventListener('change', () => {
-  setObsStatus('');
-  void saveObsSettings();
+  void obsSettings.commitPort();
 });
 
-el('setting-obs-password').addEventListener('input', () => {
-  obsPasswordEdited = true;
+const obsPasswordBox = el('setting-obs-password').parentElement;
+el('setting-obs-password').addEventListener('input', (e) => {
+  obsSettings.setPassword(e.target.value);
+  renderObsSettings();
 });
-el('setting-obs-password').addEventListener('change', () => {
-  setObsStatus('');
-  void saveObsSettings();
+el('setting-obs-password').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') void obsSettings.commitPassword();
 });
-
+// The password saves when focus leaves both the field and its button, not when it moves between
+// them, so Show and Hide never save and never take focus from the field.
+obsPasswordBox.addEventListener('focusout', (e) => {
+  if (e.relatedTarget && obsPasswordBox.contains(e.relatedTarget)) return;
+  void obsSettings.commitPassword();
+});
+el('btn-obs-reveal').addEventListener('mousedown', (e) => e.preventDefault());
 el('btn-obs-reveal').addEventListener('click', () => {
-  const field = el('setting-obs-password');
-  const reveal = field.type === 'password';
-  field.type = reveal ? 'text' : 'password';
-  el('btn-obs-reveal').textContent = reveal ? 'Hide' : 'Show';
+  if (el('btn-obs-reveal').dataset.action === 'remove') void obsSettings.removePassword();
+  else obsSettings.toggleReveal();
 });
 
-el('btn-obs-test').addEventListener('click', async () => {
-  if (obsTesting) return;
-  obsTesting = true;
-  const button = el('btn-obs-test');
-  button.disabled = true;
-  button.textContent = 'Testing…';
-  setObsStatus('');
-  try {
-    // A slow save from a field change that just lost focus has to finish first.
-    await obsQueue;
-    const saved = await saveObsSettings();
-    if (!saved) return;
-    let result;
-    try {
-      result = await window.tapbridge.testObs();
-    } catch {
-      result = null;
-    }
-    const ok = Boolean(result && result.ok);
-    setObsStatus(
-      (result && result.message) || 'TapBridge could not test the connection to OBS',
-      !ok
-    );
-  } finally {
-    obsTesting = false;
-    button.disabled = false;
-    button.textContent = 'Test connection';
-  }
+el('btn-obs-test').addEventListener('click', () => {
+  void obsSettings.test();
 });
 
 el('btn-open-logs').addEventListener('click', async () => {
