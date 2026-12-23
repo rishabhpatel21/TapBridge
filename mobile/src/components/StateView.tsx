@@ -1,6 +1,9 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
+import { IndeterminateBar } from './IndeterminateBar';
+import { useLogoEntrance } from '../hooks/useMotionStyles';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -18,6 +21,8 @@ type Props = {
   hint?: string;
   primary?: Action;
   secondary?: Action;
+  /** Shows a progress bar under the text, for screens that are waiting on the PC. */
+  busy?: boolean;
 };
 
 // Full-screen message used for searching, lost and failed connections.
@@ -28,8 +33,10 @@ export const StateView = ({
   body,
   hint,
   primary,
-  secondary
+  secondary,
+  busy = false
 }: Props) => {
+  const entrance = useLogoEntrance();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const danger = tone === 'danger';
@@ -44,11 +51,19 @@ export const StateView = ({
       ]}
     >
       <View style={[styles.center, landscape && styles.centerLandscape]}>
-        <View style={[styles.disc, danger && styles.discDanger, landscape && styles.discLandscape]}>
+        <Animated.View
+          style={[
+            styles.disc,
+            danger && styles.discDanger,
+            landscape && styles.discLandscape,
+            entrance
+          ]}
+        >
           <Ionicons name={icon} size={44} color={danger ? colors.danger : colors.accent} />
-        </View>
+        </Animated.View>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.body}>{body}</Text>
+        {busy ? <IndeterminateBar /> : null}
         {hint ? (
           <View style={styles.hint}>
             <Text style={styles.hintText}>{hint}</Text>

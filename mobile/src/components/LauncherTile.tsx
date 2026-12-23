@@ -1,6 +1,25 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useEffect } from 'react';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming
+} from 'react-native-reanimated';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import type { LaunchFeedback } from '../services/launchFeedback';
+import {
+  BADGE_IN_MS,
+  BADGE_VISIBLE_MS,
+  EASE_OUT,
+  SHAKE_STEP_MS,
+  TILE_PULSE_MS,
+  TILE_PULSE_SCALE,
+  motionDuration,
+  shakeOffsets
+} from '../theme/motion';
 import { Icon } from './Icon';
 import { LauncherItem } from '../types/launcher';
 import { useTheme } from '../theme/ThemeContext';
@@ -31,10 +50,25 @@ type Props = {
   /** Edit mode: tiles show a remove badge and can be dragged. */
   editing?: boolean;
   onRemove?: () => void;
+  /** The PC's answer to the last launch of this tile; shown as a badge, then cleared. */
+  feedback?: LaunchFeedback | null;
+  onFeedbackDone?: () => void;
 };
 
-export const LauncherTile = ({ item, onPress, onLongPress, editing, onRemove }: Props) => {
+export const LauncherTile = ({
+  item,
+  onPress,
+  onLongPress,
+  editing,
+  onRemove,
+  feedback = null,
+  onFeedbackDone
+}: Props) => {
   const scale = useSharedValue(1);
+  const pulse = useSharedValue(1);
+  const shakeX = useSharedValue(0);
+  const badge = useSharedValue(0);
+  const reduceMotion = useReducedMotion();
   const ringOpacity = useSharedValue(0);
   const { colors } = useTheme();
   const { tileScale } = useScreenLayout();
@@ -52,8 +86,41 @@ export const LauncherTile = ({ item, onPress, onLongPress, editing, onRemove }: 
   }, [item]);
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }]
+    transform: [{ translateX: shakeX.value }, { scale: scale.value * pulse.value }]
   }));
+  const badgeStyle = useAnimatedStyle(() => ({
+    opacity: badge.value,
+    transform: [{ scale: 0.6 + 0.4 * badge.value }]
+  }));
+
+  // A short pulse when the tile is tapped to launch.
+  const pulseOnTap = () => {
+    const half = motionDuration(TILE_PULSE_MS, reduceMotion) / 2;
+    pulse.value = withSequence(
+      withTiming(TILE_PULSE_SCALE, { duration: half, easing: Easing.bezier(...EASE_OUT) }),
+      withTiming(1, { duration: half })
+    );
+  };
+
+  // The result badge: tick or cross, with a shake for a failure, gone after a moment.
+  useEffect(() => {
+    if (!feedback) {
+      badge.value = 0;
+      return undefined;
+    }
+    badge.value = withTiming(1, {
+      duration: motionDuration(BADGE_IN_MS, reduceMotion),
+      easing: Easing.bezier(...EASE_OUT)
+    });
+    const offsets = feedback === 'failed' ? shakeOffsets(reduceMotion) : [];
+    if (offsets.length > 0) {
+      shakeX.value = withSequence(
+        ...offsets.map((to) => withTiming(to, { duration: SHAKE_STEP_MS }))
+      );
+    }
+    const timer = setTimeout(() => onFeedbackDone?.(), BADGE_VISIBLE_MS);
+    return () => clearTimeout(timer);
+  }, [feedback, reduceMotion, badge, shakeX, onFeedbackDone]);
 
   const ringStyle = useAnimatedStyle(() => ({
     opacity: ringOpacity.value
@@ -61,7 +128,10 @@ export const LauncherTile = ({ item, onPress, onLongPress, editing, onRemove }: 
 
   return (
     <AnimatedPressable
-      onPress={onPress}
+      onPress={() => {
+        if (!editing) pulseOnTap();
+        onPress();
+      }}
       onLongPress={onLongPress}
       onPressIn={() => {
         scale.value = withTiming(0.96, { duration: 120 });
@@ -81,6 +151,24 @@ export const LauncherTile = ({ item, onPress, onLongPress, editing, onRemove }: 
       <Text numberOfLines={2} style={styles.label}>
         {item.name}
       </Text>
+      {feedback ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.resultBadge,
+            { backgroundColor: feedback === 'accepted' ? colors.success : colors.danger },
+            badgeStyle
+          ]}
+          accessibilityLabel={feedback === 'accepted' ? 'Launched' : 'Launch failed'}
+          accessibilityLiveRegion="polite"
+        >
+          <Ionicons
+            name={feedback === 'accepted' ? 'checkmark' : 'close'}
+            size={14}
+            color={feedback === 'accepted' ? colors.onAccent : colors.onDanger}
+          />
+        </Animated.View>
+      ) : null}
       {editing && onRemove ? (
         <Pressable
           onPress={onRemove}
@@ -136,6 +224,16 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors'], tileScale: 
       fontSize: scaled(LABEL_FONT_PX, tileScale),
       color: colors.textPrimary,
       textAlign: 'center'
+    },
+    resultBadge: {
+      position: 'absolute',
+      top: -6,
+      right: -6,
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center'
     },
     removeBadge: {
       position: 'absolute',

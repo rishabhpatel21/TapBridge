@@ -1,6 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
+import { useLogoEntrance } from '../hooks/useMotionStyles';
 import { darkColors } from '../theme/colors';
 
 const RING_SIZES = [250, 200, 150];
@@ -8,23 +10,26 @@ const MARK_SIZE = 96;
 
 // Shown before fonts and providers are ready, so it uses the fixed dark
 // Mint colours instead of the theme context.
-export const Splash = () => (
-  <View style={styles.screen}>
-    <View style={styles.stage}>
-      {RING_SIZES.map((size) => (
-        <View
-          key={size}
-          style={[styles.ring, { height: size, width: size, borderRadius: size / 2 }]}
-        />
-      ))}
-      <View style={styles.mark}>
-        <Ionicons name="infinite" size={52} color={darkColors.bg} />
-      </View>
+export const Splash = () => {
+  const entrance = useLogoEntrance();
+  return (
+    <View style={styles.screen}>
+      <Animated.View style={[styles.stage, entrance]}>
+        {RING_SIZES.map((size) => (
+          <View
+            key={size}
+            style={[styles.ring, { height: size, width: size, borderRadius: size / 2 }]}
+          />
+        ))}
+        <View style={styles.mark}>
+          <Ionicons name="infinite" size={52} color={darkColors.bg} />
+        </View>
+      </Animated.View>
+      <Animated.Text style={[styles.name, entrance]}>TapBridge</Animated.Text>
+      <Animated.Text style={[styles.tagline, entrance]}>Your PC, in your pocket</Animated.Text>
     </View>
-    <Text style={styles.name}>TapBridge</Text>
-    <Text style={styles.tagline}>Your PC, in your pocket</Text>
-  </View>
-);
+  );
+};
 
 const styles = StyleSheet.create({
   screen: {

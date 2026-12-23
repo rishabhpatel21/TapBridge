@@ -3,7 +3,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
+import Animated from 'react-native-reanimated';
 import { useScreenLayout } from '../hooks/useScreenLayout';
+import { useShimmer } from '../hooks/useMotionStyles';
 import { scaled } from '../services/tileScale';
 
 const ROWS = 3;
@@ -20,6 +22,7 @@ type Props = {
 export const SkeletonGrid = ({ title, subtitle, footnote }: Props) => {
   const { colors } = useTheme();
   const { columns, tileScale } = useScreenLayout();
+  const shimmer = useShimmer();
   const styles = useMemo(
     () => createStyles(colors, columns, tileScale),
     [colors, columns, tileScale]
@@ -29,14 +32,14 @@ export const SkeletonGrid = ({ title, subtitle, footnote }: Props) => {
     <View style={styles.wrap}>
       <Text style={styles.title}>{title}</Text>
       {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-      <View style={styles.grid} accessibilityLabel="Loading">
+      <Animated.View style={[styles.grid, shimmer]} accessibilityLabel="Loading">
         {Array.from({ length: columns * ROWS }, (_, index) => (
           <View key={index} style={styles.cell}>
             <View style={styles.tile} />
             <View style={styles.label} />
           </View>
         ))}
-      </View>
+      </Animated.View>
       {footnote ? <Text style={styles.footnote}>{footnote}</Text> : null}
     </View>
   );

@@ -1,5 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { Animated, LayoutChangeEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { LayoutChangeEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import {
   GestureDetector,
@@ -17,6 +18,7 @@ import { fontFamily, typography } from '../theme/typography';
 import { neuInsetStyle } from '../theme/shadow';
 
 const STRIP_HEIGHT_PX = 64;
+const DRAG_SCALE = 1.1;
 const COMPACT_STRIP_HEIGHT_PX = 56;
 const HINT_WIDTH_PX = STRIP_HINT_WIDTH_PX;
 const ICON_SIZE_PX = 40;
@@ -69,8 +71,12 @@ const StripStep = ({
 }: StepProps) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const offset = useRef(new Animated.Value(0)).current;
+  const offset = useSharedValue(0);
   const [dragging, setDragging] = useState(false);
+  const scale = useSharedValue(1);
+  const dragStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: offset.value }, { scale: scale.value }]
+  }));
 
   const pan = usePanGesture({
     runOnJS: true,
@@ -78,16 +84,20 @@ const StripStep = ({
     activateAfterLongPress: DRAG_HOLD_MS,
     onActivate: () => {
       setDragging(true);
+      scale.value = DRAG_SCALE;
       onDragActive(true);
     },
-    onUpdate: (event) => offset.setValue(event.translationX),
+    onUpdate: (event) => {
+      offset.value = event.translationX;
+    },
     onDeactivate: (event) => {
       // The system can cancel a drag (for example a call); then the icon stays where it was.
       if (event.canceled) return;
       onMove(index, dragTargetIndex(index, event.translationX, STRIDE_PX, count));
     },
     onFinalize: () => {
-      offset.setValue(0);
+      offset.value = 0;
+      scale.value = 1;
       setDragging(false);
       onDragActive(false);
     }
@@ -116,13 +126,7 @@ const StripStep = ({
       ) : null}
       <GestureDetector gesture={gesture}>
         <Animated.View
-          style={[
-            styles.icon,
-            {
-              zIndex: dragging ? 10 : 0,
-              transform: [{ translateX: offset }, { scale: dragging ? 1.1 : 1 }]
-            }
-          ]}
+          style={[styles.icon, { zIndex: dragging ? 10 : 0 }, dragStyle]}
           accessible
           accessibilityRole="adjustable"
           accessibilityLabel={stripLabel(item.name, index, count, badge ? badge.number : null)}

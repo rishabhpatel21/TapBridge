@@ -3,7 +3,8 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { useScreenLayout } from '../hooks/useScreenLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { isTerminalFailure } from '../services/pairingSteps';
+import { isTerminalFailure, pairingStageState } from '../services/pairingSteps';
+import { PairingStage } from './PairingStage';
 import { PairingProgressStep } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -34,7 +35,6 @@ const RING_SIZES = [260, 200, 140];
 const STAGE_HEIGHT_PX = 300;
 const TABLET_PORTRAIT_STAGE_SCALE = 1.25;
 const TABLET_COLUMN_MAX_WIDTH_PX = 560;
-const DISC_SIZE = 96;
 const LANDSCAPE_RING_SCALE = 0.55; // rings shrink so the stage fits a short screen
 
 export const PairingProgressModal = ({
@@ -69,7 +69,13 @@ export const PairingProgressModal = ({
       ? `Approve this phone in TapBridge Desktop on ${pcName ?? 'your PC'} to finish pairing.`
       : message || 'Setting up a secure pairing session...';
   const stepLabel = STEP_ORDER.find((item) => item.key === step)?.label ?? title;
-  const icon = completed ? 'checkmark' : failed ? 'close' : 'phone-portrait-outline';
+  const ringSizes = RING_SIZES.map((baseSize) =>
+    tablet
+      ? Math.round(baseSize * tabletScale)
+      : landscape
+        ? Math.round(baseSize * LANDSCAPE_RING_SCALE)
+        : baseSize
+  );
 
   return (
     <Modal
@@ -99,30 +105,11 @@ export const PairingProgressModal = ({
             tablet && { height: Math.round(STAGE_HEIGHT_PX * tabletScale) }
           ]}
         >
-          {RING_SIZES.map((baseSize) => {
-            const size = tablet
-              ? Math.round(baseSize * tabletScale)
-              : landscape
-                ? Math.round(baseSize * LANDSCAPE_RING_SCALE)
-                : baseSize;
-            return (
-              <View
-                key={size}
-                style={[
-                  styles.ring,
-                  {
-                    height: size,
-                    width: size,
-                    borderRadius: size / 2,
-                    opacity: completed || failed ? 0.4 : 1
-                  }
-                ]}
-              />
-            );
-          })}
-          <View style={[styles.disc, failed && styles.discFailed]}>
-            <Ionicons name={icon} size={36} color={failed ? colors.danger : colors.onAccent} />
-          </View>
+          <PairingStage
+            state={pairingStageState(step)}
+            ringSizes={ringSizes}
+            workingIcon="phone-portrait-outline"
+          />
         </View>
 
         <Text style={styles.title}>{title}</Text>
@@ -196,24 +183,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       marginTop: spacing.xxl,
       alignItems: 'center',
       justifyContent: 'center'
-    },
-    ring: {
-      position: 'absolute',
-      borderWidth: 1,
-      borderColor: colors.outlineStrong
-    },
-    disc: {
-      height: DISC_SIZE,
-      width: DISC_SIZE,
-      borderRadius: DISC_SIZE / 2,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.accent
-    },
-    discFailed: {
-      backgroundColor: colors.glassStrong,
-      borderWidth: 1,
-      borderColor: colors.danger
     },
     title: {
       ...typography.display,
