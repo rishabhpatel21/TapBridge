@@ -15,11 +15,17 @@ import {
   sizeText,
   withAlpha
 } from '../services/screens';
-import { NOT_FOUND_TEXT, screenButtonLabel, type MissingScreen } from '../services/placements';
+import {
+  NOT_FOUND_TEXT,
+  captionFits,
+  screenButtonLabel,
+  type MissingScreen
+} from '../services/placements';
 import { useTheme } from '../theme/ThemeContext';
 import { fontFamily } from '../theme/typography';
 import { neuInsetStyle } from '../theme/shadow';
 
+const noIcon = (): IconSpec | null => null;
 const PANEL_RADIUS = 20;
 const PANEL_PADDING = 16;
 const SCREEN_RADIUS = 10;
@@ -30,14 +36,14 @@ const ICON_SIZE = 14;
 const ICON_GAP = 3;
 /** A screen drawn smaller than this shows only its number. */
 const MIN_HEIGHT_FOR_ICONS = 46;
-const MIN_HEIGHT_FOR_CAPTION = 30;
 const MIN_TOUCH = 44;
+const CAPTION_SIDE_PX = 3;
 
 type Props = {
   screens: Screen[];
   apps: RunningApp[] | null;
   /** An icon for an id from the PC's app list (a row's appId). */
-  iconFor: (id: string) => IconSpec | null;
+  iconFor?: (id: string) => IconSpec | null;
   height: number;
   /** Screens a scene uses that are not connected: drawn dashed at the right end. */
   missing?: readonly MissingScreen[];
@@ -55,7 +61,14 @@ type Props = {
  * and the first apps that have a window on it, and a small stand underneath. Gaps between screens
  * stay visible even though Windows has them touching.
  */
-export const ScreensMap = ({ screens, apps, iconFor, height, missing = [], selection }: Props) => {
+export const ScreensMap = ({
+  screens,
+  apps,
+  iconFor = noIcon,
+  height,
+  missing = [],
+  selection
+}: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [box, setBox] = useState({ width: 0, height: 0 });
@@ -76,8 +89,8 @@ export const ScreensMap = ({ screens, apps, iconFor, height, missing = [], selec
   return (
     <View
       style={[styles.panel, { height }]}
-      accessible
-      accessibilityRole="image"
+      accessible={!selection}
+      accessibilityRole={selection ? 'radiogroup' : 'image'}
       accessibilityLabel={`Map of your PC's ${totalCount} ${totalCount === 1 ? 'screen' : 'screens'}`}
     >
       <View style={styles.inner} onLayout={onLayout}>
@@ -120,11 +133,11 @@ export const ScreensMap = ({ screens, apps, iconFor, height, missing = [], selec
                 >
                   {number}
                 </Text>
-                {gone ? (
-                  <Text style={styles.caption} maxFontSizeMultiplier={1} numberOfLines={1}>
+                {gone && captionFits('notFound', rect.width, boxHeight) ? (
+                  <Text style={styles.notFound} maxFontSizeMultiplier={1} numberOfLines={1}>
                     {NOT_FOUND_TEXT}
                   </Text>
-                ) : caption && boxHeight >= MIN_HEIGHT_FOR_CAPTION ? (
+                ) : !gone && caption && captionFits('caption', rect.width, boxHeight) ? (
                   <Text style={styles.caption} maxFontSizeMultiplier={1} numberOfLines={1}>
                     {caption}
                   </Text>
@@ -225,6 +238,13 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       fontFamily: fontFamily.bold,
       fontSize: 9,
       letterSpacing: 0.6,
+      paddingHorizontal: CAPTION_SIDE_PX,
+      color: colors.textSecondary
+    },
+    notFound: {
+      fontFamily: fontFamily.bold,
+      fontSize: 9,
+      paddingHorizontal: CAPTION_SIDE_PX,
       color: colors.textSecondary
     },
     faded: { opacity: 0.4 },

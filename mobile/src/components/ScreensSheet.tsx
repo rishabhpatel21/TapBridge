@@ -24,7 +24,7 @@ import {
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
-import { neuRaisedStyle } from '../theme/shadow';
+import { neuInsetStyle, neuRaisedStyle } from '../theme/shadow';
 
 const SIDE_PADDING = 24;
 const DIALOG_WIDTH = 700;
@@ -405,7 +405,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     noticeText: { flex: 1, gap: 1 },
     noticeTitle: { fontFamily: fontFamily.semibold, fontSize: 13, color: colors.textPrimary },
     noticeBody: { fontFamily: fontFamily.medium, fontSize: 11, color: colors.textSecondary },
-    rowMissing: { opacity: 0.6, marginLeft: spacing.sm },
+    rowMissing: { opacity: 0.6, ...neuInsetStyle(colors) },
     tileMissing: { backgroundColor: colors.outline },
     tileNumberMissing: { fontFamily: fontFamily.bold, fontSize: 16, color: colors.textSecondary },
     rowText: { flex: 1, gap: 1 },

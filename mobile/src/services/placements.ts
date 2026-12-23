@@ -516,3 +516,39 @@ export const placeRunEntries = (
   }
   return entries;
 };
+
+// ------------------------------------------------------------------------------ map texts
+
+/** Smallest screen box (in px) that still has room for a caption under the number. */
+export const MIN_BOX_HEIGHT_FOR_CAPTION_PX = 38;
+export const MIN_BOX_WIDTH_NOT_FOUND_PX = 46;
+export const MIN_BOX_WIDTH_CAPTION_PX = 34;
+
+/** Whether the small text under a screen's number fits; otherwise it is left away. */
+export const captionFits = (
+  kind: 'notFound' | 'caption',
+  boxWidth: number,
+  boxHeight: number
+): boolean =>
+  boxHeight >= MIN_BOX_HEIGHT_FOR_CAPTION_PX &&
+  boxWidth >= (kind === 'notFound' ? MIN_BOX_WIDTH_NOT_FOUND_PX : MIN_BOX_WIDTH_CAPTION_PX);
+
+/** The two-line hint's width in the strip. */
+export const STRIP_HINT_WIDTH_PX = 68;
+
+const PICKER_LANDSCAPE_FIXED_PX = 212;
+export const PICKER_MAP_MIN_PX = 60;
+export const PICKER_MAP_PORTRAIT_PX = 160;
+export const PICKER_MAP_LANDSCAPE_PX = 120;
+
+/**
+ * The map gets what is left of the dialog after the header, label, chips and buttons, so a short
+ * landscape window needs no scrolling; never less than 60 and never more than the design's height.
+ */
+export const pickerMapHeight = (landscape: boolean, dialogHeight: number): number =>
+  landscape
+    ? Math.max(
+        PICKER_MAP_MIN_PX,
+        Math.min(PICKER_MAP_LANDSCAPE_PX, dialogHeight - PICKER_LANDSCAPE_FIXED_PX)
+      )
+    : PICKER_MAP_PORTRAIT_PX;

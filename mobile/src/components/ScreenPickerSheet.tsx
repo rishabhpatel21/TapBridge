@@ -4,7 +4,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { AnimatedModal } from './AnimatedModal';
 import { ScreensMap } from './ScreensMap';
-import type { IconSpec } from '../types/launcher';
 import type { Screen } from '../types/ws';
 import {
   PICKER_FILL_LABEL,
@@ -14,6 +13,7 @@ import {
   PICKER_SUBTITLE,
   PLACEMENT_LAYOUTS,
   layoutLabel,
+  pickerMapHeight,
   pickerStart,
   pickerTitle,
   type MissingScreen,
@@ -30,17 +30,14 @@ const BUTTON_HEIGHT_PX = 52;
 const BUTTON_GAP_PX = 12;
 const DONT_MOVE_WIDTH_PORTRAIT_PX = 120;
 const DONT_MOVE_WIDTH_LANDSCAPE_PX = 140;
-const MAP_HEIGHT_PORTRAIT_PX = 160;
-const MAP_HEIGHT_LANDSCAPE_PX = 120;
-const MAP_HEIGHT_SHORT_PX = 84;
 const CHIP_HEIGHT_PORTRAIT_PX = 36;
 const CHIP_HEIGHT_LANDSCAPE_PX = 34;
 const DIALOG_WIDTH_PX = 420;
 const DIALOG_HEIGHT_RATIO = 0.94;
 const MODAL_PADDING_PX = 16;
-/** Below this window height (a small landscape phone) the map gives up room first. */
-const SHORT_WINDOW_PX = 340;
-const SIDE_PADDING_PX = 20;
+const SIDE_PADDING_PX = 24;
+/** Room around the scrolling part so the chips' shadows are not cut off at its edges. */
+const BLEED_PX = 12;
 
 type Props = {
   visible: boolean;
@@ -53,14 +50,10 @@ type Props = {
   captions: ReadonlyMap<string, string>;
   /** Whether the PC lets TapBridge move windows. When off the choice is still kept. */
   moveEnabled: boolean;
-  /** An icon for a launcher id; the picker's map shows no app icons, so this stays unused there. */
-  iconFor?: (id: string) => IconSpec | null;
   onDone: (screenId: string, layout: PlacementLayout) => void;
   onDontMove: () => void;
   onClose: () => void;
 };
-
-const noIcon = () => null;
 
 /** Which screen an app of a scene opens on, and how it fills it. Closing only closes this. */
 export const ScreenPickerSheet = ({
@@ -71,7 +64,6 @@ export const ScreenPickerSheet = ({
   current,
   captions,
   moveEnabled,
-  iconFor = noIcon,
   onDone,
   onDontMove,
   onClose
@@ -80,7 +72,6 @@ export const ScreenPickerSheet = ({
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
-  const short = height < SHORT_WINDOW_PX;
   const [screenId, setScreenId] = useState<string | null>(null);
   const [layout, setLayout] = useState<PlacementLayout>('keep');
 
@@ -94,17 +85,19 @@ export const ScreenPickerSheet = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  const mapHeight = short
-    ? MAP_HEIGHT_SHORT_PX
-    : landscape
-      ? MAP_HEIGHT_LANDSCAPE_PX
-      : MAP_HEIGHT_PORTRAIT_PX;
   const chipHeight = landscape ? CHIP_HEIGHT_LANDSCAPE_PX : CHIP_HEIGHT_PORTRAIT_PX;
   const dialogHeight = Math.min(
     Math.round(height * DIALOG_HEIGHT_RATIO),
     height - 2 * MODAL_PADDING_PX
   );
-  const subtitle = landscape ? PICKER_NOTE_SHORT : PICKER_SUBTITLE;
+  const mapHeight = pickerMapHeight(landscape, dialogHeight);
+  // Landscape has no note: the subtitle already says what the note would. Moving off, in red,
+  // takes the place of the subtitle there and of the note in portrait.
+  const subtitle = landscape
+    ? moveEnabled
+      ? PICKER_NOTE_SHORT
+      : PICKER_MOVE_OFF_NOTE
+    : PICKER_SUBTITLE;
   const note = moveEnabled ? PICKER_NOTE : PICKER_MOVE_OFF_NOTE;
 
   const middle = (
@@ -112,7 +105,6 @@ export const ScreenPickerSheet = ({
       <ScreensMap
         screens={screens}
         apps={null}
-        iconFor={iconFor}
         height={mapHeight}
         missing={missing}
         selection={{ selectedId: screenId, onSelect: setScreenId, captions }}
@@ -137,12 +129,14 @@ export const ScreenPickerSheet = ({
           );
         })}
       </View>
-      <Text
-        style={[styles.note, !moveEnabled && styles.noteDanger]}
-        accessibilityLiveRegion="polite"
-      >
-        {note}
-      </Text>
+      {landscape ? null : (
+        <Text
+          style={[styles.note, !moveEnabled && styles.noteDanger]}
+          accessibilityLiveRegion="polite"
+        >
+          {note}
+        </Text>
+      )}
     </>
   );
 
@@ -185,7 +179,9 @@ export const ScreenPickerSheet = ({
         <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
           {pickerTitle(appName)}
         </Text>
-        <Text style={styles.subtitle}>{subtitle}</Text>
+        <Text style={[styles.subtitle, landscape && !moveEnabled && styles.noteDanger]}>
+          {subtitle}
+        </Text>
       </View>
       <Pressable
         onPress={onClose}
@@ -272,8 +268,8 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
       ...neuRaisedStyle(colors)
     },
-    middleScroll: { flexShrink: 1, flexGrow: 0 },
-    middle: { gap: spacing.sm, paddingBottom: spacing.xs },
+    middleScroll: { flexShrink: 1, flexGrow: 0, marginHorizontal: -BLEED_PX },
+    middle: { gap: spacing.sm, paddingHorizontal: BLEED_PX, paddingVertical: spacing.xs },
     label: { ...typography.label, color: colors.textSecondary },
     chips: { flexDirection: 'row', gap: spacing.xs },
     chip: {

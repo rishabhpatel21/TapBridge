@@ -180,3 +180,29 @@ const screen = (id, number, extra = {}) => ({
     strict_1.default.equal((0, scenes_1.refreshScenesPlacements)(next, 'pc', listed), next);
     strict_1.default.equal((0, scenes_1.refreshScenesPlacements)(scenes, 'other', listed), scenes);
 });
+(0, node_test_1.default)('map captions are left away when the screen box is too small for them', () => {
+    strict_1.default.equal((0, placements_1.captionFits)('notFound', 60, 50), true);
+    strict_1.default.equal((0, placements_1.captionFits)('notFound', 45, 50), false);
+    strict_1.default.equal((0, placements_1.captionFits)('caption', 34, 50), true);
+    strict_1.default.equal((0, placements_1.captionFits)('caption', 33, 50), false);
+    strict_1.default.equal((0, placements_1.captionFits)('caption', 80, 37), false, 'number and text would overlap');
+    strict_1.default.equal((0, placements_1.captionFits)('notFound', 80, 38), true);
+});
+(0, node_test_1.default)('the two-line strip hint shows with 4 apps on a 342 wide strip and not with 5', () => {
+    const layout = (count) => ({
+        stripWidth: 342,
+        count,
+        iconSize: 40,
+        separator: 20,
+        edgePadding: 16,
+        hintWidth: placements_1.STRIP_HINT_WIDTH_PX
+    });
+    strict_1.default.equal((0, scenes_1.fitsDragHint)(layout(4)), true);
+    strict_1.default.equal((0, scenes_1.fitsDragHint)(layout(5)), false);
+});
+(0, node_test_1.default)('the picker map takes what is left in a short landscape dialog, at least 60', () => {
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, 358), 120);
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, 288), 76);
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, 150), 60);
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(false, 100), 160);
+});

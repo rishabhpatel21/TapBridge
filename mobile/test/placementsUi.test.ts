@@ -4,7 +4,10 @@ import {
   HINT_DRAG,
   HINT_PICK,
   appNamesOnMissing,
+  STRIP_HINT_WIDTH_PX,
   buildPlacement,
+  pickerMapHeight,
+  captionFits,
   mapCaption,
   missingNotice,
   missingRowDetail,
@@ -19,7 +22,7 @@ import {
   stripLabel,
   type ScenePlacements
 } from '../src/services/placements';
-import { refreshScenesPlacements, type Scene } from '../src/services/scenes';
+import { fitsDragHint, refreshScenesPlacements, type Scene } from '../src/services/scenes';
 import { fitScreensWithMissing, showScreensButtonOrMissing } from '../src/services/screens';
 import type { Screen } from '../src/types/ws';
 
@@ -232,4 +235,33 @@ test('refreshing every scene gives one new list, or the same list when nothing c
   assert.equal(next[2], scenes[2]);
   assert.equal(refreshScenesPlacements(next, 'pc', listed), next);
   assert.equal(refreshScenesPlacements(scenes, 'other', listed), scenes);
+});
+
+test('map captions are left away when the screen box is too small for them', () => {
+  assert.equal(captionFits('notFound', 60, 50), true);
+  assert.equal(captionFits('notFound', 45, 50), false);
+  assert.equal(captionFits('caption', 34, 50), true);
+  assert.equal(captionFits('caption', 33, 50), false);
+  assert.equal(captionFits('caption', 80, 37), false, 'number and text would overlap');
+  assert.equal(captionFits('notFound', 80, 38), true);
+});
+
+test('the two-line strip hint shows with 4 apps on a 342 wide strip and not with 5', () => {
+  const layout = (count: number) => ({
+    stripWidth: 342,
+    count,
+    iconSize: 40,
+    separator: 20,
+    edgePadding: 16,
+    hintWidth: STRIP_HINT_WIDTH_PX
+  });
+  assert.equal(fitsDragHint(layout(4)), true);
+  assert.equal(fitsDragHint(layout(5)), false);
+});
+
+test('the picker map takes what is left in a short landscape dialog, at least 60', () => {
+  assert.equal(pickerMapHeight(true, 358), 120);
+  assert.equal(pickerMapHeight(true, 288), 76);
+  assert.equal(pickerMapHeight(true, 150), 60);
+  assert.equal(pickerMapHeight(false, 100), 160);
 });

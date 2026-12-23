@@ -9,7 +9,7 @@ import {
 } from 'react-native-gesture-handler';
 import type { LauncherItem } from '../types/launcher';
 import { dragTargetIndex, fitsDragHint } from '../services/scenes';
-import { stripHint, stripLabel } from '../services/placements';
+import { STRIP_HINT_WIDTH_PX, stripHint, stripLabel } from '../services/placements';
 import { Icon } from './Icon';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -18,7 +18,7 @@ import { neuInsetStyle } from '../theme/shadow';
 
 const STRIP_HEIGHT_PX = 64;
 const COMPACT_STRIP_HEIGHT_PX = 56;
-const HINT_WIDTH_PX = 96;
+const HINT_WIDTH_PX = STRIP_HINT_WIDTH_PX;
 const ICON_SIZE_PX = 40;
 const SEPARATOR_WIDTH_PX = 20;
 const STRIDE_PX = ICON_SIZE_PX + SEPARATOR_WIDTH_PX;
@@ -102,7 +102,7 @@ const StripStep = ({
   const gesture = useCompetingGestures(pan, tap);
 
   const actions = [
-    ...(canPick ? [{ name: 'pickScreen', label: 'Choose a screen' }] : []),
+    ...(canPick ? [{ name: 'activate', label: 'Choose a screen' }] : []),
     ...(index > 0 ? [{ name: 'moveEarlier', label: 'Move earlier' }] : []),
     ...(index < count - 1 ? [{ name: 'moveLater', label: 'Move later' }] : [])
   ];
@@ -128,7 +128,7 @@ const StripStep = ({
           accessibilityLabel={stripLabel(item.name, index, count, badge ? badge.number : null)}
           accessibilityActions={actions}
           onAccessibilityAction={(event) => {
-            if (event.nativeEvent.actionName === 'pickScreen') onPick?.(item);
+            if (event.nativeEvent.actionName === 'activate') onPick?.(item);
             if (event.nativeEvent.actionName === 'moveEarlier') onMove(index, index - 1);
             if (event.nativeEvent.actionName === 'moveLater') onMove(index, index + 1);
           }}
@@ -204,7 +204,9 @@ export const SceneOrderStrip = ({
             ))}
           </ScrollView>
           {showHint ? (
-            <Text style={styles.dragHint}>{stripHint(canPick, (badges?.size ?? 0) > 0)}</Text>
+            <Text style={styles.dragHint} numberOfLines={2}>
+              {stripHint(canPick, (badges?.size ?? 0) > 0)}
+            </Text>
           ) : null}
         </>
       )}
@@ -239,7 +241,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: BADGE_SIZE_PX / 2,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.accent
+      backgroundColor: colors.textPrimary,
+      borderWidth: 2,
+      borderColor: colors.panel
     },
     badgeMissing: {
       backgroundColor: colors.panel,
@@ -247,7 +251,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderStyle: 'dashed',
       borderColor: colors.danger
     },
-    badgeText: { fontFamily: fontFamily.bold, fontSize: 10, color: colors.onAccent },
+    badgeText: { fontFamily: fontFamily.bold, fontSize: 10, color: colors.panel },
     badgeTextMissing: { color: colors.danger },
     icon: {
       width: ICON_SIZE_PX,
