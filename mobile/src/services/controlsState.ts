@@ -11,6 +11,7 @@ import {
   sameManage
 } from './runningApps';
 import { parseIdentifyResult, parseScreens } from './screens';
+import { PlaceResultInfo, parsePlaceResult } from './placements';
 import { ObsAction, ObsState, isObsErrorCode, parseObsState } from './obsState';
 
 export type VolumeReading = { level: number | null; muted: boolean | null };
@@ -43,7 +44,14 @@ export type ControlsState = {
   runningResult: RunningResult | null;
   /** The last time the PC could not read its open apps. Cleared by the next list. */
   runningError: string | null;
+  /** The PC's answers to launches with a screen, oldest first, the last 24. */
+  placeResults: PlaceResultEntry[];
 };
+
+export const MAX_PLACE_RESULTS = 24;
+
+/** `seq` grows with every answer, so a reader can tell which ones it has already handled. */
+export type PlaceResultEntry = { seq: number; info: PlaceResultInfo };
 
 export const INITIAL_CONTROLS_STATE: ControlsState = {
   enabled: null,
@@ -59,7 +67,8 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
   runningScreens: null,
   screensIdentifyResult: null,
   runningResult: null,
-  runningError: null
+  runningError: null,
+  placeResults: []
 };
 
 /** What a PC said about open apps belongs to that connection: forget it when it ends. */
@@ -120,13 +129,16 @@ export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage):
     // The list answer names only `close`. What the PC said about screens before must stay.
     const screens = Array.isArray(msg.payload.screens) ? parseScreens(msg.payload.screens) : null;
     const knowsScreens = screens !== null || state.runningManage?.screens === true;
+    const move =
+      typeof msg.payload.move === 'boolean' ? msg.payload.move : state.runningManage?.move;
     return {
       ...state,
       runningApps: parseRunningApps(msg.payload.apps),
       runningScreens: screens ?? state.runningScreens,
       runningManage: {
         close: msg.payload.close === true,
-        ...(knowsScreens ? { screens: true as const } : {})
+        ...(knowsScreens ? { screens: true as const } : {}),
+        ...(typeof move === 'boolean' ? { move } : {})
       },
       runningError: null
     };
@@ -134,6 +146,15 @@ export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage):
   if (msg.type === 'screens.identify.result') {
     const result = parseIdentifyResult(msg.payload);
     return result ? { ...state, screensIdentifyResult: result } : state;
+  }
+  if (msg.type === 'place.result') {
+    const result = parsePlaceResult(msg.payload);
+    if (!result) return state;
+    const seq = (state.placeResults[state.placeResults.length - 1]?.seq ?? 0) + 1;
+    return {
+      ...state,
+      placeResults: [...state.placeResults, { seq, info: result }].slice(-MAX_PLACE_RESULTS)
+    };
   }
   if (msg.type === 'running.result') {
     const result = parseRunningResult(msg.payload);

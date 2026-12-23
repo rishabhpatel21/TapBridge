@@ -207,7 +207,7 @@ export const buildScreenRows = (screens: Screen[], apps: RunningApp[] | null): S
 
 // ---------------------------------------------------------------------------- identify
 
-export type ScreensManage = { close: boolean; screens?: true } | null;
+export type ScreensManage = { close: boolean; screens?: true; move?: boolean } | null;
 
 /** The message that asks for Identify, or null when the PC did not say it can (older PC apps). */
 export const screensIdentifyMessage = (manage: ScreensManage) =>
@@ -224,3 +224,46 @@ export const identifyCooldown = (result: ScreensIdentifyResult | null): boolean 
 /** A failed answer is told in the sheet. A good one needs no words. */
 export const identifyNotice = (result: ScreensIdentifyResult | null): string | null =>
   result && !result.ok ? result.message : null;
+
+// ----------------------------------------------------------------- screens that are missing
+
+const MISSING_GAP_RATIO = 0.08;
+
+/**
+ * The connected screens and, at the right end, the missing ones at their last known size, all in
+ * one scale and inside the box. A missing screen sits level with the top of the others.
+ */
+export const fitScreensWithMissing = (
+  screens: Screen[],
+  missing: readonly { id: string; number: number; width: number; height: number }[],
+  boxWidth: number,
+  boxHeight: number
+): ScreenRect[] => {
+  if (missing.length === 0) return fitScreens(screens, boxWidth, boxHeight);
+  const right = screens.length > 0 ? Math.max(...screens.map((s) => s.x + s.width)) : 0;
+  const top = screens.length > 0 ? Math.min(...screens.map((s) => s.y)) : 0;
+  const widest = Math.max(...missing.map((entry) => entry.width), ...screens.map((s) => s.width));
+  const gap = Math.round(widest * MISSING_GAP_RATIO);
+  let x = right + gap;
+  const placed: Screen[] = missing.map((entry) => {
+    const screen: Screen = {
+      id: entry.id,
+      number: entry.number,
+      main: false,
+      x,
+      y: top,
+      width: entry.width,
+      height: entry.height
+    };
+    x += entry.width + gap;
+    return screen;
+  });
+  return fitScreens([...screens, ...placed], boxWidth, boxHeight);
+};
+
+/** The screens button also shows when a screen is missing, even if only one is connected. */
+export const showScreensButtonOrMissing = (
+  manage: ScreensManage,
+  screens: Screen[],
+  missingCount: number
+): boolean => manage?.screens === true && (screens.length >= 2 || missingCount > 0);

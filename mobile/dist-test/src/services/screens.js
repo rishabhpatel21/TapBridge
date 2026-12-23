@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.identifyNotice = exports.identifyCooldown = exports.showScreensButton = exports.screensIdentifyMessage = exports.buildScreenRows = exports.screenDetail = exports.screenTitle = exports.screensSubtitle = exports.screenSuffix = exports.appsText = exports.appsOnScreen = exports.withAlpha = exports.screenDrawing = exports.MAP_NECK_MIN_BOX_HEIGHT = exports.MAP_NECK_HEIGHT = exports.MAP_NECK_WIDTH = exports.MAP_STAND_GAP = exports.MAP_STAND_HEIGHT = exports.fitScreens = exports.sizeText = exports.screensInOrder = exports.parseIdentifyResult = exports.parseScreenIds = exports.parseScreens = exports.IDENTIFY_FAILED_NOTICE = exports.IDENTIFY_NOTE_SHORT = exports.IDENTIFY_NOTE = exports.MAX_MAP_ICONS = exports.SCREEN_DRAW_FACTOR = exports.IDENTIFY_COOLDOWN_MS = exports.IDENTIFY_WAIT_MS = exports.MAX_SCREENS = void 0;
+exports.showScreensButtonOrMissing = exports.fitScreensWithMissing = exports.identifyNotice = exports.identifyCooldown = exports.showScreensButton = exports.screensIdentifyMessage = exports.buildScreenRows = exports.screenDetail = exports.screenTitle = exports.screensSubtitle = exports.screenSuffix = exports.appsText = exports.appsOnScreen = exports.withAlpha = exports.screenDrawing = exports.MAP_NECK_MIN_BOX_HEIGHT = exports.MAP_NECK_HEIGHT = exports.MAP_NECK_WIDTH = exports.MAP_STAND_GAP = exports.MAP_STAND_HEIGHT = exports.fitScreens = exports.sizeText = exports.screensInOrder = exports.parseIdentifyResult = exports.parseScreenIds = exports.parseScreens = exports.IDENTIFY_FAILED_NOTICE = exports.IDENTIFY_NOTE_SHORT = exports.IDENTIFY_NOTE = exports.MAX_MAP_ICONS = exports.SCREEN_DRAW_FACTOR = exports.IDENTIFY_COOLDOWN_MS = exports.IDENTIFY_WAIT_MS = exports.MAX_SCREENS = void 0;
 /**
  * Pure helpers for the PC's screens: reading what the PC sent, ordering them, drawing a small
  * map of how they are arranged, and the texts shown next to them. Nothing here talks to the
@@ -205,3 +205,36 @@ exports.identifyCooldown = identifyCooldown;
 /** A failed answer is told in the sheet. A good one needs no words. */
 const identifyNotice = (result) => result && !result.ok ? result.message : null;
 exports.identifyNotice = identifyNotice;
+// ----------------------------------------------------------------- screens that are missing
+const MISSING_GAP_RATIO = 0.08;
+/**
+ * The connected screens and, at the right end, the missing ones at their last known size, all in
+ * one scale and inside the box. A missing screen sits level with the top of the others.
+ */
+const fitScreensWithMissing = (screens, missing, boxWidth, boxHeight) => {
+    if (missing.length === 0)
+        return (0, exports.fitScreens)(screens, boxWidth, boxHeight);
+    const right = screens.length > 0 ? Math.max(...screens.map((s) => s.x + s.width)) : 0;
+    const top = screens.length > 0 ? Math.min(...screens.map((s) => s.y)) : 0;
+    const widest = Math.max(...missing.map((entry) => entry.width), ...screens.map((s) => s.width));
+    const gap = Math.round(widest * MISSING_GAP_RATIO);
+    let x = right + gap;
+    const placed = missing.map((entry) => {
+        const screen = {
+            id: entry.id,
+            number: entry.number,
+            main: false,
+            x,
+            y: top,
+            width: entry.width,
+            height: entry.height
+        };
+        x += entry.width + gap;
+        return screen;
+    });
+    return (0, exports.fitScreens)([...screens, ...placed], boxWidth, boxHeight);
+};
+exports.fitScreensWithMissing = fitScreensWithMissing;
+/** The screens button also shows when a screen is missing, even if only one is connected. */
+const showScreensButtonOrMissing = (manage, screens, missingCount) => manage?.screens === true && (screens.length >= 2 || missingCount > 0);
+exports.showScreensButtonOrMissing = showScreensButtonOrMissing;

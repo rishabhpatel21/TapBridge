@@ -84,11 +84,16 @@ const parseRunningResult = (value) => {
 };
 exports.parseRunningResult = parseRunningResult;
 const parseManage = (value) => isRecord(value) && typeof value.close === 'boolean'
-    ? { close: value.close, ...(value.screens === true ? { screens: true } : {}) }
+    ? {
+        close: value.close,
+        ...(value.screens === true ? { screens: true } : {}),
+        ...(typeof value.move === 'boolean' ? { move: value.move } : {})
+    }
     : null;
 exports.parseManage = parseManage;
 /** Whether two answers say the same thing, so an unchanged one does not redraw anything. */
-const sameManage = (a, b) => a === b || (a !== null && b !== null && a.close === b.close && a.screens === b.screens);
+const sameManage = (a, b) => a === b ||
+    (a !== null && b !== null && a.close === b.close && a.screens === b.screens && a.move === b.move);
 exports.sameManage = sameManage;
 // ----------------------------------------------------------------------------- messages
 /** The list request, or null when the PC did not say it can manage apps (older PC apps). */

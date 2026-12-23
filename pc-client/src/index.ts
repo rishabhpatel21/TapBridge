@@ -43,6 +43,7 @@ import {
   actionGroup,
   isActionEnabled,
   isAppsEnabled,
+  isWindowsEnabled,
   listEnabledActions,
   runSystemAction
 } from './systemActions';
@@ -78,6 +79,8 @@ import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
 import { AppWindows, createAppWindows } from './appWindows';
+import { WindowPlacement, createWindowPlacement } from './windowPlacement';
+import type { PlaceResult } from './placementTypes';
 import {
   IDENTIFY_BUSY_MESSAGE,
   IDENTIFY_COOLDOWN_MS,
@@ -209,6 +212,7 @@ export type TapBridgeServerOptions = {
   volumeControl?: { get(): Promise<VolumeResult>; set(level: number): Promise<VolumeResult> };
   mediaControl?: MediaControl;
   appWindows?: AppWindows;
+  windowPlacement?: WindowPlacement;
   obsController?: ObsController;
   host?: string;
   port?: number;
@@ -335,7 +339,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       media: isActionEnabled('media.play_pause', systemActionsConfig),
       volume: isActionEnabled('volume.up', systemActionsConfig),
       power: isActionEnabled('system.lock', systemActionsConfig),
-      apps: isAppsEnabled(systemActionsConfig)
+      apps: isAppsEnabled(systemActionsConfig),
+      windows: isWindowsEnabled(systemActionsConfig)
     },
     maxConnectionsPerDevice: security.maxConnectionsPerDevice ?? 3,
     maxGlobalConnections: security.maxGlobalConnections ?? 24,
@@ -514,6 +519,9 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         (await getDiscoveredApps(false)).map(({ id, name, target }) => ({ id, name, target })),
       isClosingEnabled: () => isAppsEnabled(systemActionsConfig)
     });
+  const windowPlacement =
+    options.windowPlacement ??
+    createWindowPlacement({ isMovingEnabled: () => isWindowsEnabled(systemActionsConfig) });
   const canManageApps =
     options.canManageApps ?? (options.appWindows !== undefined || process.platform === 'win32');
 
@@ -600,6 +608,32 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 
   const isSocketAllowed = (socket: WebSocket) =>
     socket.readyState === WebSocket.OPEN && authMiddleware.isAuthenticated(socket);
+
+  /**
+   * Launches from one connection start in the order they arrived. A launch that has to wait for
+   * the move helper must not be overtaken by a plain launch behind it. A launch with nothing
+   * before it gets `before: null` and does not wait at all.
+   */
+  type LaunchQueue = { tail: Promise<void>; pending: number };
+  const launchQueues = new WeakMap<WebSocket, LaunchQueue>();
+  const enterLaunchQueue = (socket: WebSocket) => {
+    const queue = launchQueues.get(socket) ?? { tail: Promise.resolve(), pending: 0 };
+    launchQueues.set(socket, queue);
+    const before = queue.pending > 0 ? queue.tail : null;
+    let finish!: () => void;
+    queue.tail = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    queue.pending += 1;
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      queue.pending -= 1;
+      finish();
+    };
+    return { before, release };
+  };
 
   type ObsClientMessage = Extract<ClientMessage, { type: 'obs.state' | 'obs.action' }>;
 
@@ -1025,7 +1059,13 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             payload: {
               ids,
               ...(canManageApps
-                ? { manage: { close: isAppsEnabled(systemActionsConfig), screens: true as const } }
+                ? {
+                    manage: {
+                      close: isAppsEnabled(systemActionsConfig),
+                      screens: true as const,
+                      move: isWindowsEnabled(systemActionsConfig)
+                    }
+                  }
                 : {})
             }
           });
@@ -1047,7 +1087,12 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             return;
           sendMessage(socket, {
             type: 'running.apps',
-            payload: { apps, close: isAppsEnabled(systemActionsConfig), screens }
+            payload: {
+              apps,
+              close: isAppsEnabled(systemActionsConfig),
+              move: isWindowsEnabled(systemActionsConfig),
+              screens
+            }
           });
         } catch {
           if (!quiet) log('Failed to list open apps');
@@ -1245,64 +1290,110 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       }
 
       if (message.type === 'launch') {
-        const discoveredApps = await getDiscoveredApps(false);
-        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
-          sendError(
-            socket,
-            'Unauthorized: device authentication revoked or expired',
-            'unauthorized'
-          );
-          socket.close(1008, 'Unauthorized');
-          return;
-        }
-        const resolution = resolveLauncher(message, { config, discoveredApps });
-        if (!resolution.ok) {
-          sendError(socket, resolution.error, 'launcher_rejected');
-          if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
-          return;
-        }
-        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
-          sendError(
-            socket,
-            'Unauthorized: device authentication revoked or expired',
-            'unauthorized'
-          );
-          socket.close(1008, 'Unauthorized');
-          return;
-        }
+        const turn = enterLaunchQueue(socket);
+        try {
+          if (turn.before) {
+            await turn.before;
+            if (!isSocketAllowed(socket)) {
+              sendError(
+                socket,
+                'Unauthorized: device authentication revoked or expired',
+                'unauthorized'
+              );
+              socket.close(1008, 'Unauthorized');
+              return;
+            }
+          }
+          const discoveredApps = await getDiscoveredApps(false);
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
+            sendError(
+              socket,
+              'Unauthorized: device authentication revoked or expired',
+              'unauthorized'
+            );
+            socket.close(1008, 'Unauthorized');
+            return;
+          }
+          const resolution = resolveLauncher(message, { config, discoveredApps });
+          if (!resolution.ok) {
+            sendError(socket, resolution.error, 'launcher_rejected');
+            if (authMiddleware.recordInvalid(socket)) socket.close(1008, 'Policy violation');
+            return;
+          }
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
+            sendError(
+              socket,
+              'Unauthorized: device authentication revoked or expired',
+              'unauthorized'
+            );
+            socket.close(1008, 'Unauthorized');
+            return;
+          }
 
-        const result = await executeFn(resolution.launcher);
-        if (socket.readyState !== WebSocket.OPEN) return;
-
-        if (result.status === 'failed') {
-          if (!quiet)
-            logger.warn('launch', 'Launch failed', {
-              app: resolution.launcher.name,
-              reason: result.message
+          const { place } = message.payload;
+          const launcher = resolution.launcher;
+          let result: LaunchResult;
+          let placed: Promise<PlaceResult | null> | null = null;
+          if (place) {
+            const run = windowPlacement.run({
+              launcher,
+              place,
+              owner: `${authCtx?.deviceId ?? ''}:${message.payload.id ?? launcher.id}`,
+              execute: () => executeFn(launcher),
+              isAllowed: () => isSocketAllowed(socket)
             });
-          pushActivity('launch', `Failed to launch ${resolution.launcher.name}`, {
+            placed = run.placed;
+            result = await run.launched;
+          } else {
+            result = await executeFn(launcher);
+          }
+          if (socket.readyState !== WebSocket.OPEN) return;
+
+          if (result.status === 'failed') {
+            if (!quiet)
+              logger.warn('launch', 'Launch failed', {
+                app: resolution.launcher.name,
+                reason: result.message
+              });
+            pushActivity('launch', `Failed to launch ${resolution.launcher.name}`, {
+              deviceId: authCtx?.deviceId,
+              outcome: 'failed'
+            });
+            emitDesktopState();
+            sendError(socket, result.message, result.code ?? 'launch_failed');
+            return;
+          }
+
+          pushActivity('launch', `Launched ${resolution.launcher.name}`, {
             deviceId: authCtx?.deviceId,
-            outcome: 'failed'
+            outcome: 'ok'
           });
           emitDesktopState();
-          sendError(socket, result.message, result.code ?? 'launch_failed');
-          return;
+
+          sendMessage(socket, {
+            type: 'status',
+            payload: {
+              ok: true,
+              launchStatus: result.status,
+              message: result.message
+            }
+          });
+          // The move is told apart from the launch, which never waits for it.
+          void placed?.then((outcome) => {
+            if (!outcome || !isSocketAllowed(socket)) return;
+            sendMessage(socket, {
+              type: 'place.result',
+              payload: {
+                id: message.payload.id ?? launcher.id,
+                ok: outcome.ok,
+                ...(outcome.code ? { code: outcome.code } : {}),
+                message: outcome.message
+              }
+            });
+          });
+        } finally {
+          turn.release();
         }
-
-        pushActivity('launch', `Launched ${resolution.launcher.name}`, {
-          deviceId: authCtx?.deviceId,
-          outcome: 'ok'
-        });
-        emitDesktopState();
-
-        sendMessage(socket, {
-          type: 'status',
-          payload: {
-            ok: true,
-            launchStatus: result.status,
-            message: result.message
-          }
-        });
       }
     });
 
@@ -1610,6 +1701,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     new Promise<void>((resolve) => {
       pairingManager.dispose();
       obsController.close();
+      windowPlacement.dispose();
       activityStore.flush();
       if (refreshTimer) {
         clearInterval(refreshTimer);

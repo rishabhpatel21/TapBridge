@@ -14,10 +14,17 @@ import {
   buildScreenRows,
   screensSubtitle
 } from '../services/screens';
+import {
+  missingNotice,
+  missingRowDetail,
+  missingRowTitle,
+  missingSubtitle,
+  type MissingScreen
+} from '../services/placements';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
-import { neuRaisedStyle } from '../theme/shadow';
+import { neuInsetStyle, neuRaisedStyle } from '../theme/shadow';
 
 const SIDE_PADDING = 24;
 const DIALOG_WIDTH = 700;
@@ -31,6 +38,9 @@ const ROW_GAP = 10;
 const TILE_SIZE = 32;
 const TILE_RADIUS = 10;
 const CLOSE_SIZE = 40;
+const NOTICE_HEIGHT = 64;
+const NOTICE_RADIUS = 16;
+const NOTICE_BADGE = 24;
 const HIT_SLOP = { top: 2, bottom: 2, left: 2, right: 2 };
 const HANDLE_WIDTH = 48;
 const HANDLE_HEIGHT = 5;
@@ -48,6 +58,10 @@ type Props = {
   pcName: string;
   /** An icon for an id from the PC's app list (a row's appId). */
   iconFor: (id: string) => IconSpec | null;
+  /** Screens a scene uses that the PC does not list now. */
+  missing?: readonly MissingScreen[];
+  /** The apps set to each missing screen, by screen id. */
+  appNamesByScreen?: ReadonlyMap<string, readonly string[]>;
 };
 
 /**
@@ -55,12 +69,29 @@ type Props = {
  * number on each of them for a few seconds, and one row per screen. It sits above the running
  * apps pop-up, which is another AnimatedModal.
  */
-export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor }: Props) => {
+const NO_MISSING: readonly MissingScreen[] = [];
+const NO_NAMES: ReadonlyMap<string, readonly string[]> = new Map();
+
+export const ScreensSheet = ({
+  visible,
+  onClose,
+  screens,
+  apps,
+  pcName,
+  iconFor,
+  missing = NO_MISSING,
+  appNamesByScreen = NO_NAMES
+}: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { landscape, height, insetTop } = useScreenLayout();
   const { waiting, disabled, notice, identify } = useScreensIdentify(visible);
   const rows = useMemo(() => buildScreenRows(screens, apps), [screens, apps]);
+  const mainNumber = (screens.find((screen) => screen.main) ?? screens[0])?.number ?? 1;
+  const missingInfo = useMemo(
+    () => missingNotice(missing, appNamesByScreen, mainNumber),
+    [missing, appNamesByScreen, mainNumber]
+  );
   const panelMaxHeight = Math.max(240, height - insetTop - spacing.lg);
 
   // The failure message takes the place of the Identify note: same spot, same small text, and room
@@ -101,6 +132,28 @@ export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor 
     </View>
   );
 
+  const noticeBox = missingInfo ? (
+    <View
+      style={styles.noticeBox}
+      accessible
+      accessibilityLabel={`${missingInfo.title}. ${missingInfo.text}`}
+    >
+      <View style={styles.noticeBadge}>
+        <Text style={styles.noticeBang} maxFontSizeMultiplier={1}>
+          !
+        </Text>
+      </View>
+      <View style={styles.noticeText}>
+        <Text style={styles.noticeTitle} numberOfLines={1}>
+          {missingInfo.title}
+        </Text>
+        <Text style={styles.noticeBody} numberOfLines={2}>
+          {missingInfo.text}
+        </Text>
+      </View>
+    </View>
+  ) : null;
+
   const list = (
     <ScrollView
       style={styles.listScroll}
@@ -135,6 +188,29 @@ export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor 
           </View>
         </View>
       ))}
+      {missing.map((entry) => (
+        <View
+          key={entry.id}
+          style={[styles.row, styles.rowMissing]}
+          accessible
+          accessibilityRole="text"
+          accessibilityLabel={`${missingRowTitle(entry)}. ${missingRowDetail(entry)}`}
+        >
+          <View style={[styles.tile, styles.tileMissing]}>
+            <Text style={styles.tileNumberMissing} maxFontSizeMultiplier={1.2}>
+              {entry.number}
+            </Text>
+          </View>
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle} numberOfLines={1}>
+              {missingRowTitle(entry)}
+            </Text>
+            <Text style={styles.rowDetail} numberOfLines={1}>
+              {missingRowDetail(entry)}
+            </Text>
+          </View>
+        </View>
+      ))}
     </ScrollView>
   );
 
@@ -144,7 +220,11 @@ export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor 
         <Text style={styles.title} accessibilityRole="header">
           Your PC&apos;s screens
         </Text>
-        <Text style={styles.subtitle}>{screensSubtitle(screens.length, pcName)}</Text>
+        <Text style={styles.subtitle}>
+          {missing.length > 0
+            ? missingSubtitle(screens.length, screens.length + missing.length)
+            : screensSubtitle(screens.length, pcName)}
+        </Text>
       </View>
       <Pressable
         style={styles.closeButton}
@@ -183,10 +263,12 @@ export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor 
                 apps={apps}
                 iconFor={iconFor}
                 height={MAP_HEIGHT_LANDSCAPE}
+                missing={missing}
               />
               {identifyButton}
             </View>
             <View style={styles.rightColumn}>
+              {noticeBox}
               <Text style={styles.sectionLabel}>SCREENS</Text>
               {list}
               {footer(IDENTIFY_NOTE_SHORT, false)}
@@ -199,7 +281,9 @@ export const ScreensSheet = ({ visible, onClose, screens, apps, pcName, iconFor 
               apps={apps}
               iconFor={iconFor}
               height={MAP_HEIGHT_PORTRAIT}
+              missing={missing}
             />
+            {noticeBox}
             {identifyButton}
             <Text style={styles.sectionLabel}>SCREENS</Text>
             {list}
@@ -299,6 +383,31 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center'
     },
     tileNumber: { fontFamily: fontFamily.bold, fontSize: 16, color: colors.onAccent },
+    noticeBox: {
+      minHeight: NOTICE_HEIGHT,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.sm,
+      borderRadius: NOTICE_RADIUS,
+      borderWidth: 1,
+      borderColor: colors.accent
+    },
+    noticeBadge: {
+      width: NOTICE_BADGE,
+      height: NOTICE_BADGE,
+      borderRadius: NOTICE_BADGE / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.accent
+    },
+    noticeBang: { fontFamily: fontFamily.bold, fontSize: 14, color: colors.onAccent },
+    noticeText: { flex: 1, gap: 1 },
+    noticeTitle: { fontFamily: fontFamily.semibold, fontSize: 13, color: colors.textPrimary },
+    noticeBody: { fontFamily: fontFamily.medium, fontSize: 11, color: colors.textSecondary },
+    rowMissing: { opacity: 0.6, ...neuInsetStyle(colors) },
+    tileMissing: { backgroundColor: colors.outline },
+    tileNumberMissing: { fontFamily: fontFamily.bold, fontSize: 16, color: colors.textSecondary },
     rowText: { flex: 1, gap: 1 },
     rowTitle: { fontFamily: fontFamily.semibold, fontSize: 14, color: colors.textPrimary },
     rowDetail: { fontFamily: fontFamily.medium, fontSize: 11, color: colors.textSecondary }

@@ -1,22 +1,36 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Animated, LayoutChangeEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import {
+  GestureDetector,
+  useCompetingGestures,
+  usePanGesture,
+  useTapGesture
+} from 'react-native-gesture-handler';
 import type { LauncherItem } from '../types/launcher';
 import { dragTargetIndex, fitsDragHint } from '../services/scenes';
+import { STRIP_HINT_WIDTH_PX, stripHint, stripLabel } from '../services/placements';
 import { Icon } from './Icon';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
-import { typography } from '../theme/typography';
+import { fontFamily, typography } from '../theme/typography';
 import { neuInsetStyle } from '../theme/shadow';
 
 const STRIP_HEIGHT_PX = 64;
 const COMPACT_STRIP_HEIGHT_PX = 56;
-const HINT_WIDTH_PX = 96;
+const HINT_WIDTH_PX = STRIP_HINT_WIDTH_PX;
 const ICON_SIZE_PX = 40;
 const SEPARATOR_WIDTH_PX = 20;
 const STRIDE_PX = ICON_SIZE_PX + SEPARATOR_WIDTH_PX;
 const DRAG_HOLD_MS = 200;
+/** A press shorter than the drag hold is a tap. */
+const TAP_MAX_MS = DRAG_HOLD_MS;
+const BADGE_SIZE_PX = 18;
+const BADGE_OUTSET_PX = 5;
+const BADGE_VERTICAL_ROOM_PX = BADGE_OUTSET_PX + 1;
+
+/** The screen an app opens on, as the strip shows it. */
+export type StripBadge = { number: number; missing: boolean };
 
 type Props = {
   /** Picked tiles in the order they open. */
@@ -25,6 +39,11 @@ type Props = {
   /** Shorter strip for small landscape screens. */
   compact?: boolean;
   onMove: (from: number, to: number) => void;
+  /** The screen chosen for each app, by tile id. */
+  badges?: ReadonlyMap<string, StripBadge>;
+  /** Whether tapping an app may open the screen picker. */
+  canPick?: boolean;
+  onPick?: (item: LauncherItem) => void;
 };
 
 type StepProps = {
@@ -33,9 +52,21 @@ type StepProps = {
   count: number;
   onMove: (from: number, to: number) => void;
   onDragActive: (active: boolean) => void;
+  badge?: StripBadge;
+  canPick: boolean;
+  onPick?: (item: LauncherItem) => void;
 };
 
-const StripStep = ({ item, index, count, onMove, onDragActive }: StepProps) => {
+const StripStep = ({
+  item,
+  index,
+  count,
+  onMove,
+  onDragActive,
+  badge,
+  canPick,
+  onPick
+}: StepProps) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const offset = useRef(new Animated.Value(0)).current;
@@ -62,7 +93,16 @@ const StripStep = ({ item, index, count, onMove, onDragActive }: StepProps) => {
     }
   });
 
+  const tap = useTapGesture({
+    runOnJS: true,
+    enabled: canPick,
+    maxDuration: TAP_MAX_MS,
+    onActivate: () => onPick?.(item)
+  });
+  const gesture = useCompetingGestures(pan, tap);
+
   const actions = [
+    ...(canPick ? [{ name: 'activate', label: 'Choose a screen' }] : []),
     ...(index > 0 ? [{ name: 'moveEarlier', label: 'Move earlier' }] : []),
     ...(index < count - 1 ? [{ name: 'moveLater', label: 'Move later' }] : [])
   ];
@@ -74,7 +114,7 @@ const StripStep = ({ item, index, count, onMove, onDragActive }: StepProps) => {
           <Ionicons name="chevron-forward" size={14} color={colors.textSecondary} />
         </View>
       ) : null}
-      <GestureDetector gesture={pan}>
+      <GestureDetector gesture={gesture}>
         <Animated.View
           style={[
             styles.icon,
@@ -85,14 +125,25 @@ const StripStep = ({ item, index, count, onMove, onDragActive }: StepProps) => {
           ]}
           accessible
           accessibilityRole="adjustable"
-          accessibilityLabel={`${item.name}, step ${index + 1} of ${count}`}
+          accessibilityLabel={stripLabel(item.name, index, count, badge ? badge.number : null)}
           accessibilityActions={actions}
           onAccessibilityAction={(event) => {
+            if (event.nativeEvent.actionName === 'activate') onPick?.(item);
             if (event.nativeEvent.actionName === 'moveEarlier') onMove(index, index - 1);
             if (event.nativeEvent.actionName === 'moveLater') onMove(index, index + 1);
           }}
         >
           <Icon icon={item.icon} size={ICON_SIZE_PX} />
+          {badge ? (
+            <View style={[styles.badge, badge.missing && styles.badgeMissing]}>
+              <Text
+                style={[styles.badgeText, badge.missing && styles.badgeTextMissing]}
+                maxFontSizeMultiplier={1}
+              >
+                {badge.number}
+              </Text>
+            </View>
+          ) : null}
         </Animated.View>
       </GestureDetector>
     </View>
@@ -100,7 +151,15 @@ const StripStep = ({ item, index, count, onMove, onDragActive }: StepProps) => {
 };
 
 /** Inset strip showing the picked apps in opening order. Long press an icon and drag to reorder. */
-export const SceneOrderStrip = ({ picked, emptyHint, compact = false, onMove }: Props) => {
+export const SceneOrderStrip = ({
+  picked,
+  emptyHint,
+  compact = false,
+  onMove,
+  badges,
+  canPick = false,
+  onPick
+}: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [dragActive, setDragActive] = useState(false);
@@ -138,10 +197,17 @@ export const SceneOrderStrip = ({ picked, emptyHint, compact = false, onMove }: 
                 count={picked.length}
                 onMove={onMove}
                 onDragActive={setDragActive}
+                badge={badges?.get(item.id)}
+                canPick={canPick}
+                onPick={onPick}
               />
             ))}
           </ScrollView>
-          {showHint ? <Text style={styles.dragHint}>Drag to reorder</Text> : null}
+          {showHint ? (
+            <Text style={styles.dragHint} numberOfLines={2}>
+              {stripHint(canPick, (badges?.size ?? 0) > 0)}
+            </Text>
+          ) : null}
         </>
       )}
     </View>
@@ -158,10 +224,35 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       overflow: 'hidden'
     },
     stripCompact: { height: COMPACT_STRIP_HEIGHT_PX },
-    row: { alignItems: 'center', paddingHorizontal: spacing.md },
+    row: {
+      alignItems: 'center',
+      paddingHorizontal: spacing.md,
+      paddingVertical: BADGE_VERTICAL_ROOM_PX
+    },
     rowWithHint: { paddingRight: HINT_WIDTH_PX + spacing.md },
     step: { flexDirection: 'row', alignItems: 'center' },
     separator: { width: SEPARATOR_WIDTH_PX, alignItems: 'center' },
+    badge: {
+      position: 'absolute',
+      right: -BADGE_OUTSET_PX,
+      bottom: -BADGE_OUTSET_PX,
+      width: BADGE_SIZE_PX,
+      height: BADGE_SIZE_PX,
+      borderRadius: BADGE_SIZE_PX / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.textPrimary,
+      borderWidth: 2,
+      borderColor: colors.panel
+    },
+    badgeMissing: {
+      backgroundColor: colors.panel,
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: colors.danger
+    },
+    badgeText: { fontFamily: fontFamily.bold, fontSize: 10, color: colors.panel },
+    badgeTextMissing: { color: colors.danger },
     icon: {
       width: ICON_SIZE_PX,
       height: ICON_SIZE_PX,
@@ -173,6 +264,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       ...typography.caption,
       color: colors.textSecondary,
       position: 'absolute',
-      right: spacing.md
+      right: spacing.md,
+      textAlign: 'right'
     }
   });

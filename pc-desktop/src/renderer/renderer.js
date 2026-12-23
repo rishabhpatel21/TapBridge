@@ -734,11 +734,13 @@ const renderState = (state) => {
     media: true,
     volume: true,
     power: false,
-    apps: false
+    apps: false,
+    windows: false
   };
   el('setting-actions-media').checked = Boolean(actions.media && actions.volume);
   el('setting-actions-power').checked = Boolean(actions.power);
   el('setting-actions-apps').checked = Boolean(actions.apps);
+  el('setting-actions-windows').checked = Boolean(actions.windows);
   obsSettings.receive(settings.obs);
   el('setting-pairing-ttl').value = String(settings.pairingTtlMs || 120000);
   el('setting-dev-insecure').checked = isDevInsecure;
@@ -931,6 +933,14 @@ el('setting-actions-apps').addEventListener('change', async (e) => {
   const res = await window.tapbridge.updateSettings({ systemActions: { apps: on } });
   el('settings-feedback').textContent = res.ok
     ? `Close apps turned ${on ? 'on' : 'off'}.`
+    : res.error || 'Update failed';
+});
+
+el('setting-actions-windows').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  const res = await window.tapbridge.updateSettings({ systemActions: { windows: on } });
+  el('settings-feedback').textContent = res.ok
+    ? `Move windows turned ${on ? 'on' : 'off'}.`
     : res.error || 'Update failed';
 });
 

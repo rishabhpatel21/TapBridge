@@ -68,7 +68,13 @@ export type DesktopStatePayload = {
     transportMode: 'wss' | 'ws-dev';
     pairingEnabled: boolean;
     pairingTtlMs: number;
-    systemActions: { media: boolean; volume: boolean; power: boolean; apps: boolean };
+    systemActions: {
+      media: boolean;
+      volume: boolean;
+      power: boolean;
+      apps: boolean;
+      windows: boolean;
+    };
     obs: { enabled: boolean; port: number; hasPassword: boolean };
     maxConnectionsPerDevice: number;
     maxGlobalConnections: number;

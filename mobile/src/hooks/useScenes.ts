@@ -7,10 +7,12 @@ import {
   SceneResult,
   addScene,
   parseStoredScenes,
+  refreshScenesPlacements,
   removeItemFromScenes,
   removeScene,
   updateScene
 } from '../services/scenes';
+import type { Screen } from '../types/ws';
 import { createId } from '../utils/id';
 
 export type SceneActions = {
@@ -21,6 +23,8 @@ export type SceneActions = {
   removeScene: (id: string) => Promise<void>;
   /** Takes a deleted tile out of every scene. */
   forgetItem: (itemId: string) => Promise<void>;
+  /** Brings every scene's remembered screen numbers and sizes up to date; saves once, if needed. */
+  refreshPlacements: (pcId: string, screens: readonly Screen[]) => Promise<void>;
 };
 
 /** Saved scenes, kept on this phone only. */
@@ -74,5 +78,20 @@ export const useScenes = (): SceneActions => {
     [scenes, persist]
   );
 
-  return { scenes, addScene: add, updateScene: update, removeScene: remove, forgetItem };
+  const refreshPlacements = useCallback(
+    async (pcId: string, screens: readonly Screen[]) => {
+      const next = refreshScenesPlacements(scenes, pcId, screens);
+      if (next !== scenes) await persist(next);
+    },
+    [scenes, persist]
+  );
+
+  return {
+    scenes,
+    addScene: add,
+    updateScene: update,
+    removeScene: remove,
+    forgetItem,
+    refreshPlacements
+  };
 };

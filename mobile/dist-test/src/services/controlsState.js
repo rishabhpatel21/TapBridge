@@ -1,11 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isGroupEnabled = exports.reduceControlsMessage = exports.dropObsState = exports.dropRunningState = exports.INITIAL_CONTROLS_STATE = void 0;
+exports.isGroupEnabled = exports.reduceControlsMessage = exports.dropObsState = exports.dropRunningState = exports.INITIAL_CONTROLS_STATE = exports.MAX_PLACE_RESULTS = void 0;
 const systemActions_1 = require("./systemActions");
 const mediaPlayers_1 = require("./mediaPlayers");
 const runningApps_1 = require("./runningApps");
 const screens_1 = require("./screens");
+const placements_1 = require("./placements");
 const obsState_1 = require("./obsState");
+exports.MAX_PLACE_RESULTS = 24;
 exports.INITIAL_CONTROLS_STATE = {
     enabled: null,
     volume: null,
@@ -20,7 +22,8 @@ exports.INITIAL_CONTROLS_STATE = {
     runningScreens: null,
     screensIdentifyResult: null,
     runningResult: null,
-    runningError: null
+    runningError: null,
+    placeResults: []
 };
 /** What a PC said about open apps belongs to that connection: forget it when it ends. */
 const dropRunningState = (state) => state.runningManage === null &&
@@ -72,13 +75,15 @@ const reduceControlsMessage = (state, msg) => {
         // The list answer names only `close`. What the PC said about screens before must stay.
         const screens = Array.isArray(msg.payload.screens) ? (0, screens_1.parseScreens)(msg.payload.screens) : null;
         const knowsScreens = screens !== null || state.runningManage?.screens === true;
+        const move = typeof msg.payload.move === 'boolean' ? msg.payload.move : state.runningManage?.move;
         return {
             ...state,
             runningApps: (0, runningApps_1.parseRunningApps)(msg.payload.apps),
             runningScreens: screens ?? state.runningScreens,
             runningManage: {
                 close: msg.payload.close === true,
-                ...(knowsScreens ? { screens: true } : {})
+                ...(knowsScreens ? { screens: true } : {}),
+                ...(typeof move === 'boolean' ? { move } : {})
             },
             runningError: null
         };
@@ -86,6 +91,16 @@ const reduceControlsMessage = (state, msg) => {
     if (msg.type === 'screens.identify.result') {
         const result = (0, screens_1.parseIdentifyResult)(msg.payload);
         return result ? { ...state, screensIdentifyResult: result } : state;
+    }
+    if (msg.type === 'place.result') {
+        const result = (0, placements_1.parsePlaceResult)(msg.payload);
+        if (!result)
+            return state;
+        const seq = (state.placeResults[state.placeResults.length - 1]?.seq ?? 0) + 1;
+        return {
+            ...state,
+            placeResults: [...state.placeResults, { seq, info: result }].slice(-exports.MAX_PLACE_RESULTS)
+        };
     }
     if (msg.type === 'running.result') {
         const result = (0, runningApps_1.parseRunningResult)(msg.payload);

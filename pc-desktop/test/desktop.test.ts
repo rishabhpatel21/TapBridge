@@ -258,6 +258,23 @@ test('paired panel, checkboxes, dropdown and tray icons follow the soft UI theme
   assert.ok(fs.existsSync(path.join(dir, 'neuSelect.js')));
 });
 
+test('Settings has a Move windows row right after Close apps, off by default and wired to settings', () => {
+  const root = path.join(__dirname, '..', 'src', 'renderer');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(root, 'renderer.js'), 'utf8');
+  const close = html.indexOf('Close apps');
+  const move = html.indexOf('Move windows');
+  const obs = html.indexOf('OBS Studio');
+  assert.ok(close > 0 && move > close && move < obs, 'Move windows follows Close apps');
+  assert.match(
+    html,
+    /Lets a paired phone move windows to another screen and open scene apps on a\s+chosen screen\. Off until you turn it on\./
+  );
+  assert.match(html, /<input type="checkbox" id="setting-actions-windows" \/>/);
+  assert.match(js, /el\('setting-actions-windows'\)\.checked = Boolean\(actions\.windows\)/);
+  assert.match(js, /systemActions: \{ windows: on \}/);
+});
+
 test('Settings has a Close apps row under Lock and sleep, off by default and wired to settings', () => {
   const root = path.join(__dirname, '..', 'src', 'renderer');
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');

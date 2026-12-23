@@ -155,7 +155,7 @@ type KnownApp = { exePath: string; name: string };
 
 const baseName = (exePath: string): string => path.win32.basename(exePath);
 
-const isExcludedName = (exePath: string): boolean =>
+export const isExcludedName = (exePath: string): boolean =>
   EXCLUDED_PROCESSES.has(normalizeProcessName(baseName(exePath)));
 
 export const opaqueAppId = (exePath: string): string =>

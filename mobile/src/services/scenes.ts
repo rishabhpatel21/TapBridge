@@ -1,5 +1,12 @@
 import type { LauncherItem } from '../types/launcher';
 import { moveItem } from './gridLayout';
+import {
+  parsePlacements,
+  prunePlacements,
+  refreshPlacements,
+  type ScenePlacements
+} from './placements';
+import type { Screen } from '../types/ws';
 
 /**
  * Scenes: a named list of tiles that launch one after another, such as "Stream" opening OBS,
@@ -15,8 +22,20 @@ export const MAX_SCENE_NAME_LENGTH = 20;
 export const SCENE_DELAY_CHOICES_MS = [0, 500, 1000, 3000] as const;
 export const DEFAULT_SCENE_DELAY_MS = 1000;
 
-export type Scene = { id: string; name: string; itemIds: string[]; delayMs: number };
-export type SceneDraft = { name: string; itemIds: string[]; delayMs: number };
+export type Scene = {
+  id: string;
+  name: string;
+  itemIds: string[];
+  delayMs: number;
+  /** Where each app opens, per PC. Absent when no app has a screen. */
+  placements?: ScenePlacements;
+};
+export type SceneDraft = {
+  name: string;
+  itemIds: string[];
+  delayMs: number;
+  placements?: ScenePlacements;
+};
 
 export type SceneResult = { ok: true; scenes: Scene[] } | { ok: false; error: string };
 
@@ -51,7 +70,15 @@ export const validateScene = (scene: unknown): Scene => {
   ) {
     throw new Error(`Wait must be 0 to ${MAX_SCENE_DELAY_MS} ms`);
   }
-  return { id, name: cleaned, itemIds: [...new Set(itemIds as string[])], delayMs };
+  const uniqueIds = [...new Set(itemIds as string[])];
+  const placements = parsePlacements(scene.placements, uniqueIds);
+  return {
+    id,
+    name: cleaned,
+    itemIds: uniqueIds,
+    delayMs,
+    ...(placements ? { placements } : {})
+  };
 };
 
 export type SceneRunPlan = {
@@ -223,7 +250,10 @@ export const removeItemFromScenes = (scenes: readonly Scene[], itemId: string): 
   scenes.flatMap((scene) => {
     if (!scene.itemIds.includes(itemId)) return [scene];
     const itemIds = scene.itemIds.filter((id) => id !== itemId);
-    return itemIds.length > 0 ? [{ ...scene, itemIds }] : [];
+    if (itemIds.length === 0) return [];
+    const { placements: _old, ...rest } = scene;
+    const placements = prunePlacements(scene.placements, itemIds);
+    return [{ ...rest, itemIds, ...(placements ? { placements } : {}) }];
   });
 
 /** Slot a dragged strip icon lands in after moving `translation` px sideways, clamped to the list. */
@@ -261,4 +291,23 @@ export const fitsDragHint = (layout: StripHintLayout): boolean => {
   if (count < 2 || stripWidth <= 0) return false;
   const icons = count * iconSize + (count - 1) * separator;
   return stripWidth >= edgePadding + icons + hintWidth + edgePadding;
+};
+
+/**
+ * Updates the remembered screen numbers and sizes of every scene from the PC's list. Returns the
+ * very same array when nothing changed, so nothing is saved for nothing.
+ */
+export const refreshScenesPlacements = (
+  scenes: Scene[],
+  pcId: string,
+  screens: readonly Screen[]
+): Scene[] => {
+  let changed = false;
+  const next = scenes.map((scene) => {
+    const placements = refreshPlacements(scene.placements, pcId, screens);
+    if (placements === scene.placements || !placements) return scene;
+    changed = true;
+    return { ...scene, placements };
+  });
+  return changed ? next : scenes;
 };
