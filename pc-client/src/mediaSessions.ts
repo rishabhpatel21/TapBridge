@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import { createMediaHelper, type MediaHelper, type MediaHelperAnswer } from './mediaHelper';
 
 /**
  * Per-player media control. Lists what is playing on the PC (Spotify, a browser tab on YouTube,
@@ -47,13 +48,6 @@ const MICROSECONDS_PER_SECOND = 1_000_000;
 export const MAX_ARTWORK_LENGTH = 200_000;
 const MAX_ARTWORK_URL_LENGTH = 400;
 const DATA_IMAGE_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
-/** Env var that carries the chosen player id into the Windows script. */
-export const PLAYER_ID_ENV = 'TAPBRIDGE_PLAYER_ID';
-export const COMMAND_ENV = 'TAPBRIDGE_MEDIA_COMMAND';
-export const SEEK_ENV = 'TAPBRIDGE_SEEK_SEC';
-/** Windows timeline positions are in 100-nanosecond ticks. */
-const WINDOWS_TICKS_PER_SECOND = 10_000_000;
-
 export const isMediaCommand = (value: unknown): value is MediaCommand =>
   typeof value === 'string' && (MEDIA_COMMANDS as readonly string[]).includes(value);
 
@@ -151,130 +145,7 @@ export const parsePlayersJson = (output: string): MediaPlayer[] => {
 export const pickCurrentPlayer = (players: readonly MediaPlayer[]): MediaPlayer | null =>
   players.find((player) => player.state === 'playing') ?? players[0] ?? null;
 
-// ---------------------------------------------------------------- Windows (SMTC)
-
-const WINDOWS_PRELUDE = `
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-  $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
-  $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
-function Wait-Op($op, $type) {
-  $task = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
-  $task.Wait(-1) | Out-Null
-  $task.Result
-}
-[void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
-[void][Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType=WindowsRuntime]
-[void][Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
-$manager = Wait-Op ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
-`;
-
-/** Largest cover image read from a session, in bytes. Base64 adds a third on top. */
-const WINDOWS_MAX_ARTWORK_BYTES = 150_000;
-
-const WINDOWS_LIST_BODY = `
-$rows = @()
-foreach ($s in $manager.GetSessions()) {
-  $props = Wait-Op ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-  $state = $s.GetPlaybackInfo().PlaybackStatus.ToString()
-  $pos = $null
-  $dur = $null
-  try {
-    $t = $s.GetTimelineProperties()
-    $dur = [math]::Round(($t.EndTime - $t.StartTime).TotalSeconds, 1)
-    $pos = [math]::Round(($t.Position - $t.StartTime).TotalSeconds, 1)
-    if ($state -eq 'Playing') {
-      $pos += [math]::Round(([DateTimeOffset]::UtcNow - $t.LastUpdatedTime).TotalSeconds, 1)
-    }
-    if ($dur -gt 0 -and $pos -gt $dur) { $pos = $dur }
-    if ($pos -lt 0) { $pos = 0 }
-  } catch { $pos = $null; $dur = $null }
-  $art = ''
-  try {
-    if ($null -ne $props.Thumbnail) {
-      $stream = Wait-Op ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
-      if ($stream.Size -gt 0 -and $stream.Size -le ${WINDOWS_MAX_ARTWORK_BYTES}) {
-        $reader = New-Object Windows.Storage.Streams.DataReader($stream)
-        [void](Wait-Op ($reader.LoadAsync([uint32]$stream.Size)) ([uint32]))
-        $bytes = New-Object byte[] ([int]$stream.Size)
-        $reader.ReadBytes($bytes)
-        $mime = $stream.ContentType
-        if ($mime -notmatch '^image/(png|jpeg|webp)$') { $mime = 'image/jpeg' }
-        $art = 'data:' + $mime + ';base64,' + [Convert]::ToBase64String($bytes)
-      }
-    }
-  } catch { $art = '' }
-  $rows += [pscustomobject]@{
-    id = $s.SourceAppUserModelId
-    app = ''
-    title = $props.Title
-    artist = $props.Artist
-    state = $state
-    positionSec = $pos
-    durationSec = $dur
-    artwork = $art
-  }
-}
-ConvertTo-Json -InputObject @($rows) -Compress
-`;
-
-const WINDOWS_CONTROL_BODY = `
-$wanted = $env:${PLAYER_ID_ENV}
-$command = $env:${COMMAND_ENV}
-$target = $null
-foreach ($s in $manager.GetSessions()) { if ($s.SourceAppUserModelId -ceq $wanted) { $target = $s } }
-if ($null -eq $target) { Write-Output 'not_found'; exit 0 }
-$ok = switch ($command) {
-  'play_pause' { Wait-Op ($target.TryTogglePlayPauseAsync()) ([bool]) }
-  'play' { Wait-Op ($target.TryPlayAsync()) ([bool]) }
-  'pause' { Wait-Op ($target.TryPauseAsync()) ([bool]) }
-  'next' { Wait-Op ($target.TrySkipNextAsync()) ([bool]) }
-  'previous' { Wait-Op ($target.TrySkipPreviousAsync()) ([bool]) }
-}
-if ($ok) { Write-Output 'ok' } else { Write-Output 'failed' }
-`;
-
-const WINDOWS_SEEK_BODY = `
-$wanted = $env:${PLAYER_ID_ENV}
-$seconds = [double]$env:${SEEK_ENV}
-$target = $null
-foreach ($s in $manager.GetSessions()) { if ($s.SourceAppUserModelId -ceq $wanted) { $target = $s } }
-if ($null -eq $target) { Write-Output 'not_found'; exit 0 }
-$ticks = [long]($seconds * ${WINDOWS_TICKS_PER_SECOND})
-$ok = Wait-Op ($target.TryChangePlaybackPositionAsync($ticks)) ([bool])
-if ($ok) { Write-Output 'ok' } else { Write-Output 'failed' }
-`;
-
-/** Pause before listing so the player has time to report its new state. */
-const WINDOWS_SETTLE_MS = 300;
-
-/**
- * Control one player, then print its status line followed by the refreshed list as JSON. This is
- * one PowerShell start instead of three (check, control, list), which is most of the delay the
- * phone shows between a tap and the button changing.
- */
-const WINDOWS_CONTROL_AND_LIST_BODY = `${WINDOWS_CONTROL_BODY}
-Start-Sleep -Milliseconds ${WINDOWS_SETTLE_MS}
-${WINDOWS_LIST_BODY}`;
-
-const WINDOWS_SEEK_AND_LIST_BODY = `${WINDOWS_SEEK_BODY}
-Start-Sleep -Milliseconds ${WINDOWS_SETTLE_MS}
-${WINDOWS_LIST_BODY}`;
-
 export type MediaCommandSpec = { file: string; args: string[]; env?: Record<string, string> };
-
-const encodedPowershell = (body: string, env?: Record<string, string>): MediaCommandSpec => ({
-  file: 'powershell.exe',
-  args: [
-    '-NoProfile',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-EncodedCommand',
-    Buffer.from(WINDOWS_PRELUDE + body, 'utf16le').toString('base64')
-  ],
-  env
-});
 
 // ---------------------------------------------------------------- macOS (Spotify and Music)
 
@@ -356,7 +227,6 @@ export const parseDarwinOutput = (output: string): MediaPlayer[] => {
 };
 
 export const buildListCommand = (platform: NodeJS.Platform): MediaCommandSpec | null => {
-  if (platform === 'win32') return encodedPowershell(WINDOWS_LIST_BODY);
   if (platform === 'linux') {
     return {
       file: 'playerctl',
@@ -378,12 +248,6 @@ export const buildControlCommand = (
   command: MediaCommand
 ): MediaCommandSpec | null => {
   if (!isValidPlayerId(playerId)) return null;
-  if (platform === 'win32') {
-    return encodedPowershell(WINDOWS_CONTROL_AND_LIST_BODY, {
-      [PLAYER_ID_ENV]: playerId,
-      [COMMAND_ENV]: command
-    });
-  }
   if (platform === 'linux') {
     // The id goes to playerctl as an argument, so it must not look like an option.
     if (!LINUX_PLAYER_ID_PATTERN.test(playerId)) return null;
@@ -414,12 +278,6 @@ export const buildSeekCommand = (
   positionSec: number
 ): MediaCommandSpec | null => {
   if (!isValidPlayerId(playerId) || !isValidSeekPosition(positionSec)) return null;
-  if (platform === 'win32') {
-    return encodedPowershell(WINDOWS_SEEK_AND_LIST_BODY, {
-      [PLAYER_ID_ENV]: playerId,
-      [SEEK_ENV]: String(positionSec)
-    });
-  }
   if (platform === 'linux') {
     if (!LINUX_PLAYER_ID_PATTERN.test(playerId)) return null;
     return { file: 'playerctl', args: ['--player', playerId, 'position', String(positionSec)] };
@@ -467,6 +325,8 @@ export type MediaDeps = {
   platform?: NodeJS.Platform;
   execFileFn?: typeof execFile;
   timeoutMs?: number;
+  /** Windows only: the long-lived PowerShell helper. Without it, Windows calls fail. */
+  windowsHelper?: MediaHelper;
   onFailure?: (info: { operation: 'list' | 'control'; detail: string }) => void;
 };
 
@@ -503,18 +363,38 @@ const failureDetail = (error: unknown): string => {
   return (err.stderr?.trim() || err.message || 'unknown error').slice(0, 300);
 };
 
+/** Windows goes through the long-lived helper; the other systems run one command per call. */
+const isSupported = (platform: NodeJS.Platform): boolean =>
+  platform === 'win32' || buildListCommand(platform) !== null;
+
+/** Only a media control that owns a helper may run Windows calls; a bare call has none. */
+const windowsHelperFor = (deps: MediaDeps): MediaHelper => {
+  if (!deps.windowsHelper) throw new Error('No Windows media helper was given');
+  return deps.windowsHelper;
+};
+
+const LIST_FAILED = {
+  ok: false,
+  code: 'action_failed',
+  message: 'The PC could not read media players'
+} as const;
+
 export const listPlayers = async (deps: MediaDeps = {}): Promise<MediaResult<MediaPlayer[]>> => {
   const platform = deps.platform ?? process.platform;
+  if (!isSupported(platform)) return UNSUPPORTED;
+  if (platform === 'win32') {
+    try {
+      return { ok: true, value: normalizePlayers(await windowsHelperFor(deps).list()) };
+    } catch (error) {
+      deps.onFailure?.({ operation: 'list', detail: failureDetail(error) });
+      return LIST_FAILED;
+    }
+  }
   const spec = buildListCommand(platform);
   if (!spec) return UNSUPPORTED;
   try {
     const output = await runCommand(spec, deps);
-    const players =
-      platform === 'linux'
-        ? parsePlayerLines(output)
-        : platform === 'darwin'
-          ? parseDarwinOutput(output)
-          : parsePlayersJson(output);
+    const players = platform === 'linux' ? parsePlayerLines(output) : parseDarwinOutput(output);
     return { ok: true, value: players };
   } catch (error) {
     // playerctl exits non-zero when nothing is playing; that is an empty list, not a failure.
@@ -522,7 +402,7 @@ export const listPlayers = async (deps: MediaDeps = {}): Promise<MediaResult<Med
       return { ok: true, value: [] };
     }
     deps.onFailure?.({ operation: 'list', detail: failureDetail(error) });
-    return { ok: false, code: 'action_failed', message: 'The PC could not read media players' };
+    return LIST_FAILED;
   }
 };
 
@@ -534,11 +414,44 @@ const PLAYER_GONE: MediaResult<never> = {
 
 type PlayerAction = 'control' | 'seek';
 
+const actionFailed = (operation: PlayerAction): MediaResult<never> => ({
+  ok: false,
+  code: 'action_failed',
+  message:
+    operation === 'seek'
+      ? 'The PC could not seek that player'
+      : 'The PC could not control that player'
+});
+
+const NOT_ACCEPTED: MediaResult<never> = {
+  ok: false,
+  code: 'action_failed',
+  message: 'That player did not accept the command'
+};
+
 /**
- * Runs one control or seek command and turns its output into a result. Windows prints a status
- * line and then the refreshed list; macOS prints just a status line; Linux prints nothing. The
- * result carries the refreshed list when the command produced it, so the caller does not have to
- * start another process.
+ * Runs one control or seek command through the Windows helper. The helper answers with a status
+ * and, when the command worked, the refreshed list, so the caller does not have to ask again.
+ */
+const runWindowsAction = async (
+  operation: PlayerAction,
+  run: (helper: MediaHelper) => Promise<MediaHelperAnswer>,
+  deps: MediaDeps
+): Promise<MediaResult<MediaPlayer[] | null>> => {
+  try {
+    const answer = await run(windowsHelperFor(deps));
+    if (answer.status === 'not_found') return PLAYER_GONE;
+    if (answer.status !== 'ok') return NOT_ACCEPTED;
+    return { ok: true, value: answer.rows ? normalizePlayers(answer.rows) : null };
+  } catch (error) {
+    deps.onFailure?.({ operation: 'control', detail: failureDetail(error) });
+    return actionFailed(operation);
+  }
+};
+
+/**
+ * Runs one control or seek command and turns its output into a result. macOS prints a status
+ * line; Linux prints nothing. The result has no refreshed list, so the caller asks for one.
  */
 const runPlayerAction = async (
   spec: MediaCommandSpec,
@@ -549,16 +462,10 @@ const runPlayerAction = async (
   try {
     const output = await runCommand(spec, deps);
     if (platform === 'linux') return { ok: true, value: null };
-    const [status = '', ...rest] = output.trim().split(/\r?\n/);
+    const [status = ''] = output.trim().split(/\r?\n/);
     if (status.trim() === 'not_found') return PLAYER_GONE;
-    if (status.trim() !== 'ok') {
-      return {
-        ok: false,
-        code: 'action_failed',
-        message: 'That player did not accept the command'
-      };
-    }
-    return { ok: true, value: platform === 'win32' ? parsePlayersJson(rest.join('\n')) : null };
+    if (status.trim() !== 'ok') return NOT_ACCEPTED;
+    return { ok: true, value: null };
   } catch (error) {
     if (
       platform === 'linux' &&
@@ -567,19 +474,12 @@ const runPlayerAction = async (
       return PLAYER_GONE;
     }
     deps.onFailure?.({ operation: 'control', detail: failureDetail(error) });
-    return {
-      ok: false,
-      code: 'action_failed',
-      message:
-        operation === 'seek'
-          ? 'The PC could not seek that player'
-          : 'The PC could not control that player'
-    };
+    return actionFailed(operation);
   }
 };
 
 /**
- * Sends one command to one player. The id is not looked up first: on Windows the script only acts
+ * Sends one command to one player. The id is not looked up first: on Windows the helper only acts
  * on a session whose id matches exactly and answers "not_found" otherwise, on macOS the id must be
  * one of two fixed names, and on Linux it must be a plain player name.
  */
@@ -589,7 +489,11 @@ export const controlPlayer = async (
   deps: MediaDeps = {}
 ): Promise<MediaResult<MediaPlayer[] | null>> => {
   const platform = deps.platform ?? process.platform;
-  if (!buildListCommand(platform)) return UNSUPPORTED;
+  if (!isSupported(platform)) return UNSUPPORTED;
+  if (!isValidPlayerId(playerId)) return PLAYER_GONE;
+  if (platform === 'win32') {
+    return runWindowsAction('control', (helper) => helper.control(playerId, command), deps);
+  }
   const spec = buildControlCommand(platform, playerId, command);
   if (!spec) return PLAYER_GONE;
   return runPlayerAction(spec, platform, 'control', deps);
@@ -602,7 +506,11 @@ export const seekPlayer = async (
   deps: MediaDeps = {}
 ): Promise<MediaResult<MediaPlayer[] | null>> => {
   const platform = deps.platform ?? process.platform;
-  if (!buildListCommand(platform)) return UNSUPPORTED;
+  if (!isSupported(platform)) return UNSUPPORTED;
+  if (!isValidPlayerId(playerId) || !isValidSeekPosition(positionSec)) return PLAYER_GONE;
+  if (platform === 'win32') {
+    return runWindowsAction('seek', (helper) => helper.seek(playerId, positionSec), deps);
+  }
   const spec = buildSeekCommand(platform, playerId, positionSec);
   if (!spec) return PLAYER_GONE;
   return runPlayerAction(spec, platform, 'seek', deps);
@@ -614,10 +522,19 @@ export type MediaControl = {
   control(playerId: string, command: MediaCommand): Promise<MediaResult<MediaPlayer[] | null>>;
   /** Jumps to a position in seconds; resolves like `control`. */
   seek(playerId: string, positionSec: number): Promise<MediaResult<MediaPlayer[] | null>>;
+  /** Ends the Windows helper process, if one is running. Safe to call more than once. */
+  dispose?(): void;
 };
 
-export const createMediaControl = (deps: MediaDeps = {}): MediaControl => ({
-  list: () => listPlayers(deps),
-  control: (playerId, command) => controlPlayer(playerId, command, deps),
-  seek: (playerId, positionSec) => seekPlayer(playerId, positionSec, deps)
-});
+export const createMediaControl = (deps: MediaDeps = {}): MediaControl => {
+  const platform = deps.platform ?? process.platform;
+  // This control owns its Windows helper, so closing the server ends the process.
+  const ownHelper = platform === 'win32' && !deps.windowsHelper ? createMediaHelper() : null;
+  const all: MediaDeps = ownHelper ? { ...deps, windowsHelper: ownHelper } : deps;
+  return {
+    list: () => listPlayers(all),
+    control: (playerId, command) => controlPlayer(playerId, command, all),
+    seek: (playerId, positionSec) => seekPlayer(playerId, positionSec, all),
+    dispose: () => ownHelper?.dispose()
+  };
+};

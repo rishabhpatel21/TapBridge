@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import WebSocket from 'ws';
 import { createTapBridgeServer } from '../src/index';
 import { createAppWindows, type ScriptRequest } from '../src/appWindows';
+import type { ProcessLister } from '../src/runningApps';
 import { ServerConfig, ServerMessage } from '../src/types';
 
 const NOTEPAD = 'C:\\Windows\\System32\\notepad.exe';
@@ -38,7 +39,10 @@ const makeFakeWindows = (closing: { on: boolean }) => {
   return { windows, calls };
 };
 
-const connect = async (systemActions: ServerConfig['systemActions']) => {
+const connect = async (
+  systemActions: ServerConfig['systemActions'],
+  processLister: ProcessLister = async () => []
+) => {
   const closing = { on: systemActions?.apps === true };
   const fake = makeFakeWindows(closing);
   const server = createTapBridgeServer({
@@ -49,6 +53,7 @@ const connect = async (systemActions: ServerConfig['systemActions']) => {
     disableAutoRefresh: true,
     quiet: true,
     discoverAppsFn: async () => [],
+    processLister,
     appWindows: fake.windows
   });
   await new Promise<void>((resolve) => {
@@ -133,6 +138,43 @@ test('list_running tells the phone whether it can manage apps and whether closin
     } finally {
       await finish(ctx);
     }
+  }
+});
+
+test('list_running still carries manage when the process scan fails', async () => {
+  const ctx = await connect({ apps: true }, async () => {
+    throw new Error('tasklist timed out');
+  });
+  try {
+    await authenticate(ctx);
+    const res = await ctx.send({ type: 'list_running' });
+    assert.equal(res.type, 'running');
+    if (res.type === 'running') {
+      assert.deepEqual(res.payload.ids, []);
+      assert.deepEqual(res.payload.manage, { close: true, screens: true, move: false });
+    }
+  } finally {
+    await finish(ctx);
+  }
+});
+
+test('a failed process scan sends nothing to a phone that has gone', async () => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const ctx = await connect({ apps: true }, async () => {
+    await gate;
+    throw new Error('tasklist timed out');
+  });
+  try {
+    await authenticate(ctx);
+    ctx.ws.send(JSON.stringify({ type: 'list_running' }));
+    ctx.ws.close();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(ctx.server.wss.clients.size, 0);
+  } finally {
+    await finish(ctx);
   }
 });
 

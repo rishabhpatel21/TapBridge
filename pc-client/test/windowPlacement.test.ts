@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'events';
-import { PassThrough } from 'stream';
 import {
   MAX_PLACEMENTS,
   PLACE_MESSAGES,
@@ -14,6 +12,7 @@ import {
   type PlacementHelper
 } from '../src/windowPlacement';
 import { createProcessHelper } from '../src/placementHelper';
+import { fakeChild } from './helpers/fakeChild';
 import { buildScreens } from '../src/screens';
 import type { LaunchResult, ResolvedLauncher } from '../src/launcher';
 import type { PlaceRequest } from '../src/placementTypes';
@@ -472,23 +471,6 @@ test('chooseScreen finds the raw monitor, falls back to main and fails without s
 });
 
 // ------------------------------------------------------------------ the real helper wrapper
-
-const fakeChild = () => {
-  const child = new EventEmitter() as EventEmitter & Record<string, unknown>;
-  const stdout = new PassThrough();
-  const stdin = new PassThrough();
-  const written: string[] = [];
-  stdin.on('data', (chunk) => written.push(String(chunk)));
-  child.stdout = stdout;
-  child.stdin = stdin;
-  child.killed = false;
-  child.kill = () => {
-    child.killed = true;
-    child.emit('exit');
-    return true;
-  };
-  return { child, stdout, stdin, written };
-};
 
 test('the process helper sends one JSON line per command and reads one back', async () => {
   const fake = fakeChild();

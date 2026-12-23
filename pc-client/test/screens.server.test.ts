@@ -48,7 +48,8 @@ const startServer = async (options: Options = {}) => {
     quiet: true,
     discoverAppsFn: async () => [],
     appWindows: windows,
-    canManageApps: options.canManageApps
+    canManageApps: options.canManageApps,
+    processLister: async () => []
   });
   await new Promise<void>((resolve) => {
     if (server.wss.address()) resolve();

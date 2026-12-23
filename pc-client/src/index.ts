@@ -77,7 +77,7 @@ import {
 } from './mediaSessions';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
-import { findRunningAppIds } from './runningApps';
+import { findRunningAppIds, type ProcessLister } from './runningApps';
 import { AppWindows, createAppWindows } from './appWindows';
 import { WindowPlacement, createWindowPlacement } from './windowPlacement';
 import type { PlaceResult } from './placementTypes';
@@ -211,6 +211,8 @@ export type TapBridgeServerOptions = {
   runSystemActionFn?: (action: SystemAction) => Promise<SystemActionResult>;
   volumeControl?: { get(): Promise<VolumeResult>; set(level: number): Promise<VolumeResult> };
   mediaControl?: MediaControl;
+  /** Lists the names of running processes for `list_running`. Tests replace the real scan. */
+  processLister?: ProcessLister;
   appWindows?: AppWindows;
   windowPlacement?: WindowPlacement;
   obsController?: ObsController;
@@ -1049,32 +1051,29 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       }
 
       if (message.type === 'list_running') {
+        // Built before the scan, so a slow or failed scan still tells the phone what it can manage.
+        const manage = canManageApps
+          ? {
+              manage: {
+                close: isAppsEnabled(systemActionsConfig),
+                screens: true as const,
+                move: isWindowsEnabled(systemActionsConfig)
+              }
+            }
+          : {};
+        let ids: string[] = [];
         try {
           const appsInternal = await getDiscoveredApps(false);
-          const ids = await findRunningAppIds(
-            appsInternal.map(({ id, name, target }) => ({ id, name, target }))
+          ids = await findRunningAppIds(
+            appsInternal.map(({ id, name, target }) => ({ id, name, target })),
+            process.platform,
+            options.processLister
           );
-          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket))
-            return;
-          sendMessage(socket, {
-            type: 'running',
-            payload: {
-              ids,
-              ...(canManageApps
-                ? {
-                    manage: {
-                      close: isAppsEnabled(systemActionsConfig),
-                      screens: true as const,
-                      move: isWindowsEnabled(systemActionsConfig)
-                    }
-                  }
-                : {})
-            }
-          });
         } catch (error) {
           if (!quiet) log('Failed to list running apps', error);
-          sendMessage(socket, { type: 'running', payload: { ids: [] } });
         }
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+        sendMessage(socket, { type: 'running', payload: { ids, ...manage } });
         return;
       }
 
@@ -1705,6 +1704,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       pairingManager.dispose();
       obsController.close();
       windowPlacement.dispose();
+      mediaControl.dispose?.();
       activityStore.flush();
       if (refreshTimer) {
         clearInterval(refreshTimer);
