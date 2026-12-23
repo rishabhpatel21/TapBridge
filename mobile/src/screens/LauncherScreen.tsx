@@ -39,11 +39,7 @@ import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { IconSpec, LauncherCategory, LauncherItem } from '../types/launcher';
-import {
-  LaunchFeedback,
-  createLaunchTracker,
-  launchFeedbackFor
-} from '../services/launchFeedback';
+import { LaunchFeedback, createLaunchTracker, launchFeedbackFor } from '../services/launchFeedback';
 import {
   DEFAULT_CATEGORY,
   filterByCategory,
