@@ -39,7 +39,8 @@ const state = (over = {}) => ({
     strict_1.default.deepEqual((0, obsPanel_1.streamConfirmCopy)(state()), {
         title: 'Go live?',
         body: 'OBS will start streaming now. Viewers will see your current scene: Gaming.',
-        confirmLabel: 'Go live'
+        confirmLabel: 'Go live',
+        tone: 'default'
     });
 });
 (0, node_test_1.default)('the go live confirmation leaves out an unknown scene', () => {
@@ -51,7 +52,8 @@ const state = (over = {}) => ({
     strict_1.default.deepEqual((0, obsPanel_1.streamConfirmCopy)(state({ streaming: true })), {
         title: 'End stream?',
         body: 'OBS will stop streaming now. Your viewers will be disconnected.',
-        confirmLabel: 'End stream'
+        confirmLabel: 'End stream',
+        tone: 'danger'
     });
 });
 (0, node_test_1.default)('each reason says what is wrong and where to fix it', () => {
@@ -71,8 +73,14 @@ const state = (over = {}) => ({
 (0, node_test_1.default)('a PC that cannot do OBS yet is told to update', () => {
     strict_1.default.deepEqual(obsPanel_1.UNSUPPORTED_COPY, {
         title: 'Update TapBridge on your PC',
-        body: "This PC's TapBridge doesn't support OBS control yet."
+        body: 'OBS controls need a newer version of the TapBridge app on your PC.'
     });
+});
+(0, node_test_1.default)('the unavailable card picks a picture that matches why', () => {
+    strict_1.default.equal((0, obsPanel_1.unavailableIcon)({ kind: 'unavailable', reason: 'not_running' }), 'plug');
+    strict_1.default.equal((0, obsPanel_1.unavailableIcon)({ kind: 'unavailable', reason: 'disabled' }), 'plug');
+    strict_1.default.equal((0, obsPanel_1.unavailableIcon)({ kind: 'unavailable', reason: 'auth_failed' }), 'lock');
+    strict_1.default.equal((0, obsPanel_1.unavailableIcon)({ kind: 'unsupported' }), 'monitor');
 });
 (0, node_test_1.default)('durations read as HH:MM:SS and are never negative', () => {
     strict_1.default.equal((0, obsPanel_1.formatDuration)(0), '00:00:00');

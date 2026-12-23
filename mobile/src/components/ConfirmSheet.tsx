@@ -8,12 +8,16 @@ import { neuRaisedStyle } from '../theme/shadow';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
+export type ConfirmTone = 'default' | 'danger';
+
 export type ConfirmSheetProps = {
   visible: boolean;
   icon: IconName;
   title: string;
   body: string;
   confirmLabel: string;
+  /** `danger` paints the confirm button red, for actions that cut something off. */
+  tone?: ConfirmTone;
   onCancel: () => void;
   onConfirm: () => void;
 };
@@ -25,6 +29,7 @@ export const ConfirmSheet = ({
   title,
   body,
   confirmLabel,
+  tone = 'default',
   onCancel,
   onConfirm
 }: ConfirmSheetProps) => {
@@ -57,11 +62,13 @@ export const ConfirmSheet = ({
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
             <Pressable
-              style={[styles.btn, styles.confirm]}
+              style={[styles.btn, tone === 'danger' ? styles.confirmDanger : styles.confirm]}
               onPress={onConfirm}
               accessibilityRole="button"
             >
-              <Text style={styles.confirmText}>{confirmLabel}</Text>
+              <Text style={tone === 'danger' ? styles.confirmDangerText : styles.confirmText}>
+                {confirmLabel}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -105,5 +112,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     cancel: { borderWidth: 1, borderColor: colors.outlineStrong },
     cancelText: { ...typography.subtitle, color: colors.textPrimary },
     confirm: { backgroundColor: colors.accent },
-    confirmText: { ...typography.subtitle, color: colors.onAccent }
+    confirmText: { ...typography.subtitle, color: colors.onAccent },
+    confirmDanger: { backgroundColor: colors.danger },
+    confirmDangerText: { ...typography.subtitle, color: colors.onDanger }
   });

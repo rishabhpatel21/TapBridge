@@ -23,7 +23,8 @@ import {
   shouldCloseConfirm,
   shouldPollObs,
   shouldRefreshAfterError,
-  streamConfirmCopy
+  streamConfirmCopy,
+  unavailableIcon
 } from '../src/services/obsPanel';
 
 const state = (over: Partial<ObsState> = {}): ObsState => ({
@@ -61,7 +62,8 @@ test('the go live confirmation names the scene viewers will see', () => {
   assert.deepEqual(streamConfirmCopy(state()), {
     title: 'Go live?',
     body: 'OBS will start streaming now. Viewers will see your current scene: Gaming.',
-    confirmLabel: 'Go live'
+    confirmLabel: 'Go live',
+    tone: 'default'
   });
 });
 
@@ -75,7 +77,8 @@ test('the end stream confirmation warns that viewers are disconnected', () => {
   assert.deepEqual(streamConfirmCopy(state({ streaming: true })), {
     title: 'End stream?',
     body: 'OBS will stop streaming now. Your viewers will be disconnected.',
-    confirmLabel: 'End stream'
+    confirmLabel: 'End stream',
+    tone: 'danger'
   });
 });
 
@@ -97,8 +100,15 @@ test('each reason says what is wrong and where to fix it', () => {
 test('a PC that cannot do OBS yet is told to update', () => {
   assert.deepEqual(UNSUPPORTED_COPY, {
     title: 'Update TapBridge on your PC',
-    body: "This PC's TapBridge doesn't support OBS control yet."
+    body: 'OBS controls need a newer version of the TapBridge app on your PC.'
   });
+});
+
+test('the unavailable card picks a picture that matches why', () => {
+  assert.equal(unavailableIcon({ kind: 'unavailable', reason: 'not_running' }), 'plug');
+  assert.equal(unavailableIcon({ kind: 'unavailable', reason: 'disabled' }), 'plug');
+  assert.equal(unavailableIcon({ kind: 'unavailable', reason: 'auth_failed' }), 'lock');
+  assert.equal(unavailableIcon({ kind: 'unsupported' }), 'monitor');
 });
 
 test('durations read as HH:MM:SS and are never negative', () => {

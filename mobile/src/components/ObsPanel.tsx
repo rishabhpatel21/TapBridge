@@ -16,7 +16,9 @@ import {
   needsConfirm,
   runningMs,
   shouldCloseConfirm,
-  streamConfirmCopy
+  streamConfirmCopy,
+  unavailableIcon,
+  type UnavailableIcon
 } from '../services/obsPanel';
 import { NeuView } from './NeuView';
 import { ObsConfirmSheet } from './ObsConfirmSheet';
@@ -27,6 +29,8 @@ const BIG_MIN_WIDTH = 140;
 const SCENE_HEIGHT = 44;
 const TILE_HEIGHT = 68;
 const STATUS_HEIGHT = 60;
+const PILL_HEIGHT = 48;
+const PILL_BADGE_SIZE = 28;
 const DOT_SIZE = 10;
 const PENDING_OPACITY = 0.6;
 const DISABLED_OPACITY = 0.45;
@@ -64,17 +68,40 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
 
   const busy = (action: ObsAction) => isPending(ui, action, now);
 
-  const notice = ui.notice ? (
-    <View
-      style={[styles.notice, ui.notice.kind === 'error' ? styles.noticeError : styles.noticeInfo]}
-      accessibilityLiveRegion="polite"
-      accessibilityRole={ui.notice.kind === 'error' ? 'alert' : undefined}
-    >
-      <Text style={[styles.noticeText, ui.notice.kind === 'error' && styles.noticeErrorText]}>
-        {ui.notice.text}
-      </Text>
-    </View>
-  ) : null;
+  /** Errors stay at the top, where they always were. */
+  const errorNotice =
+    ui.notice?.kind === 'error' ? (
+      <View
+        style={[styles.notice, styles.noticeError]}
+        accessibilityLiveRegion="polite"
+        accessibilityRole="alert"
+      >
+        <Text style={[styles.noticeText, styles.noticeErrorText]}>{ui.notice.text}</Text>
+      </View>
+    ) : null;
+
+  /** Good news sits below the buttons, so it never pushes them down. */
+  const successNotice =
+    ui.notice && ui.notice.kind !== 'error' ? (
+      <View accessibilityLiveRegion="polite">
+        <NeuView radius={radius.pill} style={styles.pill}>
+          <View style={styles.pillBadge}>
+            <Ionicons name="checkmark" size={18} color={colors.onAccent} />
+          </View>
+          <Text style={styles.pillText} numberOfLines={1}>
+            {ui.notice.text}
+          </Text>
+        </NeuView>
+      </View>
+    ) : null;
+
+  const unavailableGlyph = (kind: UnavailableIcon) => {
+    const color = colors.textSecondary;
+    if (kind === 'lock') return <Ionicons name="lock-closed" size={28} color={color} />;
+    if (kind === 'monitor')
+      return <MaterialCommunityIcons name="monitor" size={28} color={color} />;
+    return <MaterialCommunityIcons name="power-plug-off" size={28} color={color} />;
+  };
 
   const shell = (children: React.ReactNode) => <View style={styles.root}>{children}</View>;
 
@@ -96,13 +123,14 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
     return shell(
       <>
         <View style={landscape ? styles.halfWidth : undefined}>{switcher}</View>
-        {notice}
+        {errorNotice}
+        {successNotice}
         <NeuView
           radius={radius.xl}
           style={[styles.unavailable, landscape && styles.unavailableRow]}
         >
           <NeuView variant="inset" radius={WELL_SIZE / 2} style={styles.well}>
-            <MaterialCommunityIcons name="power-plug-off" size={28} color={colors.accentStrong} />
+            {unavailableGlyph(unavailableIcon(view))}
           </NeuView>
           <View style={[styles.unavailableText, landscape && styles.unavailableTextRow]}>
             <Text
@@ -165,19 +193,21 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
   const bigButton = (props: {
     action: ObsAction;
     on: boolean;
+    /** Only a live stream fills the button; a recording keeps the raised surface. */
+    filled: boolean;
     icon: React.ComponentProps<typeof Ionicons>['name'];
     title: string;
     sub: string;
     label: string;
   }) => {
     const pending = busy(props.action);
-    const fg = props.on ? colors.onAccent : colors.textPrimary;
-    const subColor = props.on ? colors.onAccent : colors.textSecondary;
+    const fg = props.filled ? colors.onAccent : colors.textPrimary;
+    const subColor = props.filled ? colors.onAccent : colors.textSecondary;
     return (
       <NeuView
         radius={radius.lg}
         containerStyle={styles.bigWrap}
-        style={[styles.bigSurface, props.on && styles.onSurface, pending && styles.pending]}
+        style={[styles.bigSurface, props.filled && styles.onSurface, pending && styles.pending]}
       >
         <Pressable
           style={styles.big}
@@ -190,7 +220,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
           <Ionicons
             name={props.icon}
             size={28}
-            color={props.on ? colors.onAccent : colors.danger}
+            color={props.filled ? colors.onAccent : colors.danger}
           />
           <View style={styles.bigText}>
             <Text style={[styles.bigTitle, { color: fg }]} numberOfLines={1}>
@@ -210,6 +240,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
       {bigButton({
         action: 'stream.toggle',
         on: state.streaming,
+        filled: state.streaming,
         icon: 'radio',
         title: state.streaming ? 'LIVE' : 'Go live',
         sub: state.streaming ? formatDuration(streamMs) : 'Stream is off',
@@ -218,6 +249,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
       {bigButton({
         action: 'record.toggle',
         on: state.recording,
+        filled: false,
         icon: 'radio-button-on',
         title: state.recording ? 'Recording' : 'Record',
         sub: !state.recording
@@ -368,12 +400,13 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
   if (landscape) {
     return shell(
       <>
-        {notice}
+        {errorNotice}
         <View style={styles.columns}>
           <View style={styles.column}>
             {switcher}
             {status}
             {bigButtons}
+            {successNotice}
           </View>
           <View style={styles.column}>
             {scenes}
@@ -388,11 +421,12 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
   return shell(
     <>
       {switcher}
-      {notice}
+      {errorNotice}
       {status}
       {bigButtons}
       {scenes}
       {tiles}
+      {successNotice}
       {sheet}
     </>
   );
@@ -414,9 +448,24 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     loading: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl },
     notice: { padding: spacing.sm, borderRadius: radius.md, borderWidth: 1 },
     noticeError: { borderColor: colors.danger, backgroundColor: colors.bgElevated },
-    noticeInfo: { borderColor: colors.accentStrong, backgroundColor: colors.bgElevated },
     noticeText: { ...typography.caption, color: colors.textPrimary },
     noticeErrorText: { color: colors.danger },
+    pill: {
+      minHeight: PILL_HEIGHT,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.sm
+    },
+    pillBadge: {
+      width: PILL_BADGE_SIZE,
+      height: PILL_BADGE_SIZE,
+      borderRadius: PILL_BADGE_SIZE / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.accent
+    },
+    pillText: { ...typography.subtitle, color: colors.textPrimary, flexShrink: 1 },
     status: {
       minHeight: STATUS_HEIGHT,
       flexDirection: 'row',

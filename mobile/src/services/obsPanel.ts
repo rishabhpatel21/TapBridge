@@ -13,7 +13,13 @@ const MS_PER_SECOND = 1_000;
 const SECONDS_PER_HOUR = 3_600;
 const SECONDS_PER_MINUTE = 60;
 
-export type ConfirmCopy = { title: string; body: string; confirmLabel: string };
+export type ConfirmCopy = {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  /** `danger` for the sheet that cuts viewers off. */
+  tone: 'default' | 'danger';
+};
 
 /** Starting or ending a stream is visible to other people, so both ways ask first. */
 export const needsConfirm = (action: ObsAction, _state: ObsState | null): boolean =>
@@ -24,7 +30,8 @@ export const streamConfirmCopy = (state: ObsState | null): ConfirmCopy => {
     return {
       title: 'End stream?',
       body: 'OBS will stop streaming now. Your viewers will be disconnected.',
-      confirmLabel: 'End stream'
+      confirmLabel: 'End stream',
+      tone: 'danger'
     };
   }
   const scene = state?.currentScene ?? '';
@@ -33,7 +40,8 @@ export const streamConfirmCopy = (state: ObsState | null): ConfirmCopy => {
     body: scene
       ? `OBS will start streaming now. Viewers will see your current scene: ${scene}.`
       : 'OBS will start streaming now.',
-    confirmLabel: 'Go live'
+    confirmLabel: 'Go live',
+    tone: 'default'
   };
 };
 
@@ -64,7 +72,16 @@ export const WRONG_PASSWORD_HINT =
 
 export const UNSUPPORTED_COPY = {
   title: 'Update TapBridge on your PC',
-  body: "This PC's TapBridge doesn't support OBS control yet."
+  body: 'OBS controls need a newer version of the TapBridge app on your PC.'
+};
+
+export type UnavailableIcon = 'plug' | 'lock' | 'monitor';
+
+/** Which picture the unavailable card shows: a lock for a refused password, a monitor for an old PC app. */
+export const unavailableIcon = (view: ObsView): UnavailableIcon => {
+  if (view.kind === 'unsupported') return 'monitor';
+  if (view.kind === 'unavailable' && view.reason === 'auth_failed') return 'lock';
+  return 'plug';
 };
 
 const pad = (value: number): string => String(value).padStart(2, '0');

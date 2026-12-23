@@ -12,6 +12,8 @@ export type ThemeColors = {
   accentCool: string;
   onAccent: string;
   danger: string;
+  /** Text and icons on a solid `danger` fill. */
+  onDanger: string;
   warning: string;
   success: string;
   outline: string;
@@ -37,6 +39,7 @@ export const darkColors: ThemeColors = {
   accentCool: '#9cc188',
   onAccent: '#080808',
   danger: '#ff6b6b',
+  onDanger: '#080808',
   warning: '#f6c453',
   success: '#9cc188',
   outline: 'rgba(250, 249, 245, 0.12)',
@@ -59,6 +62,7 @@ export const lightColors: ThemeColors = {
   accentCool: '#285718',
   onAccent: '#dbfac4',
   danger: '#d1243f',
+  onDanger: '#ffffff',
   warning: '#b7791f',
   success: '#285718',
   outline: 'rgba(8, 8, 8, 0.12)',

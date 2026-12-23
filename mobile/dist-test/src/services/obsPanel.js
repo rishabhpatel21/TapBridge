@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.hasWaitedOutObsAsk = exports.resetObsAsks = exports.decideObsAsk = exports.INITIAL_OBS_ASKS = exports.shouldRefreshAfterError = exports.obsUiReducer = exports.isPending = exports.canTap = exports.REPLAY_SAVED_TEXT = exports.INITIAL_OBS_UI = exports.shouldCloseConfirm = exports.deriveObsView = exports.shouldPollObs = exports.micOf = exports.runningMs = exports.formatDuration = exports.UNSUPPORTED_COPY = exports.WRONG_PASSWORD_HINT = exports.describeObsReason = exports.streamConfirmCopy = exports.needsConfirm = exports.OBS_NOTICE_MS = exports.OBS_PENDING_TIMEOUT_MS = exports.OBS_MAX_RETRIES_PER_CONNECTION = exports.OBS_FIRST_ANSWER_WAIT_MS = exports.OBS_POLL_INTERVAL_MS = void 0;
+exports.hasWaitedOutObsAsk = exports.resetObsAsks = exports.decideObsAsk = exports.INITIAL_OBS_ASKS = exports.shouldRefreshAfterError = exports.obsUiReducer = exports.isPending = exports.canTap = exports.REPLAY_SAVED_TEXT = exports.INITIAL_OBS_UI = exports.shouldCloseConfirm = exports.deriveObsView = exports.shouldPollObs = exports.micOf = exports.runningMs = exports.formatDuration = exports.unavailableIcon = exports.UNSUPPORTED_COPY = exports.WRONG_PASSWORD_HINT = exports.describeObsReason = exports.streamConfirmCopy = exports.needsConfirm = exports.OBS_NOTICE_MS = exports.OBS_PENDING_TIMEOUT_MS = exports.OBS_MAX_RETRIES_PER_CONNECTION = exports.OBS_FIRST_ANSWER_WAIT_MS = exports.OBS_POLL_INTERVAL_MS = void 0;
 /** Logic behind the OBS panel on the phone. No React in here, so it can be tested directly. */
 exports.OBS_POLL_INTERVAL_MS = 3_000;
 /** How long to wait for the PC's first OBS answer before calling its TapBridge too old. */
@@ -20,7 +20,8 @@ const streamConfirmCopy = (state) => {
         return {
             title: 'End stream?',
             body: 'OBS will stop streaming now. Your viewers will be disconnected.',
-            confirmLabel: 'End stream'
+            confirmLabel: 'End stream',
+            tone: 'danger'
         };
     }
     const scene = state?.currentScene ?? '';
@@ -29,7 +30,8 @@ const streamConfirmCopy = (state) => {
         body: scene
             ? `OBS will start streaming now. Viewers will see your current scene: ${scene}.`
             : 'OBS will start streaming now.',
-        confirmLabel: 'Go live'
+        confirmLabel: 'Go live',
+        tone: 'default'
     };
 };
 exports.streamConfirmCopy = streamConfirmCopy;
@@ -56,8 +58,17 @@ exports.describeObsReason = describeObsReason;
 exports.WRONG_PASSWORD_HINT = 'Wrong password? Update it in TapBridge Settings > OBS Studio on your PC.';
 exports.UNSUPPORTED_COPY = {
     title: 'Update TapBridge on your PC',
-    body: "This PC's TapBridge doesn't support OBS control yet."
+    body: 'OBS controls need a newer version of the TapBridge app on your PC.'
 };
+/** Which picture the unavailable card shows: a lock for a refused password, a monitor for an old PC app. */
+const unavailableIcon = (view) => {
+    if (view.kind === 'unsupported')
+        return 'monitor';
+    if (view.kind === 'unavailable' && view.reason === 'auth_failed')
+        return 'lock';
+    return 'plug';
+};
+exports.unavailableIcon = unavailableIcon;
 const pad = (value) => String(value).padStart(2, '0');
 /** HH:MM:SS. Anything that is not a sane number reads as zero. */
 const formatDuration = (ms) => {

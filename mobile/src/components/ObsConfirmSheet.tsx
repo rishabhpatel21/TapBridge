@@ -17,6 +17,7 @@ export const ObsConfirmSheet = ({ copy, onCancel, onConfirm }: Props) => (
     title={copy?.title ?? ''}
     body={copy?.body ?? ''}
     confirmLabel={copy?.confirmLabel ?? ''}
+    tone={copy?.tone ?? 'default'}
     onCancel={onCancel}
     onConfirm={onConfirm}
   />
