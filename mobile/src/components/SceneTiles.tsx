@@ -1,34 +1,43 @@
 import React, { useMemo, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import type { Scene } from '../services/scenes';
+import type { LauncherItem } from '../types/launcher';
+import { Scene, sceneIconItems } from '../services/scenes';
+import { Icon } from './Icon';
 import { GRID_COLUMNS, gridMetrics } from '../services/gridLayout';
 import { useTheme } from '../theme/ThemeContext';
 import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
-import { neuShade } from '../theme/shadow';
+import { neuInsetStyle, neuShade } from '../theme/shadow';
 
 const TILE_RADIUS = 14; // px
 
 type Props = {
   scenes: Scene[];
+  /** All tiles, used to draw each scene's icon preview. */
+  items: LauncherItem[];
   busySceneId: string | null;
   columns?: number;
   /** Centres the row, for tabs that have no app grid above to line up with. */
   centered?: boolean;
   onRun: (scene: Scene) => void;
-  onDelete: (scene: Scene) => void;
+  /** Long press: opens the scene editor. */
+  onEdit: (scene: Scene) => void;
   onNew: () => void;
 };
 
-/** Scenes drawn as tiles under the app grid: a layers icon with a tile-count badge, plus "New scene". */
+/**
+ * Scenes drawn as tiles under the app grid: up to four of the scene's app icons in a 2 x 2 box
+ * (a layers icon when none of its tiles exist any more) with a tile-count badge, plus "New scene".
+ */
 export const SceneTiles = ({
   scenes,
+  items,
   busySceneId,
   columns = GRID_COLUMNS,
   centered = false,
   onRun,
-  onDelete,
+  onEdit,
   onNew
 }: Props) => {
   const { colors } = useTheme();
@@ -47,15 +56,15 @@ export const SceneTiles = ({
             <Pressable
               key={scene.id}
               onPress={() => onRun(scene)}
-              onLongPress={() => onDelete(scene)}
+              onLongPress={() => onEdit(scene)}
               disabled={busySceneId !== null}
               style={[styles.tile, cell, busySceneId === scene.id && styles.busy]}
               accessibilityRole="button"
               accessibilityLabel={`Run scene ${scene.name}, ${scene.itemIds.length} tiles`}
-              accessibilityHint="Long press to delete"
+              accessibilityHint="Long press to edit"
             >
               <View style={styles.iconWrap}>
-                <Ionicons name="layers" size={22} color={colors.accent} />
+                <SceneIconPreview scene={scene} items={items} fallbackColor={colors.accent} />
               </View>
               <Text numberOfLines={2} style={styles.label}>
                 {scene.name}
@@ -83,6 +92,35 @@ export const SceneTiles = ({
   );
 };
 
+const PREVIEW_ICON_PX = 16;
+
+const SceneIconPreview = ({
+  scene,
+  items,
+  fallbackColor
+}: {
+  scene: Scene;
+  items: LauncherItem[];
+  fallbackColor: string;
+}) => {
+  const icons = sceneIconItems(scene, items);
+  if (icons.length === 0) return <Ionicons name="layers" size={22} color={fallbackColor} />;
+  return (
+    <View style={previewStyles.grid}>
+      {icons.map((item) => (
+        <View key={item.id} style={previewStyles.cell}>
+          <Icon icon={item.icon} size={PREVIEW_ICON_PX} />
+        </View>
+      ))}
+    </View>
+  );
+};
+
+const previewStyles = StyleSheet.create({
+  grid: { width: 36, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
+  cell: { width: 18, height: 18, alignItems: 'center', justifyContent: 'center' }
+});
+
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     wrap: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.md },
@@ -102,7 +140,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       height: 40,
       width: 40,
       borderRadius: 12,
-      backgroundColor: colors.bg,
+      ...neuInsetStyle(colors),
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: spacing.xs

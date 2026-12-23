@@ -59,6 +59,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     moveGroup,
     scenes,
     addScene,
+    updateScene,
     removeScene
   } = useLauncherItemsContext();
   const {
@@ -84,6 +85,7 @@ const LauncherScreen = ({ navigation }: Props) => {
   } = useConnectionContext();
   const [showModal, setShowModal] = useState(false);
   const [showSceneEditor, setShowSceneEditor] = useState(false);
+  const [editingScene, setEditingScene] = useState<Scene | null>(null);
   const [runningSceneId, setRunningSceneId] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
@@ -241,10 +243,22 @@ const LauncherScreen = ({ navigation }: Props) => {
     setActionNotice(sceneResultMessage(result, items, scene.itemIds.length));
   };
 
+  const openSceneEditor = (scene: Scene | null) => {
+    setEditingScene(scene);
+    setShowSceneEditor(true);
+  };
+
   const confirmRemoveScene = (scene: Scene) =>
     Alert.alert(`Delete ${scene.name}?`, 'Its tiles stay in your launcher.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => removeScene(scene.id) }
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          removeScene(scene.id);
+          setShowSceneEditor(false);
+        }
+      }
     ]);
 
   const runningItems = useMemo(
@@ -533,12 +547,13 @@ const LauncherScreen = ({ navigation }: Props) => {
               {searching ? null : (
                 <SceneTiles
                   scenes={scenes}
+                  items={items}
                   busySceneId={runningSceneId}
                   columns={columns}
                   centered={gridData.length === 0}
                   onRun={handleRunScene}
-                  onDelete={confirmRemoveScene}
-                  onNew={() => setShowSceneEditor(true)}
+                  onEdit={openSceneEditor}
+                  onNew={() => openSceneEditor(null)}
                 />
               )}
             </ScrollView>
@@ -631,7 +646,9 @@ const LauncherScreen = ({ navigation }: Props) => {
         visible={showSceneEditor}
         items={items}
         onClose={() => setShowSceneEditor(false)}
-        onSave={addScene}
+        scene={editingScene}
+        onSave={(draft) => (editingScene ? updateScene(editingScene.id, draft) : addScene(draft))}
+        onDelete={confirmRemoveScene}
       />
 
       <ManageGroupsModal

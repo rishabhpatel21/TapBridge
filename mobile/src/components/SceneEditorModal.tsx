@@ -1,16 +1,32 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import type { LauncherItem } from '../types/launcher';
 import {
+  DEFAULT_SCENE_DELAY_MS,
   MAX_SCENE_ITEMS,
   MAX_SCENE_NAME_LENGTH,
-  DEFAULT_SCENE_DELAY_MS,
   SCENE_DELAY_CHOICES_MS,
+  Scene,
   SceneDraft,
-  SceneResult
+  SceneResult,
+  canSaveScene,
+  existingSceneItemIds,
+  filterSceneItems,
+  moveSceneItem
 } from '../services/scenes';
 import { AnimatedModal } from './AnimatedModal';
+import { SceneAppGrid } from './SceneAppGrid';
+import { SceneOrderStrip } from './SceneOrderStrip';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -19,158 +35,341 @@ import { neuInsetStyle, neuRaisedStyle } from '../theme/shadow';
 type Props = {
   visible: boolean;
   items: LauncherItem[];
+  /** The scene to edit, or null to make a new one. */
+  scene: Scene | null;
   onClose: () => void;
   onSave: (draft: SceneDraft) => Promise<SceneResult>;
+  /** Asks the owner to confirm and deletes `scene`. Only used when editing. */
+  onDelete?: (scene: Scene) => void;
 };
 
-const delayLabel = (ms: number) => (ms === 0 ? 'None' : `${ms / 1000}s`);
+const SHEET_HEIGHT_RATIO = 0.9;
+const DIALOG_MAX_WIDTH_PX = 820;
+const DIALOG_HEIGHT_RATIO = 0.94;
+const CLOSE_BUTTON_PX = 36;
+const SEARCH_HEIGHT_PX = 44;
 
-/** Create a scene: a name, the tiles to open in the order they are tapped, and a wait between them. */
-export const SceneEditorModal = ({ visible, items, onClose, onSave }: Props) => {
+const delayLabel = (ms: number) => (ms === 0 ? 'None' : `${ms / 1000} s`);
+
+/**
+ * Make or edit a scene: a name, apps picked from a grid (the order they are tapped is the order
+ * they open) and a wait between them. Portrait is a sheet; landscape is a two-column dialog.
+ */
+export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDelete }: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { width, height } = useWindowDimensions();
+  const landscape = width > height;
+  const editing = scene !== null;
   const [name, setName] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [delayMs, setDelayMs] = useState<number>(DEFAULT_SCENE_DELAY_MS);
+  const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
+  // Fill the form when the editor opens. Turning the phone must not run this, so the state lives
+  // here and only a new open (or another scene) resets it.
   useEffect(() => {
     if (!visible) return;
-    setName('');
-    setPicked([]);
-    setDelayMs(DEFAULT_SCENE_DELAY_MS);
+    setName(scene ? scene.name : '');
+    setPicked(scene ? existingSceneItemIds(scene, items) : []);
+    setDelayMs(scene ? scene.delayMs : DEFAULT_SCENE_DELAY_MS);
+    setQuery('');
     setError(null);
-  }, [visible]);
+    setSaving(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, scene?.id]);
+
+  const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
+  const pickedItems = useMemo(
+    () => picked.flatMap((id) => (itemsById.has(id) ? [itemsById.get(id) as LauncherItem] : [])),
+    [picked, itemsById]
+  );
+  const visibleItems = useMemo(() => filterSceneItems(items, query), [items, query]);
+  const draft: SceneDraft = { name, itemIds: picked, delayMs };
+  const canSave = canSaveScene(draft) && !saving;
 
   const toggle = (id: string) => {
-    setError(null);
-    setPicked((current) => {
-      if (current.includes(id)) return current.filter((existing) => existing !== id);
-      return current.length >= MAX_SCENE_ITEMS ? current : [...current, id];
-    });
+    if (picked.includes(id)) {
+      setError(null);
+      setPicked(picked.filter((existing) => existing !== id));
+    } else if (picked.length >= MAX_SCENE_ITEMS) {
+      setError(`A scene can open up to ${MAX_SCENE_ITEMS} tiles`);
+    } else {
+      setError(null);
+      setPicked([...picked, id]);
+    }
   };
 
+  const move = (from: number, to: number) =>
+    setPicked((current) => moveSceneItem(current, from, to));
+
   const save = async () => {
-    const result = await onSave({ name, itemIds: picked, delayMs });
+    if (!canSave) return;
+    setSaving(true);
+    const result = await onSave(draft);
+    setSaving(false);
     if (result.ok) onClose();
     else setError(result.error);
   };
 
+  const title = editing ? 'Edit scene' : 'New scene';
+  const emptyStripHint = landscape
+    ? 'Tap apps on the right to add them'
+    : 'Tap apps below to add them';
+
+  const closeButton = (
+    <Pressable
+      onPress={onClose}
+      style={styles.closeButton}
+      accessibilityRole="button"
+      accessibilityLabel="Close"
+    >
+      <Ionicons name="close" size={18} color={colors.textPrimary} />
+    </Pressable>
+  );
+
+  const nameField = (
+    <TextInput
+      value={name}
+      onChangeText={(text) => {
+        setName(text);
+        setError(null);
+      }}
+      maxLength={MAX_SCENE_NAME_LENGTH}
+      placeholder="Scene name, like Stream"
+      placeholderTextColor={colors.textSecondary}
+      style={styles.input}
+      accessibilityLabel="Scene name"
+      returnKeyType="done"
+    />
+  );
+
+  const orderBlock = (
+    <>
+      <View style={styles.labelRow}>
+        <Text style={styles.label}>OPENS IN THIS ORDER</Text>
+        <Text style={styles.count}>
+          {picked.length} of {MAX_SCENE_ITEMS}
+        </Text>
+      </View>
+      <SceneOrderStrip picked={pickedItems} emptyHint={emptyStripHint} onMove={move} />
+    </>
+  );
+
+  const searchField = (
+    <View style={styles.search}>
+      <Ionicons name="search" size={16} color={colors.textSecondary} />
+      <TextInput
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Search your apps and sites"
+        placeholderTextColor={colors.textSecondary}
+        style={styles.searchInput}
+        accessibilityLabel="Search your apps and sites"
+        autoCorrect={false}
+        returnKeyType="search"
+      />
+      {query.length > 0 ? (
+        <Pressable onPress={() => setQuery('')} accessibilityLabel="Clear search" hitSlop={8}>
+          <Ionicons name="close-circle" size={16} color={colors.textSecondary} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  const grid = (
+    <SceneAppGrid
+      items={visibleItems}
+      pickedIds={picked}
+      emptyText={
+        items.length === 0
+          ? 'Add some apps first, then group them in a scene.'
+          : 'No apps match your search.'
+      }
+      onToggle={toggle}
+    />
+  );
+
+  const waitBlock = (
+    <>
+      <Text style={[styles.label, styles.waitLabel]}>Wait between</Text>
+      <View style={styles.chips}>
+        {SCENE_DELAY_CHOICES_MS.map((choice) => {
+          const active = choice === delayMs;
+          return (
+            <Pressable
+              key={choice}
+              onPress={() => setDelayMs(choice)}
+              style={[styles.chip, active && styles.chipActive]}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`Wait ${delayLabel(choice)}`}
+            >
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                {delayLabel(choice)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </>
+  );
+
+  const errorText = error ? (
+    <Text style={styles.error} accessibilityLiveRegion="polite">
+      {error}
+    </Text>
+  ) : null;
+
+  const footer = (
+    <View style={styles.footer}>
+      {editing && onDelete && scene ? (
+        <Pressable
+          onPress={() => onDelete(scene)}
+          style={styles.deleteButton}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${scene.name}`}
+        >
+          <Text style={styles.deleteText}>Delete</Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        onPress={save}
+        disabled={!canSave}
+        style={[styles.save, !canSave && styles.saveDisabled]}
+        accessibilityRole="button"
+        accessibilityLabel={editing ? 'Save changes' : 'Save scene'}
+        accessibilityState={{ disabled: !canSave }}
+      >
+        <Text style={styles.saveText}>{editing ? 'Save changes' : 'Save scene'}</Text>
+      </Pressable>
+    </View>
+  );
+
+  if (landscape) {
+    return (
+      <AnimatedModal visible={visible} onClose={onClose} variant="center">
+        <GestureHandlerRootView
+          style={[
+            styles.dialog,
+            { height: Math.round(height * DIALOG_HEIGHT_RATIO), maxWidth: DIALOG_MAX_WIDTH_PX }
+          ]}
+        >
+          <View style={styles.leftColumn}>
+            <Text style={styles.title}>{title}</Text>
+            <ScrollView
+              style={styles.fill}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.leftContent}
+            >
+              {nameField}
+              {orderBlock}
+              {waitBlock}
+              {errorText}
+            </ScrollView>
+            {footer}
+          </View>
+          <View style={styles.rightColumn}>
+            <View style={styles.rightHeader}>
+              <View style={styles.fill}>{searchField}</View>
+              {closeButton}
+            </View>
+            <ScrollView
+              style={styles.fill}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {grid}
+            </ScrollView>
+          </View>
+        </GestureHandlerRootView>
+      </AnimatedModal>
+    );
+  }
+
   return (
     <AnimatedModal visible={visible} onClose={onClose} variant="sheet">
-      <View style={styles.sheet}>
+      <GestureHandlerRootView
+        style={[styles.sheet, { height: Math.round(height * SHEET_HEIGHT_RATIO) }]}
+      >
         <View style={styles.handle} />
         <View style={styles.header}>
-          <Text style={styles.title}>New scene</Text>
-          <Pressable onPress={onClose} accessibilityLabel="Close">
-            <Ionicons name="close" size={20} color={colors.textPrimary} />
-          </Pressable>
+          <Text style={styles.title}>{title}</Text>
+          {closeButton}
+        </View>
+        <View style={styles.top}>
+          {nameField}
+          {orderBlock}
+          {searchField}
         </View>
         <ScrollView
+          style={styles.fill}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={styles.scrollContent}
         >
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            maxLength={MAX_SCENE_NAME_LENGTH}
-            placeholder="Scene name, like Stream"
-            placeholderTextColor={colors.textSecondary}
-            style={styles.input}
-            accessibilityLabel="Scene name"
-          />
-          <Text style={styles.label}>
-            Tiles to open, in order ({picked.length}/{MAX_SCENE_ITEMS})
-          </Text>
-          {items.length === 0 ? (
-            <Text style={styles.hint}>Add some apps first, then group them in a scene.</Text>
-          ) : (
-            <View style={styles.chips}>
-              {items.map((item) => {
-                const position = picked.indexOf(item.id);
-                const active = position >= 0;
-                return (
-                  <Pressable
-                    key={item.id}
-                    onPress={() => toggle(item.id)}
-                    style={[styles.chip, active && styles.chipActive]}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: active }}
-                    accessibilityLabel={item.name}
-                  >
-                    {active ? <Text style={styles.chipOrder}>{position + 1}</Text> : null}
-                    <Text
-                      style={[styles.chipText, active && styles.chipTextActive]}
-                      numberOfLines={1}
-                    >
-                      {item.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-          <Text style={styles.label}>Wait between tiles</Text>
-          <View style={styles.chips}>
-            {SCENE_DELAY_CHOICES_MS.map((choice) => {
-              const active = choice === delayMs;
-              return (
-                <Pressable
-                  key={choice}
-                  onPress={() => setDelayMs(choice)}
-                  style={[styles.chip, active && styles.chipActive]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: active }}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {delayLabel(choice)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-          <Pressable
-            onPress={save}
-            style={styles.save}
-            accessibilityRole="button"
-            accessibilityLabel="Save scene"
-          >
-            <Text style={styles.saveText}>Save scene</Text>
-          </Pressable>
+          {grid}
+          {waitBlock}
+          {errorText}
         </ScrollView>
-      </View>
+        <View style={styles.footerWrap}>{footer}</View>
+      </GestureHandlerRootView>
     </AnimatedModal>
   );
 };
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
+    fill: { flex: 1 },
     sheet: {
       backgroundColor: colors.panel,
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
-      paddingTop: spacing.lg,
+      paddingTop: spacing.sm,
       flexShrink: 1
     },
-    content: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg },
+    dialog: {
+      flexDirection: 'row',
+      alignSelf: 'center',
+      width: '100%',
+      backgroundColor: colors.panel,
+      borderRadius: radius.xl,
+      padding: spacing.md,
+      gap: spacing.md
+    },
+    leftColumn: { flex: 1, gap: spacing.sm },
+    leftContent: { gap: spacing.sm, paddingBottom: spacing.sm },
+    rightColumn: { flex: 1, gap: spacing.sm },
+    rightHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     handle: {
       alignSelf: 'center',
       width: 48,
       height: 5,
       borderRadius: radius.pill,
       backgroundColor: colors.outline,
-      marginBottom: spacing.md
+      marginBottom: spacing.sm
     },
     header: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      marginBottom: spacing.md,
-      paddingHorizontal: spacing.lg
+      paddingHorizontal: spacing.lg,
+      marginBottom: spacing.sm
     },
     title: { ...typography.title, color: colors.textPrimary },
+    closeButton: {
+      width: CLOSE_BUTTON_PX,
+      height: CLOSE_BUTTON_PX,
+      borderRadius: CLOSE_BUTTON_PX / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...neuRaisedStyle(colors)
+    },
+    top: { paddingHorizontal: spacing.lg, gap: spacing.sm, paddingBottom: spacing.sm },
+    scrollContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
     input: {
       ...typography.body,
       height: 44,
@@ -179,31 +378,44 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingHorizontal: spacing.md,
       color: colors.textPrimary
     },
-    label: { ...typography.label, color: colors.textSecondary, marginTop: spacing.md },
-    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.sm },
-    chip: {
+    labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    label: { ...typography.label, color: colors.textSecondary },
+    count: { ...typography.label, color: colors.textSecondary },
+    waitLabel: { marginTop: spacing.md },
+    search: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
-      minHeight: 44,
-      maxWidth: '100%',
+      height: SEARCH_HEIGHT_PX,
+      borderRadius: radius.pill,
+      paddingHorizontal: spacing.md,
+      ...neuInsetStyle(colors)
+    },
+    searchInput: { ...typography.body, flex: 1, color: colors.textPrimary, paddingVertical: 0 },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.sm },
+    chip: {
+      minHeight: 40,
+      justifyContent: 'center',
       paddingHorizontal: spacing.md,
       borderRadius: radius.pill,
       ...neuRaisedStyle(colors)
     },
     chipActive: { backgroundColor: colors.accent },
-    chipText: { ...typography.label, color: colors.textPrimary, flexShrink: 1 },
+    chipText: { ...typography.label, color: colors.textPrimary },
     chipTextActive: { color: colors.onAccent },
-    chipOrder: { ...typography.label, color: colors.onAccent },
-    hint: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.sm },
-    error: { ...typography.caption, color: colors.danger, marginTop: spacing.md },
+    error: { ...typography.caption, color: colors.danger, marginTop: spacing.sm },
+    footerWrap: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+    footer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    deleteButton: { minHeight: 48, justifyContent: 'center', paddingHorizontal: spacing.md },
+    deleteText: { ...typography.subtitle, color: colors.danger },
     save: {
-      marginTop: spacing.lg,
+      flex: 1,
       height: 48,
       borderRadius: radius.pill,
       backgroundColor: colors.accent,
       alignItems: 'center',
       justifyContent: 'center'
     },
+    saveDisabled: { opacity: 0.4 },
     saveText: { ...typography.subtitle, color: colors.onAccent }
   });
