@@ -516,13 +516,22 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     }
   };
 
+  /** An unreadable saved password counts as none, so the owner can always save a new one. */
+  const readPreviousObsPassword = (): string | null => {
+    try {
+      return secretStore.getSecret(OBS_PASSWORD_KEY);
+    } catch {
+      return null;
+    }
+  };
+
   /** Saves the password (if it changed) and then the settings file, undoing the first on failure. */
   const saveObsConfiguration = (input: ObsConfigureInput): string | null => {
     let previousPassword: string | null = null;
     const passwordChanges = input.password !== undefined;
     try {
       if (input.password !== undefined) {
-        previousPassword = secretStore.getSecret(OBS_PASSWORD_KEY);
+        previousPassword = readPreviousObsPassword();
         if (input.password === '') secretStore.deleteSecret(OBS_PASSWORD_KEY);
         else secretStore.setSecret(OBS_PASSWORD_KEY, input.password);
       }

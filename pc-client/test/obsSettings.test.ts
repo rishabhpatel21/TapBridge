@@ -389,3 +389,38 @@ test('saved OBS settings and password survive a restart', async () => {
     }
   });
 });
+
+test('an unreadable saved password can be replaced or removed', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-obscfg-'));
+  const corrupt = {
+    version: 1,
+    entries: { [OBS_PASSWORD_KEY]: { iv: 'AA==', tag: 'AA==', data: 'AA==' } }
+  };
+  const open = () =>
+    createTapBridgeServer({
+      config,
+      dataDir,
+      host: '127.0.0.1',
+      port: 0,
+      disableAutoRefresh: true,
+      quiet: true,
+      masterKeyProvider: { name: 'test', loadOrCreateMasterKey: () => Buffer.alloc(32, 7) }
+    });
+  fs.writeFileSync(path.join(dataDir, 'secrets.vault.json'), JSON.stringify(corrupt));
+  const server = open();
+  try {
+    assert.throws(() => server.secretStore.getSecret(OBS_PASSWORD_KEY));
+    assert.equal(snapshotOf(server).obs.hasPassword, false);
+    const res = configure(server, { enabled: true, port: 4455, password: 'fresh-pass' });
+    assert.equal(res.ok, true);
+    assert.equal(server.secretStore.getSecret(OBS_PASSWORD_KEY), 'fresh-pass');
+    assert.equal(snapshotOf(server).obs.hasPassword, true);
+    // The same holds when the unreadable password is removed instead.
+    fs.writeFileSync(path.join(dataDir, 'secrets.vault.json'), JSON.stringify(corrupt));
+    assert.equal(configure(server, { enabled: true, port: 4455, password: '' }).ok, true);
+    assert.equal(server.secretStore.getSecret(OBS_PASSWORD_KEY), null);
+  } finally {
+    await server.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
