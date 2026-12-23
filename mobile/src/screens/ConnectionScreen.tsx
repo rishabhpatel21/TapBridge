@@ -1,5 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -19,6 +25,8 @@ import { fontFamily, typography } from '../theme/typography';
 import { formatPairedAt } from '../services/relativeTime';
 import { describePcTrust } from '../services/pcTrust';
 import { useScreenLayout } from '../hooks/useScreenLayout';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { EASE_IN_OUT, FADE_IN_MS, LIFT_PX, motionDuration } from '../theme/motion';
 import { PairingQrPayload, SavedPcRecord } from '../types/pairing';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList, 'Connection'>;
@@ -52,8 +60,12 @@ export default function ConnectionScreen() {
   const { colors, scheme, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
 
-  const fade = useRef(new Animated.Value(0)).current;
-  const lift = useRef(new Animated.Value(14)).current;
+  const reduceMotion = useReducedMotion();
+  const enter = useSharedValue(0);
+  const enterStyle = useAnimatedStyle(() => ({
+    opacity: enter.value,
+    transform: [{ translateY: (1 - enter.value) * LIFT_PX }]
+  }));
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
@@ -62,19 +74,11 @@ export default function ConnectionScreen() {
   const [securityTarget, setSecurityTarget] = useState<SavedPcRecord | null>(null);
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fade, {
-        toValue: 1,
-        duration: 420,
-        useNativeDriver: true
-      }),
-      Animated.timing(lift, {
-        toValue: 0,
-        duration: 420,
-        useNativeDriver: true
-      })
-    ]).start();
-  }, [fade, lift]);
+    enter.value = withTiming(1, {
+      duration: motionDuration(FADE_IN_MS, reduceMotion),
+      easing: Easing.bezier(...EASE_IN_OUT)
+    });
+  }, [enter, reduceMotion]);
 
   const startPairing = (payload: PairingQrPayload, code?: string) => {
     setScannerOpen(false);
@@ -116,7 +120,7 @@ export default function ConnectionScreen() {
           style={[
             styles.container,
             (landscape || tablet) && [styles.containerCentred, { maxWidth: columnMaxWidth }],
-            { opacity: fade, transform: [{ translateY: lift }] }
+            enterStyle
           ]}
         >
           {!isFirstRun && (
