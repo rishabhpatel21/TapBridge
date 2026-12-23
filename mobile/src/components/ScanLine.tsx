@@ -1,9 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet } from 'react-native';
+import React, { useEffect } from 'react';
+import { StyleSheet } from 'react-native';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming
+} from 'react-native-reanimated';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { EASE_IN_OUT, allowsLoops } from '../theme/motion';
 
 const LINE_HEIGHT = 3;
 const INSET_PX = 14;
 const SWEEP_MS = 1800;
+const REST_POSITION = 0.5;
 
 type Props = {
   size: number;
@@ -11,53 +24,30 @@ type Props = {
 
 /** White line that sweeps through the scan window; static when motion is reduced. */
 export const ScanLine = ({ size }: Props) => {
-  const progress = useRef(new Animated.Value(0.5)).current;
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const progress = useSharedValue(REST_POSITION);
 
   useEffect(() => {
-    let active = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => active && setReduceMotion(enabled))
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      progress.setValue(0.5);
+    if (!allowsLoops(reduceMotion)) {
+      cancelAnimation(progress);
+      progress.value = REST_POSITION;
       return undefined;
     }
-    const sweep = Animated.loop(
-      Animated.sequence([
-        Animated.timing(progress, {
-          toValue: 1,
-          duration: SWEEP_MS,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true
-        }),
-        Animated.timing(progress, {
-          toValue: 0,
-          duration: SWEEP_MS,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true
-        })
-      ])
-    );
-    sweep.start();
-    return () => sweep.stop();
+    // From the middle to the bottom, then up and down for as long as the screen is open.
+    const sweep = (to: number) =>
+      withTiming(to, { duration: SWEEP_MS, easing: Easing.bezier(...EASE_IN_OUT) });
+    progress.value = withSequence(sweep(1), withRepeat(withSequence(sweep(0), sweep(1)), -1));
+    return () => cancelAnimation(progress);
   }, [progress, reduceMotion]);
 
   const travel = size - INSET_PX * 2 - LINE_HEIGHT;
-  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [0, travel] });
+  const lineStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: interpolate(progress.value, [0, 1], [0, travel]) }]
+  }));
 
   return (
     <Animated.View
-      style={[
-        styles.line,
-        { left: INSET_PX, right: INSET_PX, top: INSET_PX, transform: [{ translateY }] }
-      ]}
+      style={[styles.line, { left: INSET_PX, right: INSET_PX, top: INSET_PX }, lineStyle]}
     />
   );
 };
