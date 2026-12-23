@@ -10,6 +10,7 @@ import { AddEditModal } from '../components/AddEditModal';
 import { AppPickerModal } from '../components/AppPickerModal';
 import { SkeletonGrid } from '../components/SkeletonGrid';
 import { StateView } from '../components/StateView';
+import { StatusDot } from '../components/StatusDot';
 import { formatRelativeTime } from '../services/relativeTime';
 import { ControlsPanel, type ControlsRequest } from '../components/ControlsPanel';
 import type { ControlsSection } from '../components/SectionSwitch';
@@ -442,12 +443,6 @@ const LauncherScreen = ({ navigation }: Props) => {
     setShowModal(true);
   };
 
-  const statusDotColor =
-    status === 'connected'
-      ? colors.success
-      : status === 'connecting'
-        ? colors.warning
-        : colors.danger;
   const connectionLabel =
     connectionPhase === 'authenticated'
       ? 'authenticated'
@@ -570,7 +565,7 @@ const LauncherScreen = ({ navigation }: Props) => {
             obsBadge.visible && landscape && styles.pcPillLandscapeWithBadge
           ]}
         >
-          <View style={[styles.pcDot, { backgroundColor: statusDotColor }]} />
+          <StatusDot status={status} />
           <View style={styles.pcText}>
             <Text style={styles.pcName} numberOfLines={1}>
               {activePc ? activePc.pcName : ip ? `Connected to ${ip}` : 'No PC selected'}
@@ -1009,11 +1004,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       minHeight: 44,
       borderRadius: radius.pill,
       ...neuRaisedStyle(colors)
-    },
-    pcDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4
     },
     pcText: { flex: 1, minWidth: 0 },
     // An inset badge sits in the pill, so the pill gives it room instead of its right padding.
