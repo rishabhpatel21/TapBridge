@@ -3,8 +3,15 @@ import path from 'path';
 import type { DiscoveredApp } from './types';
 import { candidateNames, normalizeProcessName } from './runningApps';
 import { runPowerShell, type ScriptRequest } from './windowsScript';
+import { buildScreens, screenIdsOf, type ScreenList } from './screens';
+import type { Screen } from './types';
 
-export { WINDOWS_SCRIPT, buildPowerShellCommand, SCRIPT_TIMEOUT_MS } from './windowsScript';
+export {
+  WINDOWS_SCRIPT,
+  BOOTSTRAP_SCRIPT,
+  buildPowerShellCommand,
+  SCRIPT_TIMEOUT_MS
+} from './windowsScript';
 export type { ScriptRequest, PowerShellCommand } from './windowsScript';
 
 /**
@@ -28,6 +35,8 @@ export type RunningApp = {
   name: string;
   state: RunningAppState;
   windows: number;
+  /** The screens its windows are on, the topmost window's screen first. Absent if unknown. */
+  screenIds?: string[];
 };
 
 export type RunningAppResultCode =
@@ -47,7 +56,12 @@ export type WindowRow = {
   desc: string;
   iconic: boolean;
   front: boolean;
+  /** Index into the monitor list of the same run, or -1 when unknown. */
+  monitor: number;
 };
+
+/** What one list run returns: the apps and the screens they are on. */
+export type RunningSnapshot = { apps: RunningApp[]; screens: Screen[] };
 
 export const MAX_RUNNING_APPS = 50;
 export const MAX_RUNNING_APP_ID_LENGTH = 128;
@@ -107,7 +121,6 @@ const EXCLUDED_PROCESSES: ReadonlySet<string> = new Set(
   ].map((name) => name.toLowerCase())
 );
 
-
 // ------------------------------------------------------------------------------- the module
 
 export type AppWindowsEvent = { action: 'close' | 'force_close'; app: string; ok: boolean };
@@ -126,6 +139,8 @@ export type AppWindowsDeps = {
 
 export type AppWindows = {
   list(): Promise<RunningApp[]>;
+  /** The apps and the screens from one PowerShell run. fresh skips the one second reuse. */
+  snapshot(fresh?: boolean): Promise<RunningSnapshot>;
   run(
     action: RunningAppAction,
     id: string,
@@ -135,6 +150,7 @@ export type AppWindows = {
 };
 
 type Entry = { app: RunningApp; exePath: string };
+type Listing = { entries: Entry[]; screens: ScreenList };
 type KnownApp = { exePath: string; name: string };
 
 const baseName = (exePath: string): string => path.win32.basename(exePath);
@@ -175,16 +191,26 @@ const isRow = (value: unknown): value is WindowRow => {
   );
 };
 
-const parseRows = (output: string): WindowRow[] => {
-  const parsed: unknown = JSON.parse(output.trim() || '[]');
-  const list = Array.isArray(parsed) ? parsed : [parsed];
-  return list.filter(isRow).map((row) => ({
-    exe: row.exe,
-    pid: row.pid,
-    desc: typeof row.desc === 'string' ? row.desc : '',
-    iconic: row.iconic,
-    front: row.front
-  }));
+type ScriptList = { rows: WindowRow[]; screens: ScreenList };
+
+const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/** The list run prints { windows, screens }. Bad screens never cost the app list. */
+const parseList = (output: string): ScriptList => {
+  const parsed: unknown = JSON.parse(output.trim() || '{}');
+  if (typeof parsed !== 'object' || parsed === null) throw new Error('Unexpected script output');
+  const body = parsed as { windows?: unknown; screens?: unknown };
+  const rows = asArray(body.windows)
+    .filter(isRow)
+    .map((row) => ({
+      exe: row.exe,
+      pid: row.pid,
+      desc: typeof row.desc === 'string' ? row.desc : '',
+      iconic: row.iconic,
+      front: row.front,
+      monitor: Number.isInteger(row.monitor) ? row.monitor : -1
+    }));
+  return { rows, screens: buildScreens(body.screens) };
 };
 
 const parseStatus = (output: string): string => {
@@ -206,9 +232,9 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
   const isClosingEnabled = deps.isClosingEnabled ?? (() => false);
   const platform = deps.platform ?? process.platform;
 
-  const readRows = async (): Promise<WindowRow[]> => parseRows(await runScript({ mode: 'list' }));
+  const readList = async (): Promise<ScriptList> => parseList(await runScript({ mode: 'list' }));
 
-  const build = async (rows: WindowRow[]): Promise<Entry[]> => {
+  const build = async (rows: WindowRow[], screens: ScreenList): Promise<Entry[]> => {
     const selfPaths = new Set<string>([self.execPath.toLowerCase()]);
     for (const row of rows) {
       if (row.pid === self.pid || row.pid === self.parentPid) selfPaths.add(row.exe.toLowerCase());
@@ -239,6 +265,10 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
       if (match) usedAppIds.add(match.id);
       const name = match ? match.name : clipName(group.desc) || friendlyFileName(group.exe);
       const allMinimised = group.rows.every((row) => row.iconic);
+      const screenIds = screenIdsOf(
+        group.rows.map((row) => row.monitor),
+        screens.idByMonitor
+      );
       entries.push({
         exePath: group.exe,
         app: {
@@ -250,7 +280,8 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
             : allMinimised
               ? 'minimised'
               : 'open',
-          windows: group.rows.length
+          windows: group.rows.length,
+          ...(screenIds.length > 0 ? { screenIds } : {})
         }
       });
     }
@@ -287,37 +318,50 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     }
   };
 
-  const readEntries = async (): Promise<Entry[]> => {
-    const entries = await build(await readRows());
+  const readListing = async (): Promise<Listing> => {
+    const { rows, screens } = await readList();
+    const entries = await build(rows, screens);
     remember(entries);
-    return entries;
+    return { entries, screens };
   };
+
+  const readEntries = async (): Promise<Entry[]> => (await readListing()).entries;
 
   /** The program path must still pass the exclusions, whatever was remembered. */
   const isActable = (exePath: string): boolean =>
     !isExcludedName(exePath) && exePath.toLowerCase() !== self.execPath.toLowerCase();
 
   // One PowerShell run serves everyone who asks within a second.
-  let cached: { at: number; entries: Promise<Entry[]> } | null = null;
-  const sharedEntries = (): Promise<Entry[]> => {
-    if (cached && now() - cached.at < LIST_REUSE_MS) return cached.entries;
-    const entries = readEntries();
-    const slot = { at: now(), entries };
+  let cached: { at: number; listing: Promise<Listing> } | null = null;
+  const sharedListing = (fresh: boolean): Promise<Listing> => {
+    if (!fresh && cached && now() - cached.at < LIST_REUSE_MS) return cached.listing;
+    const listing = readListing();
+    const slot = { at: now(), listing };
     cached = slot;
-    entries.catch(() => {
+    listing.catch(() => {
       if (cached === slot) cached = null;
     });
-    return entries;
+    return listing;
   };
 
-  const list = async (): Promise<RunningApp[]> => {
+  const readSnapshot = async (fresh: boolean): Promise<RunningSnapshot> => {
     if (platform !== 'win32') throw new Error(MESSAGE_UNAVAILABLE);
     try {
-      return (await sharedEntries()).map((entry) => ({ ...entry.app }));
+      const { entries, screens } = await sharedListing(fresh);
+      return {
+        apps: entries.map((entry) => ({
+          ...entry.app,
+          ...(entry.app.screenIds ? { screenIds: [...entry.app.screenIds] } : {})
+        })),
+        screens: screens.screens.map((screen) => ({ ...screen }))
+      };
     } catch {
       throw new Error(MESSAGE_LIST_FAILED);
     }
   };
+
+  const snapshot = (fresh = false): Promise<RunningSnapshot> => readSnapshot(fresh);
+  const list = async (): Promise<RunningApp[]> => (await readSnapshot(false)).apps;
 
   let queue: Promise<unknown> = Promise.resolve();
   let pending = 0;
@@ -405,5 +449,5 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     return next;
   };
 
-  return { list, run };
+  return { list, snapshot, run };
 };

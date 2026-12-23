@@ -30,10 +30,54 @@ public class TBWin {
   public bool iconic { get; set; }
   public bool front { get; set; }
   public long hwnd { get; set; }
+  public int monitor { get; set; }
+}
+
+public class TBMon {
+  public string adapter { get; set; }
+  public string deviceId { get; set; }
+  public bool main { get; set; }
+  public int x { get; set; }
+  public int y { get; set; }
+  public int width { get; set; }
+  public int height { get; set; }
+}
+
+public class TBSnap {
+  public List<TBWin> windows = new List<TBWin>();
+  public List<TBMon> screens = new List<TBMon>();
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public struct TBRect { public int left, top, right, bottom; }
+
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+public struct TBMonitorInfo {
+  public int cbSize;
+  public TBRect rcMonitor;
+  public TBRect rcWork;
+  public uint dwFlags;
+  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
+}
+
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+public struct TBDisplayDevice {
+  public int cb;
+  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+  public int StateFlags;
+  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
 }
 
 public static class TBW {
   delegate bool EnumProc(IntPtr h, IntPtr l);
+  delegate bool MonitorProc(IntPtr monitor, IntPtr dc, ref TBRect rect, IntPtr data);
+  [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc p, IntPtr data);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref TBMonitorInfo info);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string device, uint index, ref TBDisplayDevice dd, uint flags);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc p, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -68,6 +112,11 @@ public static class TBW {
   const int WaitStepMs = 50;
   const int CloseWaitMs = 2000;
   const int ForceWaitMs = 1000;
+  const uint MONITOR_DEFAULTTONEAREST = 2;
+  const uint MONITORINFOF_PRIMARY = 1;
+  const uint EDD_GET_DEVICE_INTERFACE_NAME = 1;
+  const int DPI_PER_MONITOR_AWARE_V2 = -4;
+  const int MaxScreens = 16;
   const int GWL_EXSTYLE = -20;
   const int WS_EX_TOOLWINDOW = 0x80;
   const int WS_EX_APPWINDOW = 0x40000;
@@ -122,6 +171,69 @@ public static class TBW {
     try { return FileVersionInfo.GetVersionInfo(exe).FileDescription ?? ""; } catch { return ""; }
   }
 
+  // Without per monitor DPI awareness Windows reports scaled down sizes (1536x864 for a
+  // 1920x1080 screen at 125 percent). Old Windows lacks the entry point: carry on without it.
+  static IntPtr UseTruePixels() {
+    try { return SetThreadDpiAwarenessContext(new IntPtr(DPI_PER_MONITOR_AWARE_V2)); }
+    catch (EntryPointNotFoundException) { return IntPtr.Zero; }
+    catch (DllNotFoundException) { return IntPtr.Zero; }
+  }
+
+  static void RestoreDpi(IntPtr old) {
+    if (old == IntPtr.Zero) return;
+    try { SetThreadDpiAwarenessContext(old); } catch { }
+  }
+
+  static string MonitorDeviceId(string adapter) {
+    var dd = new TBDisplayDevice();
+    dd.cb = Marshal.SizeOf(dd);
+    return EnumDisplayDevices(adapter, 0, ref dd, EDD_GET_DEVICE_INTERFACE_NAME) ? (dd.DeviceID ?? "") : "";
+  }
+
+  // The monitors in the order Windows lists them. A window refers to one by its position here.
+  static List<TBMon> Monitors(Dictionary<long, int> byHandle) {
+    var list = new List<TBMon>();
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate(IntPtr monitor, IntPtr dc, ref TBRect r, IntPtr data) {
+      if (list.Count >= MaxScreens) return false;
+      var info = new TBMonitorInfo();
+      info.cbSize = Marshal.SizeOf(info);
+      if (!GetMonitorInfo(monitor, ref info)) return true;
+      string adapter = info.szDevice ?? "";
+      string deviceId = "";
+      try { deviceId = MonitorDeviceId(adapter); } catch { }
+      byHandle[monitor.ToInt64()] = list.Count;
+      list.Add(new TBMon {
+        adapter = adapter,
+        deviceId = deviceId,
+        main = (info.dwFlags & MONITORINFOF_PRIMARY) != 0,
+        x = info.rcMonitor.left,
+        y = info.rcMonitor.top,
+        width = info.rcMonitor.right - info.rcMonitor.left,
+        height = info.rcMonitor.bottom - info.rcMonitor.top
+      });
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
+
+  // Windows and screens from one run. If the monitors cannot be read, the windows still come back.
+  public static TBSnap Snapshot() {
+    var snap = new TBSnap();
+    var byHandle = new Dictionary<long, int>();
+    IntPtr old = UseTruePixels();
+    try {
+      try { snap.screens = Monitors(byHandle); } catch { snap.screens = new List<TBMon>(); byHandle.Clear(); }
+      snap.windows = List();
+      foreach (var w in snap.windows) {
+        int index;
+        IntPtr monitor = IntPtr.Zero;
+        try { monitor = MonitorFromWindow(new IntPtr(w.hwnd), MONITOR_DEFAULTTONEAREST); } catch { }
+        w.monitor = byHandle.TryGetValue(monitor.ToInt64(), out index) ? index : -1;
+      }
+    } finally { RestoreDpi(old); }
+    return snap;
+  }
+
   public static List<TBWin> List() {
     var rows = new List<TBWin>();
     var descriptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -139,7 +251,7 @@ public static class TBW {
       if (exe == null) return true;
       string desc;
       if (!descriptions.TryGetValue(exe, out desc)) { desc = Description(exe); descriptions[exe] = desc; }
-      rows.Add(new TBWin { exe = exe, pid = (int)pid, desc = desc, iconic = IsIconic(h), front = h == front, hwnd = h.ToInt64() });
+      rows.Add(new TBWin { exe = exe, pid = (int)pid, desc = desc, iconic = IsIconic(h), front = h == front, hwnd = h.ToInt64(), monitor = -1 });
       return true;
     }, IntPtr.Zero);
     return rows;
@@ -242,12 +354,21 @@ ${CSHARP_SOURCE}
 $mode = $env:TAPBRIDGE_WIN_MODE
 $exe = $env:TAPBRIDGE_WIN_EXE
 if ($mode -eq 'list') {
-  $rows = @([TBW]::List() | ForEach-Object { [pscustomobject]@{ exe = $_.exe; pid = $_.pid; desc = $_.desc; iconic = $_.iconic; front = $_.front } })
-  ConvertTo-Json -Compress -InputObject $rows
+  $snap = [TBW]::Snapshot()
+  $windows = @($snap.windows | ForEach-Object { [pscustomobject]@{ exe = $_.exe; pid = $_.pid; desc = $_.desc; iconic = $_.iconic; front = $_.front; monitor = $_.monitor } })
+  $screens = @($snap.screens | ForEach-Object { [pscustomobject]@{ adapter = $_.adapter; deviceId = $_.deviceId; main = $_.main; x = $_.x; y = $_.y; width = $_.width; height = $_.height } })
+  ConvertTo-Json -Compress -Depth 4 -InputObject ([pscustomobject]@{ windows = $windows; screens = $screens })
 } else {
   ConvertTo-Json -Compress -InputObject @{ status = [TBW]::Run($mode, $exe) }
 }
 `;
+
+/**
+ * The script itself is too long for a command line (Windows allows 32767 characters and the
+ * encoded script no longer fits), so it travels in an environment variable. The command line
+ * only holds this fixed line, which compiles and runs that variable.
+ */
+export const BOOTSTRAP_SCRIPT = '& ([scriptblock]::Create($env:TAPBRIDGE_WIN_SCRIPT))';
 
 export type PowerShellCommand = { file: string; args: string[]; env: Record<string, string> };
 
@@ -259,9 +380,10 @@ export const buildPowerShellCommand = (request: ScriptRequest): PowerShellComman
     '-ExecutionPolicy',
     'Bypass',
     '-EncodedCommand',
-    Buffer.from(WINDOWS_SCRIPT, 'utf16le').toString('base64')
+    Buffer.from(BOOTSTRAP_SCRIPT, 'utf16le').toString('base64')
   ],
   env: {
+    TAPBRIDGE_WIN_SCRIPT: WINDOWS_SCRIPT,
     TAPBRIDGE_WIN_MODE: request.mode,
     TAPBRIDGE_WIN_EXE: request.mode === 'list' ? '' : request.exePath
   }
