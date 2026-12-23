@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fontFamily, typography } from '../theme/typography';
-import { neuRaisedStyle, softShadow } from '../theme/shadow';
+import { neuRaisedStyle } from '../theme/shadow';
 import type { Screen } from '../types/ws';
 import {
   MENU_ITEM_GAP_PX,
@@ -25,7 +25,7 @@ import {
   menuTitle,
   type Rect
 } from '../services/runningApps';
-import { MAX_SCREENS, screenTitle } from '../services/screens';
+import { MAX_SCREENS, screenTitle, withAlpha } from '../services/screens';
 
 const FADE_MS = 120;
 const NUMBER_SIZE = 24;
@@ -47,13 +47,6 @@ type Props = {
   screens: Screen[];
   onPick: (screenId: string) => void;
   onClose: () => void;
-};
-
-const tint = (hex: string, alpha: number): string => {
-  const value = hex.replace('#', '');
-  if (value.length !== 6) return hex;
-  const channel = (index: number) => parseInt(value.slice(index, index + 2), 16);
-  return `rgba(${channel(0)}, ${channel(2)}, ${channel(4)}, ${alpha})`;
 };
 
 /**
@@ -182,10 +175,11 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     menu: {
       position: 'absolute',
-      padding: MENU_PADDING_PX,
+      // The raised style adds a 1 px border, so the padding is one less to keep the height.
+      padding: MENU_PADDING_PX - 1,
       borderRadius: MENU_RADIUS,
-      backgroundColor: colors.panel,
-      ...softShadow
+      ...neuRaisedStyle(colors),
+      elevation: 12
     },
     title: {
       ...typography.label,
@@ -205,7 +199,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingLeft: TITLE_LEFT_PX,
       paddingRight: 12
     },
-    itemHere: { backgroundColor: tint(colors.accent, ACCENT_TINT) },
+    itemHere: { backgroundColor: withAlpha(colors.accent, ACCENT_TINT) },
     number: {
       width: NUMBER_SIZE,
       height: NUMBER_SIZE,
