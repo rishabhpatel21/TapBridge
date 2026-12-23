@@ -1,9 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Animated, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, LayoutChangeEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import type { LauncherItem } from '../types/launcher';
-import { dragTargetIndex } from '../services/scenes';
+import { dragTargetIndex, fitsDragHint } from '../services/scenes';
 import { Icon } from './Icon';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -11,6 +11,8 @@ import { typography } from '../theme/typography';
 import { neuInsetStyle } from '../theme/shadow';
 
 const STRIP_HEIGHT_PX = 64;
+const COMPACT_STRIP_HEIGHT_PX = 56;
+const HINT_WIDTH_PX = 96;
 const ICON_SIZE_PX = 40;
 const SEPARATOR_WIDTH_PX = 20;
 const STRIDE_PX = ICON_SIZE_PX + SEPARATOR_WIDTH_PX;
@@ -20,6 +22,8 @@ type Props = {
   /** Picked tiles in the order they open. */
   picked: LauncherItem[];
   emptyHint: string;
+  /** Shorter strip for small landscape screens. */
+  compact?: boolean;
   onMove: (from: number, to: number) => void;
 };
 
@@ -47,6 +51,8 @@ const StripStep = ({ item, index, count, onMove, onDragActive }: StepProps) => {
     },
     onUpdate: (event) => offset.setValue(event.translationX),
     onDeactivate: (event) => {
+      // The system can cancel a drag (for example a call); then the icon stays where it was.
+      if (event.canceled) return;
       onMove(index, dragTargetIndex(index, event.translationX, STRIDE_PX, count));
     },
     onFinalize: () => {
@@ -94,13 +100,25 @@ const StripStep = ({ item, index, count, onMove, onDragActive }: StepProps) => {
 };
 
 /** Inset strip showing the picked apps in opening order. Long press an icon and drag to reorder. */
-export const SceneOrderStrip = ({ picked, emptyHint, onMove }: Props) => {
+export const SceneOrderStrip = ({ picked, emptyHint, compact = false, onMove }: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [dragActive, setDragActive] = useState(false);
+  const [stripWidth, setStripWidth] = useState(0);
+  const showHint = fitsDragHint({
+    stripWidth,
+    count: picked.length,
+    iconSize: ICON_SIZE_PX,
+    separator: SEPARATOR_WIDTH_PX,
+    edgePadding: spacing.md,
+    hintWidth: HINT_WIDTH_PX
+  });
 
   return (
-    <View style={styles.strip}>
+    <View
+      style={[styles.strip, compact && styles.stripCompact]}
+      onLayout={(event: LayoutChangeEvent) => setStripWidth(event.nativeEvent.layout.width)}
+    >
       {picked.length === 0 ? (
         <Text style={styles.empty}>{emptyHint}</Text>
       ) : (
@@ -110,7 +128,7 @@ export const SceneOrderStrip = ({ picked, emptyHint, onMove }: Props) => {
             scrollEnabled={!dragActive}
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.row}
+            contentContainerStyle={[styles.row, showHint && styles.rowWithHint]}
           >
             {picked.map((item, index) => (
               <StripStep
@@ -123,7 +141,7 @@ export const SceneOrderStrip = ({ picked, emptyHint, onMove }: Props) => {
               />
             ))}
           </ScrollView>
-          {picked.length > 1 ? <Text style={styles.dragHint}>Drag to reorder</Text> : null}
+          {showHint ? <Text style={styles.dragHint}>Drag to reorder</Text> : null}
         </>
       )}
     </View>
@@ -139,7 +157,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
       overflow: 'hidden'
     },
-    row: { alignItems: 'center', paddingHorizontal: spacing.md, paddingRight: 96 },
+    stripCompact: { height: COMPACT_STRIP_HEIGHT_PX },
+    row: { alignItems: 'center', paddingHorizontal: spacing.md },
+    rowWithHint: { paddingRight: HINT_WIDTH_PX + spacing.md },
     step: { flexDirection: 'row', alignItems: 'center' },
     separator: { width: SEPARATOR_WIDTH_PX, alignItems: 'center' },
     icon: {

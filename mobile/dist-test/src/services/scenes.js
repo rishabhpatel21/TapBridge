@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.dragTargetIndex = exports.removeItemFromScenes = exports.removeScene = exports.sceneIconItems = exports.SCENE_ICON_PREVIEW_MAX = exports.existingSceneItemIds = exports.canSaveScene = exports.filterSceneItems = exports.moveSceneItem = exports.updateScene = exports.addScene = exports.parseStoredScenes = exports.sceneResultMessage = exports.runScene = exports.planSceneRun = exports.validateScene = exports.DEFAULT_SCENE_DELAY_MS = exports.SCENE_DELAY_CHOICES_MS = exports.MAX_SCENE_NAME_LENGTH = exports.MAX_SCENE_DELAY_MS = exports.MAX_SCENE_ITEMS = exports.MAX_SCENES = exports.SCENES_STORAGE_KEY = void 0;
+exports.fitsDragHint = exports.dragTargetIndex = exports.removeItemFromScenes = exports.removeScene = exports.sceneIconItems = exports.SCENE_ICON_PREVIEW_MAX = exports.existingSceneItemIds = exports.canSaveScene = exports.filterSceneItems = exports.moveSceneItem = exports.updateScene = exports.addScene = exports.parseStoredScenes = exports.sceneResultMessage = exports.runScene = exports.planSceneRun = exports.validateScene = exports.DEFAULT_SCENE_DELAY_MS = exports.SCENE_DELAY_CHOICES_MS = exports.MAX_SCENE_NAME_LENGTH = exports.MAX_SCENE_DELAY_MS = exports.MAX_SCENE_ITEMS = exports.MAX_SCENES = exports.SCENES_STORAGE_KEY = void 0;
 const gridLayout_1 = require("./gridLayout");
 /**
  * Scenes: a named list of tiles that launch one after another, such as "Stream" opening OBS,
@@ -215,3 +215,15 @@ const dragTargetIndex = (from, translation, stride, count) => {
     return Math.min(count - 1, Math.max(0, target));
 };
 exports.dragTargetIndex = dragTargetIndex;
+/**
+ * True when "Drag to reorder" fits next to the icons without covering them. It only makes sense
+ * with two or more icons, and an unmeasured strip (width 0) shows no hint.
+ */
+const fitsDragHint = (layout) => {
+    const { stripWidth, count, iconSize, separator, edgePadding, hintWidth } = layout;
+    if (count < 2 || stripWidth <= 0)
+        return false;
+    const icons = count * iconSize + (count - 1) * separator;
+    return stripWidth >= edgePadding + icons + hintWidth + edgePadding;
+};
+exports.fitsDragHint = fitsDragHint;

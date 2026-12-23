@@ -237,3 +237,28 @@ export const dragTargetIndex = (
   const target = from + Math.round(translation / stride);
   return Math.min(count - 1, Math.max(0, target));
 };
+
+export type StripHintLayout = {
+  /** Width of the strip in px. */
+  stripWidth: number;
+  /** Number of picked icons. */
+  count: number;
+  iconSize: number;
+  /** Space between two neighbouring icons. */
+  separator: number;
+  /** Padding on the left and right edge of the strip. */
+  edgePadding: number;
+  /** Width the "Drag to reorder" text needs. */
+  hintWidth: number;
+};
+
+/**
+ * True when "Drag to reorder" fits next to the icons without covering them. It only makes sense
+ * with two or more icons, and an unmeasured strip (width 0) shows no hint.
+ */
+export const fitsDragHint = (layout: StripHintLayout): boolean => {
+  const { stripWidth, count, iconSize, separator, edgePadding, hintWidth } = layout;
+  if (count < 2 || stripWidth <= 0) return false;
+  const icons = count * iconSize + (count - 1) * separator;
+  return stripWidth >= edgePadding + icons + hintWidth + edgePadding;
+};

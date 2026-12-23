@@ -225,3 +225,20 @@ const scenesOf = (count) => Array.from({ length: count }, (_, i) => scene({ id: 
     strict_1.default.equal((0, scenes_1.dragTargetIndex)(2, 30, 0, 4), 0);
     strict_1.default.equal((0, scenes_1.dragTargetIndex)(0, 10, 60, 0), 0);
 });
+(0, node_test_1.default)('fitsDragHint shows the hint only when it fits beside the icons', () => {
+    const layout = {
+        stripWidth: 320,
+        count: 3,
+        iconSize: 40,
+        separator: 20,
+        edgePadding: 16,
+        hintWidth: 96
+    };
+    strict_1.default.equal((0, scenes_1.fitsDragHint)(layout), true);
+    strict_1.default.equal((0, scenes_1.fitsDragHint)({ ...layout, count: 5 }), false);
+    strict_1.default.equal((0, scenes_1.fitsDragHint)({ ...layout, count: 1 }), false);
+    strict_1.default.equal((0, scenes_1.fitsDragHint)({ ...layout, stripWidth: 0 }), false);
+    // Exactly enough room: 16 + (3 * 40 + 2 * 20) + 96 + 16 = 288.
+    strict_1.default.equal((0, scenes_1.fitsDragHint)({ ...layout, stripWidth: 288 }), true);
+    strict_1.default.equal((0, scenes_1.fitsDragHint)({ ...layout, stripWidth: 287 }), false);
+});

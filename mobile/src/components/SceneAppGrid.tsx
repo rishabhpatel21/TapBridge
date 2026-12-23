@@ -6,7 +6,7 @@ import { Icon } from './Icon';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
-import { neuInsetStyle } from '../theme/shadow';
+import { neuRaisedStyle } from '../theme/shadow';
 
 const COLUMNS = 4;
 const GAP_PX = 8;
@@ -46,7 +46,7 @@ export const SceneAppGrid = ({ items, pickedIds, emptyText, onToggle }: Props) =
               <Pressable
                 key={item.id}
                 onPress={() => onToggle(item.id)}
-                style={[styles.tile, cell, picked && styles.tilePicked]}
+                style={[styles.tile, cell]}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: picked }}
                 accessibilityLabel={picked ? `${item.name}, step ${position + 1}` : item.name}
@@ -58,6 +58,7 @@ export const SceneAppGrid = ({ items, pickedIds, emptyText, onToggle }: Props) =
                 <Text numberOfLines={1} style={styles.name}>
                   {item.name}
                 </Text>
+                {picked ? <View pointerEvents="none" style={styles.outline} /> : null}
                 {picked ? (
                   <View style={styles.badge}>
                     <Text style={styles.badgeText}>{position + 1}</Text>
@@ -76,15 +77,19 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     wrap: { flexDirection: 'row', flexWrap: 'wrap' },
     tile: {
       borderRadius: radius.sm,
-      ...neuInsetStyle(colors),
-      borderWidth: OUTLINE_PX,
-      borderColor: 'transparent',
+      ...neuRaisedStyle(colors),
       alignItems: 'center',
       justifyContent: 'center',
       gap: spacing.xs,
       paddingHorizontal: spacing.xxs
     },
-    tilePicked: { borderColor: colors.accent },
+    // Drawn over the tile so a picked tile keeps the same inner size as an unpicked one.
+    outline: {
+      ...StyleSheet.absoluteFill,
+      borderRadius: radius.sm,
+      borderWidth: OUTLINE_PX,
+      borderColor: colors.accent
+    },
     name: {
       ...typography.caption,
       color: colors.textPrimary,

@@ -9,6 +9,7 @@ import {
   dragTargetIndex,
   existingSceneItemIds,
   filterSceneItems,
+  fitsDragHint,
   moveSceneItem,
   sceneIconItems,
   updateScene,
@@ -309,4 +310,22 @@ test('dragTargetIndex follows the finger and stays inside the list', () => {
   assert.equal(dragTargetIndex(0, -900, 60, 4), 0);
   assert.equal(dragTargetIndex(2, 30, 0, 4), 0);
   assert.equal(dragTargetIndex(0, 10, 60, 0), 0);
+});
+
+test('fitsDragHint shows the hint only when it fits beside the icons', () => {
+  const layout = {
+    stripWidth: 320,
+    count: 3,
+    iconSize: 40,
+    separator: 20,
+    edgePadding: 16,
+    hintWidth: 96
+  };
+  assert.equal(fitsDragHint(layout), true);
+  assert.equal(fitsDragHint({ ...layout, count: 5 }), false);
+  assert.equal(fitsDragHint({ ...layout, count: 1 }), false);
+  assert.equal(fitsDragHint({ ...layout, stripWidth: 0 }), false);
+  // Exactly enough room: 16 + (3 * 40 + 2 * 20) + 96 + 16 = 288.
+  assert.equal(fitsDragHint({ ...layout, stripWidth: 288 }), true);
+  assert.equal(fitsDragHint({ ...layout, stripWidth: 287 }), false);
 });

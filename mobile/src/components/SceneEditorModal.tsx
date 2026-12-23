@@ -46,8 +46,15 @@ type Props = {
 const SHEET_HEIGHT_RATIO = 0.9;
 const DIALOG_MAX_WIDTH_PX = 820;
 const DIALOG_HEIGHT_RATIO = 0.94;
+/** Padding AnimatedModal leaves around a centred dialog, on each side. */
+const MODAL_PADDING_PX = 16;
+/** Room around the grid so tile shadows and number badges are not clipped by its scroll view. */
+const GRID_BLEED_PX = 12;
+const DELETE_BUTTON_WIDTH_PX = 120;
 const CLOSE_BUTTON_PX = 36;
 const SEARCH_HEIGHT_PX = 44;
+
+const SAVE_FAILED_MESSAGE = "Couldn't save the scene. Try again.";
 
 const delayLabel = (ms: number) => (ms === 0 ? 'None' : `${ms / 1000} s`);
 
@@ -108,10 +115,15 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
   const save = async () => {
     if (!canSave) return;
     setSaving(true);
-    const result = await onSave(draft);
-    setSaving(false);
-    if (result.ok) onClose();
-    else setError(result.error);
+    try {
+      const result = await onSave(draft);
+      if (result.ok) onClose();
+      else setError(result.error);
+    } catch {
+      setError(SAVE_FAILED_MESSAGE);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const title = editing ? 'Edit scene' : 'New scene';
@@ -154,7 +166,12 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
           {picked.length} of {MAX_SCENE_ITEMS}
         </Text>
       </View>
-      <SceneOrderStrip picked={pickedItems} emptyHint={emptyStripHint} onMove={move} />
+      <SceneOrderStrip
+        picked={pickedItems}
+        emptyHint={emptyStripHint}
+        compact={landscape}
+        onMove={move}
+      />
     </>
   );
 
@@ -192,29 +209,38 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
     />
   );
 
-  const waitBlock = (
+  const chips = (
+    <View style={landscape ? styles.chipsLandscape : styles.chips}>
+      {SCENE_DELAY_CHOICES_MS.map((choice) => {
+        const active = choice === delayMs;
+        return (
+          <Pressable
+            key={choice}
+            onPress={() => setDelayMs(choice)}
+            style={[styles.chip, landscape && styles.chipEqual, active && styles.chipActive]}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={`Wait ${delayLabel(choice)}`}
+          >
+            <Text style={[styles.chipText, active && styles.chipTextActive]}>
+              {delayLabel(choice)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  const waitBlock = landscape ? (
     <>
-      <Text style={[styles.label, styles.waitLabel]}>Wait between</Text>
-      <View style={styles.chips}>
-        {SCENE_DELAY_CHOICES_MS.map((choice) => {
-          const active = choice === delayMs;
-          return (
-            <Pressable
-              key={choice}
-              onPress={() => setDelayMs(choice)}
-              style={[styles.chip, active && styles.chipActive]}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={`Wait ${delayLabel(choice)}`}
-            >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                {delayLabel(choice)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <Text style={styles.label}>WAIT BETWEEN</Text>
+      {chips}
     </>
+  ) : (
+    <View style={styles.waitRow}>
+      <Text style={styles.waitLabel}>Wait between</Text>
+      {chips}
+    </View>
   );
 
   const errorText = error ? (
@@ -248,14 +274,17 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
     </View>
   );
 
+  // Never taller than the room the modal leaves, so the Save row cannot fall off the screen.
+  const dialogHeight = Math.min(
+    Math.round(height * DIALOG_HEIGHT_RATIO),
+    height - 2 * MODAL_PADDING_PX
+  );
+
   if (landscape) {
     return (
       <AnimatedModal visible={visible} onClose={onClose} variant="center">
         <GestureHandlerRootView
-          style={[
-            styles.dialog,
-            { height: Math.round(height * DIALOG_HEIGHT_RATIO), maxWidth: DIALOG_MAX_WIDTH_PX }
-          ]}
+          style={[styles.dialog, { height: dialogHeight, maxWidth: DIALOG_MAX_WIDTH_PX }]}
         >
           <View style={styles.leftColumn}>
             <Text style={styles.title}>{title}</Text>
@@ -268,8 +297,8 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
               {nameField}
               {orderBlock}
               {waitBlock}
-              {errorText}
             </ScrollView>
+            {errorText}
             {footer}
           </View>
           <View style={styles.rightColumn}>
@@ -278,9 +307,10 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
               {closeButton}
             </View>
             <ScrollView
-              style={styles.fill}
+              style={styles.gridScrollLandscape}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.gridContentLandscape}
             >
               {grid}
             </ScrollView>
@@ -312,10 +342,12 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
           contentContainerStyle={styles.scrollContent}
         >
           {grid}
+        </ScrollView>
+        <View style={styles.footerWrap}>
           {waitBlock}
           {errorText}
-        </ScrollView>
-        <View style={styles.footerWrap}>{footer}</View>
+          {footer}
+        </View>
       </GestureHandlerRootView>
     </AnimatedModal>
   );
@@ -323,7 +355,7 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    fill: { flex: 1 },
+    fill: { flex: 1, minHeight: 0 },
     sheet: {
       backgroundColor: colors.panel,
       borderTopLeftRadius: radius.xxl,
@@ -338,11 +370,19 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: colors.panel,
       borderRadius: radius.xl,
       padding: spacing.md,
-      gap: spacing.md
+      gap: spacing.md,
+      flexShrink: 1,
+      minHeight: 0
     },
-    leftColumn: { flex: 1, gap: spacing.sm },
-    leftContent: { gap: spacing.sm, paddingBottom: spacing.sm },
-    rightColumn: { flex: 1, gap: spacing.sm },
+    leftColumn: { flex: 1, gap: spacing.sm, minHeight: 0 },
+    leftContent: { gap: spacing.sm },
+    rightColumn: { flex: 1, gap: spacing.sm, minHeight: 0 },
+    gridScrollLandscape: { flex: 1, minHeight: 0, marginHorizontal: -GRID_BLEED_PX },
+    gridContentLandscape: {
+      paddingHorizontal: GRID_BLEED_PX,
+      paddingTop: spacing.xs,
+      paddingBottom: GRID_BLEED_PX
+    },
     rightHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     handle: {
       alignSelf: 'center',
@@ -369,7 +409,11 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       ...neuRaisedStyle(colors)
     },
     top: { paddingHorizontal: spacing.lg, gap: spacing.sm, paddingBottom: spacing.sm },
-    scrollContent: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
+    scrollContent: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.xs,
+      paddingBottom: GRID_BLEED_PX
+    },
     input: {
       ...typography.body,
       height: 44,
@@ -381,7 +425,16 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     label: { ...typography.label, color: colors.textSecondary },
     count: { ...typography.label, color: colors.textSecondary },
-    waitLabel: { marginTop: spacing.md },
+    waitRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      columnGap: spacing.sm,
+      rowGap: spacing.xs,
+      paddingBottom: spacing.sm
+    },
+    waitLabel: { ...typography.subtitle, color: colors.textPrimary },
     search: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -392,21 +445,31 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       ...neuInsetStyle(colors)
     },
     searchInput: { ...typography.body, flex: 1, color: colors.textPrimary, paddingVertical: 0 },
-    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, marginTop: spacing.sm },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+    chipsLandscape: { flexDirection: 'row', gap: spacing.xs },
     chip: {
       minHeight: 40,
       justifyContent: 'center',
-      paddingHorizontal: spacing.md,
+      alignItems: 'center',
+      paddingHorizontal: spacing.sm,
       borderRadius: radius.pill,
       ...neuRaisedStyle(colors)
     },
+    chipEqual: { flex: 1, paddingHorizontal: 0 },
     chipActive: { backgroundColor: colors.accent },
     chipText: { ...typography.label, color: colors.textPrimary },
     chipTextActive: { color: colors.onAccent },
-    error: { ...typography.caption, color: colors.danger, marginTop: spacing.sm },
-    footerWrap: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+    error: { ...typography.caption, color: colors.danger },
+    footerWrap: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.xs },
     footer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    deleteButton: { minHeight: 48, justifyContent: 'center', paddingHorizontal: spacing.md },
+    deleteButton: {
+      width: DELETE_BUTTON_WIDTH_PX,
+      height: 48,
+      borderRadius: radius.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...neuRaisedStyle(colors)
+    },
     deleteText: { ...typography.subtitle, color: colors.danger },
     save: {
       flex: 1,
