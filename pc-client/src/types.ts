@@ -220,6 +220,8 @@ export type DesktopSettingsSnapshot = {
   pairingTtlMs: number;
   /** Which phone action groups are on. Media and volume default on, power off. */
   systemActions: { media: boolean; volume: boolean; power: boolean };
+  /** OBS control choices. The password is never included, only whether one is saved. */
+  obs: { enabled: boolean; port: number; hasPassword: boolean };
   maxConnectionsPerDevice: number;
   maxGlobalConnections: number;
   secretStorageBackend: string;
@@ -248,6 +250,15 @@ export type ControlRequest =
         systemActions?: SystemActionsConfig;
       };
     }
+  | {
+      requestId: string;
+      action: 'obs.configure';
+      enabled: boolean;
+      port: number;
+      /** Left out keeps the saved password, "" removes it, other text replaces it. */
+      password?: string;
+    }
+  | { requestId: string; action: 'obs.test' }
   | { requestId: string; action: 'server.shutdown' }
   | { requestId: string; action: 'media.list' }
   | { requestId: string; action: 'media.control'; playerId: string; command: MediaCommand }

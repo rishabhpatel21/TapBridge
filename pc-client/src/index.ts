@@ -55,8 +55,10 @@ import {
 import {
   DEFAULT_OBS_SETTINGS,
   OBS_PASSWORD_KEY,
+  ObsConfigureInput,
   ObsController,
-  createObsController
+  createObsController,
+  parseObsConfigure
 } from './obsActions';
 import { createLoggerFromEnv } from './logger';
 import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
@@ -270,7 +272,9 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     config.systemActions,
     storedSettings.systemActions
   );
-  const obsSettings = storedSettings.obs ?? DEFAULT_OBS_SETTINGS;
+  let obsSettings = storedSettings.obs ?? DEFAULT_OBS_SETTINGS;
+  // Tracked so a snapshot never has to decrypt the vault.
+  let obsHasPassword = false;
   let pairingEnabled = config.pairingEnabled ?? true;
   let pairingTtlMs = config.pairingTtlMs ?? 120_000;
   const activityStore = new ActivityStore(path.join(dataDir, ACTIVITY_FILE_NAME), (error) =>
@@ -312,6 +316,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     transportMode,
     pairingEnabled,
     pairingTtlMs,
+    obs: { ...obsSettings, hasPassword: obsHasPassword },
     systemActions: {
       media: isActionEnabled('media.play_pause', systemActionsConfig),
       volume: isActionEnabled('volume.up', systemActionsConfig),
@@ -500,6 +505,70 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       getPassword: readObsPassword,
       onFailure: (failure) => logger.warn('obs', 'OBS request failed', failure)
     });
+  obsHasPassword = readObsPassword() !== undefined;
+
+  const restoreObsPassword = (previous: string | null) => {
+    try {
+      if (previous === null) secretStore.deleteSecret(OBS_PASSWORD_KEY);
+      else secretStore.setSecret(OBS_PASSWORD_KEY, previous);
+    } catch {
+      logger.warn('obs', 'Could not put the previous OBS password back');
+    }
+  };
+
+  /** An unreadable saved password counts as none, so the owner can always save a new one. */
+  const readPreviousObsPassword = (): string | null => {
+    try {
+      return secretStore.getSecret(OBS_PASSWORD_KEY);
+    } catch {
+      return null;
+    }
+  };
+
+  /** Saves the password (if it changed) and then the settings file, undoing the first on failure. */
+  const saveObsConfiguration = (input: ObsConfigureInput): string | null => {
+    let previousPassword: string | null = null;
+    const passwordChanges = input.password !== undefined;
+    try {
+      if (input.password !== undefined) {
+        previousPassword = readPreviousObsPassword();
+        if (input.password === '') secretStore.deleteSecret(OBS_PASSWORD_KEY);
+        else secretStore.setSecret(OBS_PASSWORD_KEY, input.password);
+      }
+    } catch {
+      return 'TapBridge could not save the OBS password on this PC';
+    }
+    if (!persistOwnerSettings) return null;
+    try {
+      saveOwnerSettings(ownerSettingsPath, {
+        ...loadOwnerSettings(ownerSettingsPath),
+        obs: { enabled: input.enabled, port: input.port }
+      });
+      return null;
+    } catch {
+      if (passwordChanges) restoreObsPassword(previousPassword);
+      return 'TapBridge could not save the OBS settings on this PC';
+    }
+  };
+
+  const configureObs = (req: Extract<ControlRequest, { action: 'obs.configure' }>) => {
+    const parsed = parseObsConfigure(req);
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    const { input } = parsed;
+    const failure = saveObsConfiguration(input);
+    if (failure) return { ok: false, error: failure };
+    const wasEnabled = obsSettings.enabled;
+    obsSettings = { enabled: input.enabled, port: input.port };
+    if (input.password !== undefined) obsHasPassword = input.password !== '';
+    obsController.reset();
+    if (wasEnabled !== input.enabled) {
+      pushActivity('security', `OBS control turned ${input.enabled ? 'on' : 'off'}`, {
+        outcome: 'ok'
+      });
+    }
+    emitDesktopState();
+    return { ok: true, data: getSettingsSnapshot() };
+  };
 
   const isSocketAllowed = (socket: WebSocket) =>
     socket.readyState === WebSocket.OPEN && authMiddleware.isAuthenticated(socket);
@@ -1288,6 +1357,9 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         return { ok: true, data: getSettingsSnapshot() };
       }
 
+      case 'obs.configure':
+        return configureObs(req);
+
       case 'server.shutdown': {
         if (!quiet) log('Received graceful shutdown control request');
         setTimeout(() => {
@@ -1310,6 +1382,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     req: ControlRequest
   ): Promise<{ ok: boolean; data?: unknown; error?: string }> => {
     switch (req.action) {
+      case 'obs.test':
+        return { ok: true, data: await obsController.test() };
       case 'media.list': {
         const listed = await mediaControl.list();
         return listed.ok

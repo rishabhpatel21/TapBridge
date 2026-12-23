@@ -51,6 +51,41 @@ const validateSystemActionsInput = (value: unknown): Record<string, boolean> => 
   return result;
 };
 
+const OBS_MIN_PORT = 1024;
+const OBS_MAX_PORT = 65_535;
+const OBS_MAX_PASSWORD_LENGTH = 256;
+
+export type ObsConfigureInput = { enabled: boolean; port: number; password?: string };
+
+/**
+ * Keeps only the three known fields. The error text never includes the input, because the
+ * password is part of it.
+ */
+export const validateObsConfigureInput = (value: unknown): ObsConfigureInput => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('Invalid OBS settings');
+  }
+  const { enabled, port, password } = value as Record<string, unknown>;
+  if (typeof enabled !== 'boolean') throw new Error('OBS control must be turned on or off');
+  if (
+    typeof port !== 'number' ||
+    !Number.isInteger(port) ||
+    port < OBS_MIN_PORT ||
+    port > OBS_MAX_PORT
+  ) {
+    throw new Error(`The OBS port must be a whole number from ${OBS_MIN_PORT} to ${OBS_MAX_PORT}`);
+  }
+  if (
+    password !== undefined &&
+    (typeof password !== 'string' || password.length > OBS_MAX_PASSWORD_LENGTH)
+  ) {
+    throw new Error(
+      `The OBS password must be text of at most ${OBS_MAX_PASSWORD_LENGTH} characters`
+    );
+  }
+  return { enabled, port, password };
+};
+
 const MEDIA_COMMANDS = ['play_pause', 'play', 'pause', 'next', 'previous'] as const;
 const MAX_PLAYER_ID_LENGTH = 256;
 
@@ -248,6 +283,29 @@ export const createIpcHandlers = (deps: IpcHandlerDeps): Record<string, IpcHandl
           systemActions
         }
       });
+    },
+
+    'tapbridge:obs-configure': async (input?: unknown) => {
+      try {
+        const valid = validateObsConfigureInput(input);
+        return await deps.sendControlRequest({ action: 'obs.configure', ...valid });
+      } catch (err) {
+        // The message comes from validation or from the server's own plain replies.
+        return { ok: false, error: errorMessage(err, 'Could not save the OBS settings') };
+      }
+    },
+
+    'tapbridge:obs-test': async () => {
+      try {
+        const res = await deps.sendControlRequest({ action: 'obs.test' });
+        const data = res.data as { ok?: unknown; message?: unknown } | undefined;
+        if (res.ok && typeof data?.ok === 'boolean' && typeof data.message === 'string') {
+          return { ok: data.ok, message: data.message };
+        }
+      } catch {
+        // Fall through to the plain message below.
+      }
+      return { ok: false, message: 'TapBridge could not test the connection to OBS' };
     },
 
     'tapbridge:logs-open': async () => {

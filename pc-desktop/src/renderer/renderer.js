@@ -26,6 +26,12 @@ const viewMeta = {
 
 const el = (id) => document.getElementById(id);
 
+// OBS settings: state and save rules live in obsSettings.js.
+const obsSettings = window.ObsSettings.create({
+  api: window.tapbridge,
+  onChange: () => renderObsSettings()
+});
+
 const formatTime = (ts) => {
   if (!ts) return 'Never';
   return new Date(ts).toLocaleString();
@@ -402,6 +408,30 @@ const renderCodeAddress = (ip, port) => {
   el('pair-code-hint').textContent = 'On your phone, type the highlighted number and this code.';
 };
 
+/** Draws the OBS card from the model. Typed text lives in the model, so a state update that
+ * arrives while someone is typing writes back what they typed. */
+const renderObsSettings = () => {
+  const view = obsSettings.view();
+  el('setting-obs-enabled').checked = view.enabled;
+  const port = el('setting-obs-port');
+  if (port.value !== view.port) port.value = view.port;
+  const password = el('setting-obs-password');
+  if (password.value !== view.password) password.value = view.password;
+  password.type = view.revealed ? 'text' : 'password';
+  password.placeholder = view.placeholder;
+  const action = el('btn-obs-reveal');
+  action.hidden = view.action === null;
+  action.dataset.action = view.action || '';
+  action.textContent = { show: 'Show', hide: 'Hide', remove: 'Remove' }[view.action] || '';
+  const status = el('obs-status');
+  status.hidden = !view.status;
+  status.classList.toggle('failed', Boolean(view.status && view.status.failed));
+  el('obs-status-text').textContent = view.status ? view.status.text : '';
+  const test = el('btn-obs-test');
+  test.disabled = view.testing;
+  test.textContent = view.testing ? 'Testing…' : 'Test connection';
+};
+
 const renderState = (state) => {
   currentState = state;
   updateSplash(state);
@@ -703,6 +733,7 @@ const renderState = (state) => {
   const actions = settings.systemActions || { media: true, volume: true, power: false };
   el('setting-actions-media').checked = Boolean(actions.media && actions.volume);
   el('setting-actions-power').checked = Boolean(actions.power);
+  obsSettings.receive(settings.obs);
   el('setting-pairing-ttl').value = String(settings.pairingTtlMs || 120000);
   el('setting-dev-insecure').checked = isDevInsecure;
   el('settings-limits-desc').textContent =
@@ -887,6 +918,39 @@ el('setting-actions-power').addEventListener('change', async (e) => {
   el('settings-feedback').textContent = res.ok
     ? `Lock and sleep turned ${on ? 'on' : 'off'}.`
     : res.error || 'Update failed';
+});
+
+el('setting-obs-enabled').addEventListener('change', (e) => {
+  void obsSettings.setEnabled(e.target.checked);
+});
+
+el('setting-obs-port').addEventListener('input', (e) => obsSettings.setPortText(e.target.value));
+el('setting-obs-port').addEventListener('change', () => {
+  void obsSettings.commitPort();
+});
+
+const obsPasswordBox = el('setting-obs-password').parentElement;
+el('setting-obs-password').addEventListener('input', (e) => {
+  obsSettings.setPassword(e.target.value);
+  renderObsSettings();
+});
+el('setting-obs-password').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') void obsSettings.commitPassword();
+});
+// The password saves when focus leaves both the field and its button, not when it moves between
+// them, so Show and Hide never save and never take focus from the field.
+obsPasswordBox.addEventListener('focusout', (e) => {
+  if (e.relatedTarget && obsPasswordBox.contains(e.relatedTarget)) return;
+  void obsSettings.commitPassword();
+});
+el('btn-obs-reveal').addEventListener('mousedown', (e) => e.preventDefault());
+el('btn-obs-reveal').addEventListener('click', () => {
+  if (el('btn-obs-reveal').dataset.action === 'remove') void obsSettings.removePassword();
+  else obsSettings.toggleReveal();
+});
+
+el('btn-obs-test').addEventListener('click', () => {
+  void obsSettings.test();
 });
 
 el('btn-open-logs').addEventListener('click', async () => {
