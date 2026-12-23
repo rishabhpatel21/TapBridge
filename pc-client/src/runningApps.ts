@@ -8,7 +8,7 @@ const MAX_RUNNING_IDS = 500;
 
 export type ProcessLister = (platform: NodeJS.Platform) => Promise<string[]>;
 
-const normalizeProcessName = (value: string): string =>
+export const normalizeProcessName = (value: string): string =>
   path
     .basename(value.trim().replace(/\\/g, '/'))
     .replace(/\.(exe|lnk|app|desktop)$/i, '')
@@ -45,7 +45,7 @@ export const listProcessNames: ProcessLister = async (platform) => {
   return parseProcessList(platform, await runFile('ps', ['-axo', 'comm=']));
 };
 
-const candidateNames = (app: DiscoveredApp): string[] => {
+export const candidateNames = (app: DiscoveredApp): string[] => {
   const fromTarget = normalizeProcessName(app.target);
   const fromName = app.name.toLowerCase().replace(/\s+/g, '');
   return [fromTarget, fromName].filter((name) => name.length >= 2);

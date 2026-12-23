@@ -257,3 +257,19 @@ test('paired panel, checkboxes, dropdown and tray icons follow the soft UI theme
   assert.match(trayJs, /setPlayPauseIcon\(playPause, glyph === '\\u23f8'\)/);
   assert.ok(fs.existsSync(path.join(dir, 'neuSelect.js')));
 });
+
+test('Settings has a Close apps row under Lock and sleep, off by default and wired to settings', () => {
+  const root = path.join(__dirname, '..', 'src', 'renderer');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(root, 'renderer.js'), 'utf8');
+  const lock = html.indexOf('Lock and sleep');
+  const close = html.indexOf('Close apps');
+  assert.ok(lock > 0 && close > lock, 'Close apps comes after Lock and sleep');
+  assert.match(
+    html,
+    /Lets a paired phone close or force close apps that are open on this PC\. Off\s+until\s+you\s+turn\s+it\s+on\./
+  );
+  assert.match(html, /<input type="checkbox" id="setting-actions-apps" \/>/);
+  assert.match(js, /el\('setting-actions-apps'\)\.checked = Boolean\(actions\.apps\)/);
+  assert.match(js, /systemActions: \{ apps: on \}/);
+});
