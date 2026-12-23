@@ -4,6 +4,7 @@ import type { BrowserWindowConstructorOptions, Rectangle } from 'electron';
 import {
   IDENTIFY_CARD_SIZE,
   IDENTIFY_DURATION_MS,
+  IDENTIFY_LOAD_TIMEOUT_MS,
   IDENTIFY_PALETTE,
   IDENTIFY_QUIT_GUARD_MS,
   buildIdentifyHtml,
@@ -157,6 +158,7 @@ type FakeWindow = {
   options: BrowserWindowConstructorOptions;
   url: string;
   shown: number;
+  boundsCalls: Array<{ rect: Rectangle }>;
   closed: number;
   ignoreMouse: boolean | null;
   topLevel: string | null;
@@ -169,6 +171,8 @@ const setup = (overrides: Partial<IdentifyDeps> = {}, theme: IdentifyTheme = 'da
   const matchCalls: Rectangle[] = [];
   let timers: Array<{ id: number; ms: number; run: () => void; live: boolean }> = [];
   const clock = { time: 1_000 };
+  // 1-based numbers of the windows whose page never finishes loading.
+  const neverLoads = new Set<number>();
   const controller = createIdentifyController({
     platform: 'win32',
     screenApi: {
@@ -192,6 +196,7 @@ const setup = (overrides: Partial<IdentifyDeps> = {}, theme: IdentifyTheme = 'da
         options,
         url: '',
         shown: 0,
+        boundsCalls: [],
         closed: 0,
         ignoreMouse: null,
         topLevel: null,
@@ -200,10 +205,14 @@ const setup = (overrides: Partial<IdentifyDeps> = {}, theme: IdentifyTheme = 'da
       windows.push(fake);
       return {
         loadURL: async (url: string) => {
+          if (neverLoads.has(windows.length)) return new Promise<void>(() => undefined);
           fake.url = url;
         },
         showInactive: () => {
           fake.shown += 1;
+        },
+        setBounds: (rect: Rectangle) => {
+          fake.boundsCalls.push({ rect });
         },
         setIgnoreMouseEvents: (ignore: boolean) => {
           fake.ignoreMouse = ignore;
@@ -240,6 +249,7 @@ const setup = (overrides: Partial<IdentifyDeps> = {}, theme: IdentifyTheme = 'da
     dipCalls,
     matchCalls,
     clock,
+    neverLoads,
     fire,
     settle,
     timers: () => timers,
@@ -309,8 +319,9 @@ test('on Windows without the function the rectangle is also used as it is', asyn
 test('the cards close after 3 seconds', async () => {
   const { controller, windows, timers, fire } = setup();
   await controller.handleEvent(TWO);
-  assert.equal(timers().length, 1);
-  assert.equal(timers()[0].ms, IDENTIFY_DURATION_MS);
+  const closing = timers().filter((t) => t.live);
+  assert.equal(closing.length, 1);
+  assert.equal(closing[0].ms, IDENTIFY_DURATION_MS);
   assert.equal(IDENTIFY_DURATION_MS, 3_000);
   assert.ok(windows.every((w) => w.closed === 0));
   fire();
@@ -384,6 +395,7 @@ test('a failing theme lookup falls back to dark and a failing window stops clean
       return {
         loadURL: async () => undefined,
         showInactive: () => undefined,
+        setBounds: () => undefined,
         setIgnoreMouseEvents: () => undefined,
         setAlwaysOnTop: () => undefined,
         close: () => undefined,
@@ -423,4 +435,69 @@ test('with no cards shown nothing counts as just closed', () => {
   assert.equal(controller.takeRecentlyClosed(), false);
   controller.closeAll();
   assert.equal(controller.takeRecentlyClosed(), false);
+});
+
+test('both setBounds calls use the centred 280 square of the matching display', async () => {
+  const { controller, windows } = setup();
+  await controller.handleEvent(TWO);
+  const expected = [
+    { x: 628, y: 292, width: 280, height: 280 },
+    {
+      x: 1536 + Math.round((2048 - 280) / 2),
+      y: Math.round((1152 - 280) / 2),
+      width: 280,
+      height: 280
+    }
+  ];
+  windows.forEach((win, index) => {
+    assert.equal(win.boundsCalls.length, 2);
+    for (const call of win.boundsCalls) assert.deepEqual(call.rect, expected[index]);
+    assert.equal(win.shown, 1);
+  });
+});
+
+test('the 3 seconds start after the pages loaded, not when the windows were made', async () => {
+  const { controller, windows, timers } = setup();
+  await controller.handleEvent(TWO);
+  const closing = timers().find((t) => t.live);
+  assert.equal(closing?.ms, IDENTIFY_DURATION_MS);
+  assert.ok(windows.every((w) => w.shown === 1));
+  // Nothing but the load timers (already cleared) existed before the cards were shown.
+  assert.equal(timers().filter((t) => t.ms === IDENTIFY_DURATION_MS).length, 1);
+});
+
+test('a card that never loads is skipped after the load timeout, still closed, and the rest show', async () => {
+  const { controller, windows, timers, neverLoads, fire, settle } = setup();
+  neverLoads.add(2);
+  const pending = controller.handleEvent(TWO);
+  await settle();
+  assert.equal(windows[0].shown, 0);
+  assert.equal(timers().filter((t) => t.ms === IDENTIFY_DURATION_MS).length, 0);
+  const wait = timers().find((t) => t.live && t.ms === IDENTIFY_LOAD_TIMEOUT_MS);
+  assert.ok(wait);
+  wait.run();
+  await pending;
+  assert.equal(windows[0].shown, 1);
+  assert.equal(windows[1].shown, 0);
+  fire();
+  assert.deepEqual(
+    windows.map((w) => w.closed),
+    [1, 1]
+  );
+});
+
+test('closeAll or a newer event while the pages load cancels the old cards', async () => {
+  const first = setup();
+  first.neverLoads.add(1);
+  const pending = first.controller.handleEvent([screenRow()]);
+  await first.settle();
+  first.controller.closeAll();
+  first
+    .timers()
+    .find((t) => t.live && t.ms === IDENTIFY_LOAD_TIMEOUT_MS)
+    ?.run();
+  await pending;
+  assert.equal(first.windows[0].shown, 0);
+  assert.equal(first.windows[0].closed, 1);
+  assert.equal(first.timers().filter((t) => t.ms === IDENTIFY_DURATION_MS).length, 0);
 });

@@ -22,6 +22,8 @@ export type IdentifyTheme = 'dark' | 'light';
 
 export const IDENTIFY_MAX_SCREENS = 8;
 export const IDENTIFY_DURATION_MS = 3_000;
+/** The visible time starts once the pages have loaded; a page slower than this is not shown. */
+export const IDENTIFY_LOAD_TIMEOUT_MS = 1_000;
 export const IDENTIFY_CARD_SIZE = 280;
 /** After the cards close, Electron may report "all windows closed". That must not quit the app. */
 export const IDENTIFY_QUIT_GUARD_MS = 2_000;
@@ -154,8 +156,16 @@ export const centreOn = (display: Rectangle): Rectangle => ({
 
 type CardWindow = Pick<
   BrowserWindow,
-  'loadURL' | 'showInactive' | 'setIgnoreMouseEvents' | 'setAlwaysOnTop' | 'close' | 'isDestroyed'
+  | 'loadURL'
+  | 'showInactive'
+  | 'setBounds'
+  | 'setIgnoreMouseEvents'
+  | 'setAlwaysOnTop'
+  | 'close'
+  | 'isDestroyed'
 >;
+
+type OpenCard = { win: CardWindow; bounds: Rectangle; loaded: Promise<boolean> };
 
 export type IdentifyDeps = {
   screenApi: {
@@ -224,18 +234,35 @@ export const createIdentifyController = (deps: IdentifyDeps): IdentifyController
     }
   };
 
-  const openCard = (screen: IdentifyScreen, theme: IdentifyTheme, font: string | null): void => {
-    const win = deps.createWindow(identifyWindowOptions(boundsFor(screen)));
+  const openCard = (
+    screen: IdentifyScreen,
+    theme: IdentifyTheme,
+    font: string | null
+  ): OpenCard => {
+    const bounds = boundsFor(screen);
+    const win = deps.createWindow(identifyWindowOptions(bounds));
     windows.push(win);
+    // On Windows a window made with x/y on a screen with another scale gets the wrong size
+    // (electron/electron#51603), so the bounds are set again after creation and before showing.
+    win.setBounds(bounds);
     win.setIgnoreMouseEvents(true);
     win.setAlwaysOnTop(true, 'screen-saver');
-    void win
+    const loaded = win
       .loadURL(identifyDataUrl(buildIdentifyHtml(screen, theme, font)))
-      .then(() => {
-        if (windows.includes(win) && !win.isDestroyed()) win.showInactive();
-      })
-      .catch(() => undefined);
+      .then(() => true)
+      .catch(() => false);
+    return { win, bounds, loaded };
   };
+
+  /** True when the page loaded, false when it failed or took longer than the timeout. */
+  const loadedInTime = (card: OpenCard): Promise<boolean> =>
+    new Promise<boolean>((resolve) => {
+      const handle = setTimer(() => resolve(false), IDENTIFY_LOAD_TIMEOUT_MS);
+      void card.loaded.then((ok) => {
+        clearTimer(handle);
+        resolve(ok);
+      });
+    });
 
   const readFontBase64 = (): string | null => {
     try {
@@ -259,12 +286,28 @@ export const createIdentifyController = (deps: IdentifyDeps): IdentifyController
     }
     if (mine !== generation) return;
     const font = readFontBase64();
+    const cards: OpenCard[] = [];
     try {
-      for (const screen of screens) openCard(screen, theme, font);
+      for (const screen of screens) cards.push(openCard(screen, theme, font));
     } catch {
       closeAll();
       return;
     }
+    const results = await Promise.all(cards.map(loadedInTime));
+    // A newer event or closeAll came meanwhile and already closed these windows.
+    if (mine !== generation) return;
+    try {
+      cards.forEach((card, index) => {
+        if (!results[index] || card.win.isDestroyed()) return;
+        card.win.setBounds(card.bounds);
+        card.win.showInactive();
+      });
+    } catch {
+      closeAll();
+      return;
+    }
+    // The 3 seconds count from here, so the numbers are visible that long. A card that never
+    // loaded is not shown, but this timer still closes it.
     timer = setTimer(closeAll, IDENTIFY_DURATION_MS);
   };
 
