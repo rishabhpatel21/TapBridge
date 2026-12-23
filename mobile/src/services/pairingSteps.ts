@@ -10,3 +10,9 @@ export const PAIRING_HELP_STEPS: readonly string[] = [
 ];
 
 export const PAIRING_HELP_NOTE = 'Everything stays on your Wi-Fi. No account, no cloud.';
+
+export type PairingStageState = 'working' | 'approved' | 'rejected';
+
+/** What the pairing screen's rings and disc show: working, approved (completed) or ended badly. */
+export const pairingStageState = (step: PairingProgressStep): PairingStageState =>
+  step === 'completed' ? 'approved' : isTerminalFailure(step) ? 'rejected' : 'working';

@@ -877,3 +877,14 @@ test('pairing with a code fails closed when the pin cannot be read or the PC ans
     assert.equal(socket.sent.length, 0);
   }
 });
+
+import { pairingStageState } from '../src/services/pairingSteps';
+
+test('the pairing stage is working until approved, and rejected on any failed end', () => {
+  assert.equal(pairingStageState('waiting_approval'), 'working');
+  assert.equal(pairingStageState('connecting_tls'), 'working');
+  assert.equal(pairingStageState('completed'), 'approved');
+  for (const step of ['rejected', 'expired', 'cancelled', 'failed'] as const) {
+    assert.equal(pairingStageState(step), 'rejected');
+  }
+});

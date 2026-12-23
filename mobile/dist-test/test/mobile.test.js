@@ -711,3 +711,12 @@ const codeModeQr = () => sampleQr({
         strict_1.default.equal(socket.sent.length, 0);
     }
 });
+const pairingSteps_1 = require("../src/services/pairingSteps");
+(0, node_test_1.default)('the pairing stage is working until approved, and rejected on any failed end', () => {
+    strict_1.default.equal((0, pairingSteps_1.pairingStageState)('waiting_approval'), 'working');
+    strict_1.default.equal((0, pairingSteps_1.pairingStageState)('connecting_tls'), 'working');
+    strict_1.default.equal((0, pairingSteps_1.pairingStageState)('completed'), 'approved');
+    for (const step of ['rejected', 'expired', 'cancelled', 'failed']) {
+        strict_1.default.equal((0, pairingSteps_1.pairingStageState)(step), 'rejected');
+    }
+});
