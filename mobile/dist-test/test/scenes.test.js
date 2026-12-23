@@ -150,3 +150,78 @@ const scene = (over = {}) => ({
     strict_1.default.deepEqual(after.map((s) => [s.id, s.itemIds]), [['a', ['discord']]]);
     strict_1.default.deepEqual((0, scenes_1.removeItemFromScenes)([a], 'other'), [a]);
 });
+const scenesOf = (count) => Array.from({ length: count }, (_, i) => scene({ id: `s${i}`, name: `Scene ${i}` }));
+(0, node_test_1.default)('updateScene keeps the id and position and swaps the content', () => {
+    const list = scenesOf(3);
+    const result = (0, scenes_1.updateScene)(list, 's1', { name: ' Game  night ', itemIds: ['a'], delayMs: 500 });
+    strict_1.default.ok(result.ok);
+    if (!result.ok)
+        return;
+    strict_1.default.deepEqual(result.scenes.map((s) => s.id), ['s0', 's1', 's2']);
+    strict_1.default.deepEqual(result.scenes[1], {
+        id: 's1',
+        name: 'Game night',
+        itemIds: ['a'],
+        delayMs: 500
+    });
+});
+(0, node_test_1.default)('updateScene allows keeping the same name and works at the scene limit', () => {
+    const list = scenesOf(scenes_1.MAX_SCENES);
+    const result = (0, scenes_1.updateScene)(list, 's2', { name: 'scene 2', itemIds: ['a'], delayMs: 0 });
+    strict_1.default.ok(result.ok);
+});
+(0, node_test_1.default)('updateScene rejects an unknown id, another scene name and invalid drafts', () => {
+    const list = scenesOf(2);
+    const draft = { name: 'X', itemIds: ['a'], delayMs: 0 };
+    strict_1.default.deepEqual((0, scenes_1.updateScene)(list, 'nope', draft), {
+        ok: false,
+        error: 'That scene no longer exists'
+    });
+    const clash = (0, scenes_1.updateScene)(list, 's0', { ...draft, name: 'SCENE 1' });
+    strict_1.default.deepEqual(clash, { ok: false, error: 'A scene with that name already exists' });
+    strict_1.default.equal((0, scenes_1.updateScene)(list, 's0', { ...draft, name: '   ' }).ok, false);
+    strict_1.default.equal((0, scenes_1.updateScene)(list, 's0', { ...draft, itemIds: [] }).ok, false);
+    strict_1.default.equal((0, scenes_1.updateScene)(list, 's0', { ...draft, delayMs: -1 }).ok, false);
+});
+(0, node_test_1.default)('moveSceneItem reorders and ignores out-of-range moves', () => {
+    strict_1.default.deepEqual((0, scenes_1.moveSceneItem)(['a', 'b', 'c'], 0, 2), ['b', 'c', 'a']);
+    strict_1.default.deepEqual((0, scenes_1.moveSceneItem)(['a', 'b', 'c'], 2, 1), ['a', 'c', 'b']);
+    strict_1.default.deepEqual((0, scenes_1.moveSceneItem)(['a', 'b', 'c'], 0, 3), ['a', 'b', 'c']);
+    strict_1.default.deepEqual((0, scenes_1.moveSceneItem)(['a', 'b', 'c'], -1, 1), ['a', 'b', 'c']);
+    strict_1.default.deepEqual((0, scenes_1.moveSceneItem)([], 0, 0), []);
+});
+(0, node_test_1.default)('filterSceneItems matches names ignoring case and spaces', () => {
+    const items = [tile('1', 'OBS Studio'), tile('2', 'Discord'), tile('3', 'Obsidian')];
+    strict_1.default.deepEqual((0, scenes_1.filterSceneItems)(items, '  obs ').map((i) => i.id), ['1', '3']);
+    strict_1.default.equal((0, scenes_1.filterSceneItems)(items, '').length, 3);
+    strict_1.default.equal((0, scenes_1.filterSceneItems)(items, '   ').length, 3);
+    strict_1.default.equal((0, scenes_1.filterSceneItems)(items, 'zzz').length, 0);
+});
+(0, node_test_1.default)('canSaveScene needs a non-blank name and at least one tile', () => {
+    strict_1.default.equal((0, scenes_1.canSaveScene)({ name: 'Stream', itemIds: ['a'], delayMs: 0 }), true);
+    strict_1.default.equal((0, scenes_1.canSaveScene)({ name: '  ', itemIds: ['a'], delayMs: 0 }), false);
+    strict_1.default.equal((0, scenes_1.canSaveScene)({ name: 'Stream', itemIds: [], delayMs: 0 }), false);
+    const tooMany = Array.from({ length: scenes_1.MAX_SCENE_ITEMS + 1 }, (_, i) => `t${i}`);
+    strict_1.default.equal((0, scenes_1.canSaveScene)({ name: 'Stream', itemIds: tooMany, delayMs: 0 }), false);
+});
+(0, node_test_1.default)('sceneIconItems returns up to four existing tiles in order', () => {
+    const items = ['a', 'b', 'c', 'd', 'e'].map((id) => tile(id));
+    const s = scene({ itemIds: ['e', 'gone', 'a', 'b', 'c', 'd'] });
+    strict_1.default.deepEqual((0, scenes_1.sceneIconItems)(s, items).map((i) => i.id), ['e', 'a', 'b', 'c']);
+    strict_1.default.equal((0, scenes_1.sceneIconItems)(s, items, 2).length, 2);
+    strict_1.default.deepEqual((0, scenes_1.sceneIconItems)(scene({ itemIds: ['gone'] }), items), []);
+});
+(0, node_test_1.default)('existingSceneItemIds drops deleted tiles so they are neither shown nor counted', () => {
+    const items = [tile('a'), tile('c')];
+    const s = scene({ itemIds: ['a', 'b', 'c'] });
+    strict_1.default.deepEqual((0, scenes_1.existingSceneItemIds)(s, items), ['a', 'c']);
+});
+(0, node_test_1.default)('dragTargetIndex follows the finger and stays inside the list', () => {
+    strict_1.default.equal((0, scenes_1.dragTargetIndex)(1, 0, 60, 4), 1);
+    strict_1.default.equal((0, scenes_1.dragTargetIndex)(1, 65, 60, 4), 2);
+    strict_1.default.equal((0, scenes_1.dragTargetIndex)(1, -95, 60, 4), 0);
+    strict_1.default.equal((0, scenes_1.dragTargetIndex)(1, 900, 60, 4), 3);
+    strict_1.default.equal((0, scenes_1.dragTargetIndex)(0, -900, 60, 4), 0);
+    strict_1.default.equal((0, scenes_1.dragTargetIndex)(2, 30, 0, 4), 0);
+    strict_1.default.equal((0, scenes_1.dragTargetIndex)(0, 10, 60, 0), 0);
+});

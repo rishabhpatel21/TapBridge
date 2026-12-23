@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.removeItemFromScenes = exports.removeScene = exports.addScene = exports.parseStoredScenes = exports.sceneResultMessage = exports.runScene = exports.planSceneRun = exports.validateScene = exports.DEFAULT_SCENE_DELAY_MS = exports.SCENE_DELAY_CHOICES_MS = exports.MAX_SCENE_NAME_LENGTH = exports.MAX_SCENE_DELAY_MS = exports.MAX_SCENE_ITEMS = exports.MAX_SCENES = exports.SCENES_STORAGE_KEY = void 0;
+exports.dragTargetIndex = exports.removeItemFromScenes = exports.removeScene = exports.sceneIconItems = exports.SCENE_ICON_PREVIEW_MAX = exports.existingSceneItemIds = exports.canSaveScene = exports.filterSceneItems = exports.moveSceneItem = exports.updateScene = exports.addScene = exports.parseStoredScenes = exports.sceneResultMessage = exports.runScene = exports.planSceneRun = exports.validateScene = exports.DEFAULT_SCENE_DELAY_MS = exports.SCENE_DELAY_CHOICES_MS = exports.MAX_SCENE_NAME_LENGTH = exports.MAX_SCENE_DELAY_MS = exports.MAX_SCENE_ITEMS = exports.MAX_SCENES = exports.SCENES_STORAGE_KEY = void 0;
+const gridLayout_1 = require("./gridLayout");
 /**
  * Scenes: a named list of tiles that launch one after another, such as "Stream" opening OBS,
  * Discord and a music player. Scenes live only on the phone and reuse the normal launch message
@@ -143,6 +144,59 @@ const addScene = (scenes, draft, id) => {
     return { ok: true, scenes: [...scenes, scene] };
 };
 exports.addScene = addScene;
+/**
+ * Replaces the scene `id` with `draft`, keeping its id and its place in the list. Same checks as
+ * `addScene`, except the name may stay as it is and the scene limit does not apply to an edit.
+ */
+const updateScene = (scenes, id, draft) => {
+    const index = scenes.findIndex((scene) => scene.id === id);
+    if (index < 0)
+        return { ok: false, error: 'That scene no longer exists' };
+    let updated;
+    try {
+        updated = (0, exports.validateScene)({ id, ...draft });
+    }
+    catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : 'Invalid scene' };
+    }
+    const taken = scenes.some((existing) => existing.id !== id && existing.name.toLowerCase() === updated.name.toLowerCase());
+    if (taken)
+        return { ok: false, error: 'A scene with that name already exists' };
+    return { ok: true, scenes: scenes.map((scene, i) => (i === index ? updated : scene)) };
+};
+exports.updateScene = updateScene;
+/** Moves one picked tile id to a new position. Out-of-range moves return the list unchanged. */
+const moveSceneItem = (ids, from, to) => (0, gridLayout_1.moveItem)(ids, from, to);
+exports.moveSceneItem = moveSceneItem;
+/** Tiles whose name contains `query`, ignoring case and surrounding spaces. Blank keeps all. */
+const filterSceneItems = (items, query) => {
+    const needle = query.trim().toLowerCase();
+    if (needle.length === 0)
+        return [...items];
+    return items.filter((item) => item.name.toLowerCase().includes(needle));
+};
+exports.filterSceneItems = filterSceneItems;
+/** True when `draft` would pass the scene checks: a name and 1 to MAX_SCENE_ITEMS tiles. */
+const canSaveScene = (draft) => {
+    try {
+        (0, exports.validateScene)({ id: 'draft', ...draft });
+        return true;
+    }
+    catch {
+        return false;
+    }
+};
+exports.canSaveScene = canSaveScene;
+/** Ids of the scene's tiles that still exist, in scene order. Used to prefill the editor. */
+const existingSceneItemIds = (scene, items) => {
+    const known = new Set(items.map((item) => item.id));
+    return scene.itemIds.filter((id) => known.has(id));
+};
+exports.existingSceneItemIds = existingSceneItemIds;
+exports.SCENE_ICON_PREVIEW_MAX = 4;
+/** Up to `max` of the scene's tiles, in order, for the icon preview. Deleted tiles are skipped. */
+const sceneIconItems = (scene, items, max = exports.SCENE_ICON_PREVIEW_MAX) => (0, exports.planSceneRun)(scene, items).run.slice(0, Math.max(0, max));
+exports.sceneIconItems = sceneIconItems;
 const removeScene = (scenes, id) => scenes.filter((scene) => scene.id !== id);
 exports.removeScene = removeScene;
 /** Takes a deleted tile out of every scene; a scene left with no tiles is removed. */
@@ -153,3 +207,11 @@ const removeItemFromScenes = (scenes, itemId) => scenes.flatMap((scene) => {
     return itemIds.length > 0 ? [{ ...scene, itemIds }] : [];
 });
 exports.removeItemFromScenes = removeItemFromScenes;
+/** Slot a dragged strip icon lands in after moving `translation` px sideways, clamped to the list. */
+const dragTargetIndex = (from, translation, stride, count) => {
+    if (count <= 0 || stride <= 0)
+        return 0;
+    const target = from + Math.round(translation / stride);
+    return Math.min(count - 1, Math.max(0, target));
+};
+exports.dragTargetIndex = dragTargetIndex;
