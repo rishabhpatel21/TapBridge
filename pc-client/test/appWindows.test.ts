@@ -631,3 +631,9 @@ test('the script waits for the windows itself: 50 ms steps, 2000 ms for close, 1
   assert.match(WINDOWS_SCRIPT, /ForceWaitMs = 1000/);
   assert.match(WINDOWS_SCRIPT, /still_open/);
 });
+
+test('focus taps F24 for foreground rights and never presses the Alt key', () => {
+  assert.match(WINDOWS_SCRIPT, /VK_F24 = 0x87/);
+  assert.match(WINDOWS_SCRIPT, /keybd_event/);
+  assert.doesNotMatch(WINDOWS_SCRIPT, /VK_MENU|0x12\b/);
+});

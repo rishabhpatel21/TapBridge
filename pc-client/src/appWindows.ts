@@ -151,6 +151,7 @@ public static class TBW {
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
@@ -164,6 +165,8 @@ public static class TBW {
   const int ERROR_ACCESS_DENIED = 5;
   const uint WM_CLOSE = 0x0010;
   const int SW_RESTORE = 9;
+  const byte VK_F24 = 0x87;
+  const uint KEYEVENTF_KEYUP = 0x0002;
   const int WaitStepMs = 50;
   const int CloseWaitMs = 2000;
   const int ForceWaitMs = 1000;
@@ -244,9 +247,17 @@ public static class TBW {
     return rows;
   }
 
+  // Windows lets a process take the foreground only soon after it received input. A tap of F24,
+  // a key nothing uses and which opens no menu, counts as that input. The Alt key is not used.
+  static void TapSpareKey() {
+    keybd_event(VK_F24, 0, 0, UIntPtr.Zero);
+    keybd_event(VK_F24, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+  }
+
   static string Focus(List<TBWin> own, string exe) {
     IntPtr target = new IntPtr(own[0].hwnd);
     if (IsIconic(target)) ShowWindow(target, SW_RESTORE);
+    TapSpareKey();
     SetForegroundWindow(target);
     if (GetForegroundWindow() != target) {
       uint fgOwner;
