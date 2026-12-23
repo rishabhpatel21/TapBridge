@@ -13,6 +13,7 @@ import {
   otherAppsByScreen,
   pickerStart,
   pickerTitle,
+  placeRunEntries,
   screenButtonLabel,
   stripHint,
   stripLabel,
@@ -171,4 +172,28 @@ test('the map with missing screens stays inside its box for 1, 2, 3 and 8 screen
     );
   }
   assert.equal(fitScreensWithMissing([screen(A, 1)], [], 300, 120).length, 1);
+});
+
+test('a scene run only waits for the apps that were sent with a place', () => {
+  const placed = { screenId: B, layout: 'left' as const, number: 3, width: 1, height: 1 };
+  const placements: ScenePlacements = {
+    pc: { a: placed, b: { ...placed, screenId: A, number: 1 } }
+  };
+  const connected = [screen(A, 1)];
+  const missing = [{ id: B, number: 3, width: 1, height: 1 }];
+  const order = [
+    { id: 'a', name: 'Alpha' },
+    { id: 'b', name: 'Beta' },
+    { id: 'c', name: 'Gamma' }
+  ];
+  const entries = placeRunEntries(placements, 'pc', order, { move: true }, connected, missing);
+  assert.deepEqual([...entries.keys()], ['a', 'b']);
+  assert.equal(entries.get('a')?.missingNumber, 3);
+  assert.equal(entries.get('b')?.missingNumber, null);
+  const off = placeRunEntries(placements, 'pc', order, {}, connected, missing);
+  assert.equal(off.size, 0);
+  assert.equal(
+    placeRunEntries(placements, 'other', order, { move: false }, connected, missing).size,
+    0
+  );
 });

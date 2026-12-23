@@ -125,3 +125,23 @@ const screen = (id, number, extra = {}) => ({
     }
     strict_1.default.equal((0, screens_1.fitScreensWithMissing)([screen(A, 1)], [], 300, 120).length, 1);
 });
+(0, node_test_1.default)('a scene run only waits for the apps that were sent with a place', () => {
+    const placed = { screenId: B, layout: 'left', number: 3, width: 1, height: 1 };
+    const placements = {
+        pc: { a: placed, b: { ...placed, screenId: A, number: 1 } }
+    };
+    const connected = [screen(A, 1)];
+    const missing = [{ id: B, number: 3, width: 1, height: 1 }];
+    const order = [
+        { id: 'a', name: 'Alpha' },
+        { id: 'b', name: 'Beta' },
+        { id: 'c', name: 'Gamma' }
+    ];
+    const entries = (0, placements_1.placeRunEntries)(placements, 'pc', order, { move: true }, connected, missing);
+    strict_1.default.deepEqual([...entries.keys()], ['a', 'b']);
+    strict_1.default.equal(entries.get('a')?.missingNumber, 3);
+    strict_1.default.equal(entries.get('b')?.missingNumber, null);
+    const off = (0, placements_1.placeRunEntries)(placements, 'pc', order, {}, connected, missing);
+    strict_1.default.equal(off.size, 0);
+    strict_1.default.equal((0, placements_1.placeRunEntries)(placements, 'other', order, { move: false }, connected, missing).size, 0);
+});

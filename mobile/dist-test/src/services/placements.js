@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.appNamesOnMissing = exports.missingRowDetail = exports.missingRowTitle = exports.missingNotice = exports.missingSubtitle = exports.otherAppsByScreen = exports.buildPlacement = exports.pickerStart = exports.mapCaption = exports.screenButtonLabel = exports.stripLabel = exports.stripHint = exports.pickerTitle = exports.MAP_CAPTION_MAX_CHARS = exports.HINT_DRAG = exports.HINT_PICK = exports.NOT_FOUND_TEXT = exports.PICKER_FILL_LABEL = exports.PICKER_MOVE_OFF_NOTE = exports.PICKER_NOTE_SHORT = exports.PICKER_NOTE = exports.PICKER_SUBTITLE = exports.placeResultsOpen = exports.placeNotice = exports.placeNoticeParts = exports.nameList = exports.acceptPlaceResult = exports.startPlaceRun = exports.PLACE_RESULT_WINDOW_MS = exports.launchPlace = exports.canOfferPlacing = exports.parsePlaceResult = exports.MAX_PLACE_MESSAGE_LENGTH = exports.layoutLabel = exports.screenNumberOf = exports.missingScreens = exports.refreshPlacements = exports.withPlacement = exports.placementFor = exports.prunePlacements = exports.parsePlacements = exports.parsePlacement = exports.isPlacementLayout = exports.MAX_PLACEMENT_SIZE = exports.MAX_PLACEMENT_NUMBER = exports.MAX_PLACEMENT_KEY_LENGTH = exports.MAX_PLACEMENT_PCS = exports.PLACEMENT_LAYOUTS = void 0;
+exports.placeRunEntries = exports.appNamesOnMissing = exports.missingRowDetail = exports.missingRowTitle = exports.missingNotice = exports.missingSubtitle = exports.otherAppsByScreen = exports.buildPlacement = exports.pickerStart = exports.mapCaption = exports.screenButtonLabel = exports.stripLabel = exports.stripHint = exports.pickerTitle = exports.MAP_CAPTION_MAX_CHARS = exports.HINT_DRAG = exports.HINT_PICK = exports.NOT_FOUND_TEXT = exports.PICKER_FILL_LABEL = exports.PICKER_MOVE_OFF_NOTE = exports.PICKER_NOTE_SHORT = exports.PICKER_NOTE = exports.PICKER_SUBTITLE = exports.placeResultsOpen = exports.placeNotice = exports.placeNoticeParts = exports.nameList = exports.acceptPlaceResult = exports.startPlaceRun = exports.PLACE_RESULT_WINDOW_MS = exports.launchPlace = exports.canOfferPlacing = exports.parsePlaceResult = exports.MAX_PLACE_MESSAGE_LENGTH = exports.layoutLabel = exports.screenNumberOf = exports.missingScreens = exports.refreshPlacements = exports.withPlacement = exports.placementFor = exports.prunePlacements = exports.parsePlacements = exports.parsePlacement = exports.isPlacementLayout = exports.MAX_PLACEMENT_SIZE = exports.MAX_PLACEMENT_NUMBER = exports.MAX_PLACEMENT_KEY_LENGTH = exports.MAX_PLACEMENT_PCS = exports.PLACEMENT_LAYOUTS = void 0;
 /**
  * Where each app of a scene opens. Tiles and scenes are shared by every PC, but a screen id
  * belongs to one PC, so the choices are kept per PC. Pure helpers only, free of React Native.
@@ -390,3 +390,21 @@ const appNamesOnMissing = (scenes, pcId, missing, nameOf) => {
     return result;
 };
 exports.appNamesOnMissing = appNamesOnMissing;
+/** The apps of a scene run that were sent with a `place`, ready for `startPlaceRun`. */
+const placeRunEntries = (placements, pcId, order, manage, screens, missing) => {
+    const entries = new Map();
+    for (const item of order) {
+        if (!(0, exports.launchPlace)(placements, pcId, item.id, manage))
+            continue;
+        const placement = (0, exports.placementFor)(placements, pcId, item.id);
+        const connected = screens.some((screen) => screen.id === placement.screenId);
+        entries.set(item.id, {
+            name: item.name,
+            missingNumber: connected
+                ? null
+                : (0, exports.screenNumberOf)(placement.screenId, screens, missing, placement.number)
+        });
+    }
+    return entries;
+};
+exports.placeRunEntries = placeRunEntries;

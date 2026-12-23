@@ -492,3 +492,27 @@ export const appNamesOnMissing = (
   }
   return result;
 };
+
+/** The apps of a scene run that were sent with a `place`, ready for `startPlaceRun`. */
+export const placeRunEntries = (
+  placements: ScenePlacements | undefined,
+  pcId: string | null,
+  order: readonly { id: string; name: string }[],
+  manage: MoveManage,
+  screens: readonly Screen[],
+  missing: readonly MissingScreen[]
+): Map<string, PlaceRunEntry> => {
+  const entries = new Map<string, PlaceRunEntry>();
+  for (const item of order) {
+    if (!launchPlace(placements, pcId, item.id, manage)) continue;
+    const placement = placementFor(placements, pcId, item.id) as ScenePlacement;
+    const connected = screens.some((screen) => screen.id === placement.screenId);
+    entries.set(item.id, {
+      name: item.name,
+      missingNumber: connected
+        ? null
+        : screenNumberOf(placement.screenId, screens, missing, placement.number)
+    });
+  }
+  return entries;
+};

@@ -24,6 +24,18 @@ import { ManageGroupsModal } from '../components/ManageGroupsModal';
 import { SceneTiles } from '../components/SceneTiles';
 import { SceneEditorModal } from '../components/SceneEditorModal';
 import { Scene, planSceneRun, runScene, sceneResultMessage } from '../services/scenes';
+import {
+  acceptPlaceResult,
+  launchPlace,
+  missingScreens,
+  placeNotice,
+  placeResultsOpen,
+  placeRunEntries,
+  refreshPlacements,
+  startPlaceRun,
+  type PlaceRun,
+  type PlacementLayout
+} from '../services/placements';
 import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
@@ -245,13 +257,32 @@ const LauncherScreen = ({ navigation }: Props) => {
     });
   };
 
-  const sendLaunch = (item: LauncherItem) =>
+  const sendLaunch = (item: LauncherItem, place?: { screenId: string; layout: PlacementLayout }) =>
     Promise.resolve(
       send({
         type: 'launch',
-        payload: { id: item.id, name: item.name, kind: item.kind, target: item.target }
+        payload: {
+          id: item.id,
+          name: item.name,
+          kind: item.kind,
+          target: item.target,
+          ...(place ? { place } : {})
+        }
       })
     );
+
+  // What the PC says about moving the windows of the scene that just ran. Results are added to the
+  // notice for a while after the last launch; a new run or a lost connection ends them.
+  const placeRunRef = useRef<{
+    token: number;
+    run: PlaceRun;
+    base: string | null;
+    lastLaunchAt: number;
+  } | null>(null);
+  const placeTokenRef = useRef(0);
+  const mainScreenNumber = () =>
+    ((controls.runningScreens ?? []).find((screen) => screen.main) ?? controls.runningScreens?.[0])
+      ?.number ?? 1;
 
   const handleRunScene = async (scene: Scene) => {
     if (runningSceneId) return;
@@ -266,14 +297,64 @@ const LauncherScreen = ({ navigation }: Props) => {
     setRunningSceneId(scene.id);
     setActionNotice(null);
     const plan = planSceneRun(scene, items);
+    const pcId = activePc?.pcId ?? null;
+    const manage = controls.runningManage;
+    const screens = controls.runningScreens ?? [];
+    const missing = missingScreens([scene], pcId, screens.length > 0 ? screens : null);
+    const entries = placeRunEntries(scene.placements, pcId, plan.run, manage, screens, missing);
+    const token = (placeTokenRef.current += 1);
+    placeRunRef.current =
+      entries.size > 0
+        ? { token, run: startPlaceRun(entries), base: null, lastLaunchAt: Date.now() }
+        : null;
     const result = await runScene(
       plan,
-      sendLaunch,
+      (item) => {
+        if (placeRunRef.current?.token === token) placeRunRef.current.lastLaunchAt = Date.now();
+        return sendLaunch(item, launchPlace(scene.placements, pcId, item.id, manage));
+      },
       (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))
     );
     setRunningSceneId(null);
-    setActionNotice(sceneResultMessage(result, items, scene.itemIds.length));
+    const base = sceneResultMessage(result, items, scene.itemIds.length);
+    const active = placeRunRef.current?.token === token ? placeRunRef.current : null;
+    if (active) active.base = base;
+    setActionNotice(active ? placeNotice(base, active.run, mainScreenNumber()) : base);
   };
+
+  // Results of the moves arrive after the launches. Late ones, and ones for another run, are ignored.
+  useEffect(() => {
+    const result = controls.placeResult;
+    const active = placeRunRef.current;
+    if (!result || !active || status !== 'connected') return;
+    if (!placeResultsOpen(active.lastLaunchAt, Date.now())) return;
+    const next = acceptPlaceResult(active.run, result);
+    if (!next) return;
+    active.run = next;
+    if (active.base !== null) setActionNotice(placeNotice(active.base, next, mainScreenNumber()));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controls.placeResult]);
+
+  useEffect(() => {
+    if (status !== 'connected') placeRunRef.current = null;
+  }, [status]);
+
+  // Keep each scene's remembered screen numbers and sizes up to date with what the PC lists.
+  const pcIdNow = activePc?.pcId ?? null;
+  useEffect(() => {
+    const listed = controls.runningScreens;
+    if (!pcIdNow || !listed || listed.length === 0) return;
+    for (const scene of scenes) {
+      const next = refreshPlacements(scene.placements, pcIdNow, listed);
+      if (next === scene.placements || !next) continue;
+      void updateScene(scene.id, {
+        name: scene.name,
+        itemIds: scene.itemIds,
+        delayMs: scene.delayMs,
+        placements: next
+      });
+    }
+  }, [controls.runningScreens, scenes, pcIdNow, updateScene]);
 
   const openSceneEditor = (scene: Scene | null) => {
     setEditingScene(scene);
