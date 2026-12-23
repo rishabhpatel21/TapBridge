@@ -31,7 +31,7 @@ export type IpcHandlerDeps = {
 
 export type IpcHandler = (...args: unknown[]) => Promise<unknown> | unknown;
 
-const SYSTEM_ACTION_GROUPS = ['media', 'volume', 'power', 'apps'] as const;
+const SYSTEM_ACTION_GROUPS = ['media', 'volume', 'power', 'apps', 'windows'] as const;
 
 /** Keeps only known groups with boolean values; throws on anything else. */
 const validateSystemActionsInput = (value: unknown): Record<string, boolean> => {
