@@ -41,8 +41,10 @@ export type ScreenLayout = {
   railWidth: number;
   /** Side margin of the launcher content. */
   margin: number;
-  /** Widest a single column of content grows; Infinity on phones in portrait. */
+  /** Widest the content grows (room for two columns in landscape); Infinity on phones in portrait. */
   contentMaxWidth: number;
+  /** Widest a screen made of a single column grows. */
+  columnMaxWidth: number;
 };
 
 const isUsable = (value: number): boolean => Number.isFinite(value) && value > 0;
@@ -91,6 +93,15 @@ export const contentMaxWidth = (width: number, height: number): number => {
   return landscape ? LANDSCAPE_CONTENT_MAX_WIDTH : Infinity;
 };
 
+/**
+ * Widest a screen made of one column (welcome, pairing, forms, state views) grows. The same in
+ * both orientations on tablets, so a wide landscape screen does not stretch a single column.
+ */
+export const columnMaxWidth = (width: number, height: number): number => {
+  if (isTablet(width, height)) return TABLET_CONTENT_MAX_WIDTH;
+  return isLandscape(width, height) ? LANDSCAPE_CONTENT_MAX_WIDTH : Infinity;
+};
+
 export const screenLayout = (width: number, height: number): ScreenLayout => {
   const tablet = isTablet(width, height);
   return {
@@ -101,6 +112,7 @@ export const screenLayout = (width: number, height: number): ScreenLayout => {
     tileScale: tablet ? TABLET_TILE_SCALE : 1,
     railWidth: railWidth(width, height),
     margin: tablet ? TABLET_MARGIN : PHONE_MARGIN,
-    contentMaxWidth: contentMaxWidth(width, height)
+    contentMaxWidth: contentMaxWidth(width, height),
+    columnMaxWidth: columnMaxWidth(width, height)
   };
 };

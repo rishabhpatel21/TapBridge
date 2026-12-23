@@ -32,6 +32,7 @@ import { ControlsSection, SectionSwitch } from './SectionSwitch';
 import { VolumeSlider } from './VolumeSlider';
 import { NeuView } from './NeuView';
 import { MediaProgress } from './MediaProgress';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 
 type PowerAction = 'system.lock' | 'system.sleep';
 
@@ -63,7 +64,14 @@ export const ControlsPanel = ({
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width } = useWindowDimensions();
-  const landscape = width >= LANDSCAPE_MIN_WIDTH;
+  const layout = useScreenLayout();
+  // Tablets follow the shared orientation rule (one wide column in portrait, two in landscape);
+  // phones keep their own width test.
+  const landscape = layout.tablet ? layout.landscape : width >= LANDSCAPE_MIN_WIDTH;
+  const columnStyle = useMemo(
+    () => (layout.tablet ? { maxWidth: layout.contentMaxWidth } : null),
+    [layout.tablet, layout.contentMaxWidth]
+  );
   const {
     controls,
     requestControls,
@@ -310,41 +318,45 @@ export const ControlsPanel = ({
   if (section === 'obs') {
     return (
       <ScrollView contentContainerStyle={styles.content}>
-        <ObsPanel switcher={switcher} landscape={landscape} />
+        <View style={[styles.inner, columnStyle]}>
+          <ObsPanel switcher={switcher} landscape={landscape} />
+        </View>
       </ScrollView>
     );
   }
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      {controls.error ? (
-        <View style={styles.errorBanner} accessibilityRole="alert">
-          <Text style={styles.errorText}>{controls.error}</Text>
-        </View>
-      ) : null}
-      {landscape ? (
-        <View style={styles.columns}>
-          <View style={styles.column}>
+      <View style={[styles.inner, columnStyle]}>
+        {controls.error ? (
+          <View style={styles.errorBanner} accessibilityRole="alert">
+            <Text style={styles.errorText}>{controls.error}</Text>
+          </View>
+        ) : null}
+        {landscape ? (
+          <View style={styles.columns}>
+            <View style={styles.column}>
+              {switcher}
+              {media}
+              {volume}
+            </View>
+            <View style={styles.column}>{power}</View>
+          </View>
+        ) : (
+          <>
             {switcher}
             {media}
             {volume}
-          </View>
-          <View style={styles.column}>{power}</View>
-        </View>
-      ) : (
-        <>
-          {switcher}
-          {media}
-          {volume}
-          {power}
-        </>
-      )}
-      <PowerConfirmSheet
-        action={pendingPower}
-        pcName={activePc?.pcName ?? ''}
-        onCancel={() => setPendingPower(null)}
-        onConfirm={confirmPower}
-      />
+            {power}
+          </>
+        )}
+        <PowerConfirmSheet
+          action={pendingPower}
+          pcName={activePc?.pcName ?? ''}
+          onCancel={() => setPendingPower(null)}
+          onConfirm={confirmPower}
+        />
+      </View>
     </ScrollView>
   );
 };
@@ -356,7 +368,9 @@ const ART_SIZE = 80;
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
-    content: { padding: spacing.lg, gap: spacing.lg, paddingBottom: 120 },
+    content: { padding: spacing.lg, paddingBottom: 120 },
+    // Fills the width on phones; on tablets the cap above centres it.
+    inner: { width: '100%', alignSelf: 'center', gap: spacing.lg },
     columns: { flexDirection: 'row', gap: spacing.lg },
     column: { flex: 1, gap: spacing.lg },
     card: { padding: spacing.lg, gap: spacing.lg },

@@ -101,12 +101,20 @@ test('phone layout values are unchanged', () => {
     tileScale: 1,
     railWidth: NAV_RAIL_WIDTH,
     margin: 16,
-    contentMaxWidth: Infinity
+    contentMaxWidth: Infinity,
+    columnMaxWidth: Infinity
   });
   const side = screenLayout(844, 390);
   assert.equal(side.columns, 8);
   assert.equal(side.railWidth, NAV_RAIL_WIDTH);
   assert.equal(side.contentMaxWidth, LANDSCAPE_CONTENT_MAX_WIDTH);
+});
+
+test('single-column screens are capped at 720dp on tablets in both orientations', () => {
+  assert.equal(screenLayout(820, 1180).columnMaxWidth, TABLET_CONTENT_MAX_WIDTH);
+  assert.equal(screenLayout(1180, 820).columnMaxWidth, TABLET_CONTENT_MAX_WIDTH);
+  assert.equal(screenLayout(844, 390).columnMaxWidth, LANDSCAPE_CONTENT_MAX_WIDTH);
+  assert.equal(screenLayout(0, 0).columnMaxWidth, Infinity);
 });
 
 test('tablet layout scales tiles, widens margins and the rail', () => {

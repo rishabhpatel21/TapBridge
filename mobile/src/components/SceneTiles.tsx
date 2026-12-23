@@ -114,7 +114,8 @@ const SceneIconPreview = ({
   scale: number;
 }) => {
   const icons = sceneIconItems(scene, items);
-  if (icons.length === 0) return <Ionicons name="layers" size={scaled(22, scale)} color={fallbackColor} />;
+  if (icons.length === 0)
+    return <Ionicons name="layers" size={scaled(22, scale)} color={fallbackColor} />;
   return (
     <View style={[previewStyles.grid, { width: scaled(36, scale) }]}>
       {icons.map((item) => (

@@ -77,12 +77,19 @@ const screenLayout_1 = require("../src/services/screenLayout");
         tileScale: 1,
         railWidth: screenLayout_1.NAV_RAIL_WIDTH,
         margin: 16,
-        contentMaxWidth: Infinity
+        contentMaxWidth: Infinity,
+        columnMaxWidth: Infinity
     });
     const side = (0, screenLayout_1.screenLayout)(844, 390);
     strict_1.default.equal(side.columns, 8);
     strict_1.default.equal(side.railWidth, screenLayout_1.NAV_RAIL_WIDTH);
     strict_1.default.equal(side.contentMaxWidth, screenLayout_1.LANDSCAPE_CONTENT_MAX_WIDTH);
+});
+(0, node_test_1.default)('single-column screens are capped at 720dp on tablets in both orientations', () => {
+    strict_1.default.equal((0, screenLayout_1.screenLayout)(820, 1180).columnMaxWidth, screenLayout_1.TABLET_CONTENT_MAX_WIDTH);
+    strict_1.default.equal((0, screenLayout_1.screenLayout)(1180, 820).columnMaxWidth, screenLayout_1.TABLET_CONTENT_MAX_WIDTH);
+    strict_1.default.equal((0, screenLayout_1.screenLayout)(844, 390).columnMaxWidth, screenLayout_1.LANDSCAPE_CONTENT_MAX_WIDTH);
+    strict_1.default.equal((0, screenLayout_1.screenLayout)(0, 0).columnMaxWidth, Infinity);
 });
 (0, node_test_1.default)('tablet layout scales tiles, widens margins and the rail', () => {
     const portrait = (0, screenLayout_1.screenLayout)(820, 1180);

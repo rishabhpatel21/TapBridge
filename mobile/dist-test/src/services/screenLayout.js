@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.screenLayout = exports.contentMaxWidth = exports.gridColumns = exports.railWidth = exports.isLandscape = exports.isTablet = exports.sizeClassOf = exports.PHONE_MARGIN = exports.TABLET_LANDSCAPE_CONTENT_MAX_WIDTH = exports.TABLET_CONTENT_MAX_WIDTH = exports.TABLET_MIN_TILE_WIDTH = exports.TABLET_NAV_RAIL_WIDTH = exports.TABLET_MARGIN = exports.TABLET_TILE_SCALE = exports.TABLET_LANDSCAPE_COLUMNS = exports.TABLET_PORTRAIT_COLUMNS = exports.TABLET_MIN_SHORT_SIDE = exports.MIN_TILE_WIDTH = exports.LANDSCAPE_CONTENT_MAX_WIDTH = exports.NAV_RAIL_WIDTH = exports.LANDSCAPE_COLUMNS = exports.PORTRAIT_COLUMNS = exports.LANDSCAPE_MIN_ASPECT = void 0;
+exports.screenLayout = exports.columnMaxWidth = exports.contentMaxWidth = exports.gridColumns = exports.railWidth = exports.isLandscape = exports.isTablet = exports.sizeClassOf = exports.PHONE_MARGIN = exports.TABLET_LANDSCAPE_CONTENT_MAX_WIDTH = exports.TABLET_CONTENT_MAX_WIDTH = exports.TABLET_MIN_TILE_WIDTH = exports.TABLET_NAV_RAIL_WIDTH = exports.TABLET_MARGIN = exports.TABLET_TILE_SCALE = exports.TABLET_LANDSCAPE_COLUMNS = exports.TABLET_PORTRAIT_COLUMNS = exports.TABLET_MIN_SHORT_SIDE = exports.MIN_TILE_WIDTH = exports.LANDSCAPE_CONTENT_MAX_WIDTH = exports.NAV_RAIL_WIDTH = exports.LANDSCAPE_COLUMNS = exports.PORTRAIT_COLUMNS = exports.LANDSCAPE_MIN_ASPECT = void 0;
 /** Width in px at or above which a screen counts as wide (a phone turned sideways). */
 exports.LANDSCAPE_MIN_ASPECT = 1.2;
 exports.PORTRAIT_COLUMNS = 4;
@@ -72,6 +72,16 @@ const contentMaxWidth = (width, height) => {
     return landscape ? exports.LANDSCAPE_CONTENT_MAX_WIDTH : Infinity;
 };
 exports.contentMaxWidth = contentMaxWidth;
+/**
+ * Widest a screen made of one column (welcome, pairing, forms, state views) grows. The same in
+ * both orientations on tablets, so a wide landscape screen does not stretch a single column.
+ */
+const columnMaxWidth = (width, height) => {
+    if ((0, exports.isTablet)(width, height))
+        return exports.TABLET_CONTENT_MAX_WIDTH;
+    return (0, exports.isLandscape)(width, height) ? exports.LANDSCAPE_CONTENT_MAX_WIDTH : Infinity;
+};
+exports.columnMaxWidth = columnMaxWidth;
 const screenLayout = (width, height) => {
     const tablet = (0, exports.isTablet)(width, height);
     return {
@@ -82,7 +92,8 @@ const screenLayout = (width, height) => {
         tileScale: tablet ? exports.TABLET_TILE_SCALE : 1,
         railWidth: (0, exports.railWidth)(width, height),
         margin: tablet ? exports.TABLET_MARGIN : exports.PHONE_MARGIN,
-        contentMaxWidth: (0, exports.contentMaxWidth)(width, height)
+        contentMaxWidth: (0, exports.contentMaxWidth)(width, height),
+        columnMaxWidth: (0, exports.columnMaxWidth)(width, height)
     };
 };
 exports.screenLayout = screenLayout;
