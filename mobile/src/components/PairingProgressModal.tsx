@@ -4,6 +4,7 @@ import { useScreenLayout } from '../hooks/useScreenLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { isTerminalFailure, pairingStageState } from '../services/pairingSteps';
+import { FadeThrough } from './FadeThrough';
 import { PairingStage } from './PairingStage';
 import { PairingProgressStep } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
@@ -112,8 +113,10 @@ export const PairingProgressModal = ({
           />
         </View>
 
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.detail}>{detail}</Text>
+        <FadeThrough contentKey={title} style={styles.textBlock}>
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.detail}>{detail}</Text>
+        </FadeThrough>
 
         <View style={styles.pcCard}>
           <View style={styles.pcRow}>
@@ -184,6 +187,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       justifyContent: 'center'
     },
+    textBlock: { alignSelf: 'stretch' },
     title: {
       ...typography.display,
       textAlign: 'center',
