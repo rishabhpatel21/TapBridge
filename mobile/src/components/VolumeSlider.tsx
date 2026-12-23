@@ -2,7 +2,16 @@ import React, { useMemo, useRef, useState } from 'react';
 import { PanResponder, StyleSheet, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { neuInsetEdge, neuShade } from '../theme/shadow';
-import { levelFromPosition, shouldSendVolume } from '../services/volumeSlider';
+import {
+  type DragGesture,
+  gesturePageX,
+  isHorizontalDrag,
+  levelFromPosition,
+  markMeasured,
+  moveGesture,
+  shouldSendVolume,
+  startGesture
+} from '../services/volumeSlider';
 
 const TRACK_HEIGHT = 6;
 const KNOB_SIZE = 24;
@@ -55,6 +64,9 @@ export const VolumeSlider = ({
   const trackLeft = useRef(0);
   const trackWidth = useRef(1);
   const lastSentAt = useRef(0);
+  /** The touch in progress, or null. Each gesture measures the track for itself. */
+  const gesture = useRef<DragGesture | null>(null);
+  const gestureCount = useRef(0);
   /** Set once a touch has been placed on the measured track; a release before that sends nothing. */
   const placed = useRef(false);
   const latest = useRef(value);
@@ -82,32 +94,52 @@ export const VolumeSlider = ({
   const responder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => !disabled,
-        onMoveShouldSetPanResponder: () => !disabled,
+        // The mixer sits in a scrolling list, so it waits for a clearly sideways drag and a plain
+        // tap or an upward swipe never changes a level. The Media slider takes the touch at once.
+        onStartShouldSetPanResponder: () => !disabled && !mixer,
+        onMoveShouldSetPanResponder: (_event, state) =>
+          !disabled && (!mixer || isHorizontalDrag(state.dx, state.dy)),
+        // Once taken, neither the list nor anything else may take the gesture back.
         onPanResponderTerminationRequest: () => false,
+        onShouldBlockNativeResponder: () => true,
         onPanResponderGrant: (event) => {
-          const pageX = event.nativeEvent.pageX;
+          gestureCount.current += 1;
+          const id = gestureCount.current;
+          gesture.current = startGesture(id, event.nativeEvent.pageX);
           trackRef.current?.measureInWindow((x, _y, width) => {
+            const current = gesture.current;
+            // Answers of an earlier gesture, or of one that already ended, are ignored.
+            if (!current || current.id !== id) return;
             trackLeft.current = x;
             if (width > MIN_MEASURED_WIDTH) trackWidth.current = width;
-            moveTo(pageX, false);
+            gesture.current = markMeasured(current);
+            moveTo(current.pageX, false);
           });
         },
-        onPanResponderMove: (event) => moveTo(event.nativeEvent.pageX, false),
+        onPanResponderMove: (event) => {
+          const current = gesture.current;
+          if (!current) return;
+          gesture.current = moveGesture(current, event.nativeEvent.pageX);
+          // Until this gesture's measurement has answered, a move would use a guessed position.
+          const pageX = gesturePageX(gesture.current);
+          if (pageX !== null) moveTo(pageX, false);
+        },
         onPanResponderRelease: () => {
+          gesture.current = null;
           setDragLevel(null);
           lastSentAt.current = 0;
           if (placed.current) handlers.current.onCommit(latest.current);
           placed.current = false;
         },
         onPanResponderTerminate: () => {
+          gesture.current = null;
           setDragLevel(null);
           if (placed.current) handlers.current.onCommit(latest.current);
           placed.current = false;
         }
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [disabled]
+    [disabled, mixer]
   );
 
   const shown = dragLevel ?? value;
