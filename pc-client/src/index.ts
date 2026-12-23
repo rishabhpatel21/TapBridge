@@ -12,6 +12,7 @@ import {
   DesktopSettingsSnapshot,
   DesktopStateSnapshot,
   DiscoveredApp,
+  Screen,
   ServerConfig,
   ServerMessage
 } from './types';
@@ -77,6 +78,13 @@ import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
 import { AppWindows, createAppWindows } from './appWindows';
+import {
+  IDENTIFY_BUSY_MESSAGE,
+  IDENTIFY_COOLDOWN_MS,
+  IDENTIFY_FAILED_MESSAGE,
+  IDENTIFY_NEEDS_DESKTOP_MESSAGE,
+  IDENTIFY_OK_MESSAGE
+} from './screens';
 
 export { parseClientMessage } from './protocol';
 
@@ -190,6 +198,8 @@ export const getAppsSignature = (apps: DiscoveredAppInternal[]) =>
 
 export type TapBridgeServerOptions = {
   config?: ServerConfig;
+  /** Tests only: overrides whether this PC counts as able to manage open apps. */
+  canManageApps?: boolean;
   dataDir?: string;
   ephemeralSecrets?: boolean;
   masterKeyProvider?: MasterKeyProvider;
@@ -481,6 +491,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const runActionFn =
     options.runSystemActionFn ?? ((action: SystemAction) => runSystemAction(action));
   let lastPowerActionAt = 0;
+  /** When the last identify was accepted. One limit for all phones together. */
+  let lastIdentifyAt = Number.NEGATIVE_INFINITY;
   const volumeControl =
     options.volumeControl ??
     new VolumeController({
@@ -502,7 +514,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         (await getDiscoveredApps(false)).map(({ id, name, target }) => ({ id, name, target })),
       isClosingEnabled: () => isAppsEnabled(systemActionsConfig)
     });
-  const canManageApps = options.appWindows !== undefined || process.platform === 'win32';
+  const canManageApps =
+    options.canManageApps ?? (options.appWindows !== undefined || process.platform === 'win32');
 
   const readObsPassword = (): string | undefined => {
     try {
@@ -1011,7 +1024,9 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             type: 'running',
             payload: {
               ids,
-              ...(canManageApps ? { manage: { close: isAppsEnabled(systemActionsConfig) } } : {})
+              ...(canManageApps
+                ? { manage: { close: isAppsEnabled(systemActionsConfig), screens: true as const } }
+                : {})
             }
           });
         } catch (error) {
@@ -1027,17 +1042,69 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           return;
         }
         try {
-          const apps = await appWindows.list();
+          const { apps, screens } = await appWindows.snapshot();
           if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket))
             return;
           sendMessage(socket, {
             type: 'running.apps',
-            payload: { apps, close: isAppsEnabled(systemActionsConfig) }
+            payload: { apps, close: isAppsEnabled(systemActionsConfig), screens }
           });
         } catch {
           if (!quiet) log('Failed to list open apps');
           sendError(socket, "Couldn't read the apps open on your PC.", 'running_failed');
         }
+        return;
+      }
+
+      if (message.type === 'screens.identify') {
+        if (!canManageApps) {
+          sendError(socket, 'This PC cannot list screens', 'unsupported_platform');
+          return;
+        }
+        const answer = (ok: boolean, text: string): void =>
+          sendMessage(socket, {
+            type: 'screens.identify.result',
+            payload: { ok, message: text }
+          });
+        if (typeof process.send !== 'function') {
+          answer(false, IDENTIFY_NEEDS_DESKTOP_MESSAGE);
+          return;
+        }
+        const startedAt = Date.now();
+        if (startedAt - lastIdentifyAt < IDENTIFY_COOLDOWN_MS) {
+          answer(false, IDENTIFY_BUSY_MESSAGE);
+          return;
+        }
+        lastIdentifyAt = startedAt;
+        let screens: Screen[];
+        try {
+          screens = (await appWindows.snapshot(true)).screens;
+        } catch {
+          screens = [];
+        }
+        // The phone may have left or been revoked while the screens were read.
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+        if (screens.length === 0 || typeof process.send !== 'function') {
+          answer(false, IDENTIFY_FAILED_MESSAGE);
+          return;
+        }
+        try {
+          process.send({
+            type: 'control.event',
+            event: 'screens.identify',
+            screens: screens.map(({ number, x, y, width, height }) => ({
+              number,
+              x,
+              y,
+              width,
+              height
+            }))
+          });
+        } catch {
+          answer(false, IDENTIFY_FAILED_MESSAGE);
+          return;
+        }
+        answer(true, IDENTIFY_OK_MESSAGE);
         return;
       }
 

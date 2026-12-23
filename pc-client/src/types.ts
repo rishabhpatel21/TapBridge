@@ -7,6 +7,17 @@ import { PublicPairingStatus } from './pairingManager';
 
 export type { RunningApp, RunningAppAction, RunningAppResultCode } from './appWindows';
 
+/** One screen of the PC, in physical pixels. Number 1 is the main screen. */
+export type Screen = {
+  id: string;
+  number: number;
+  main: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
 export type LauncherKind = 'app' | 'website';
 
 export type LauncherItem = {
@@ -101,6 +112,7 @@ export type ClientMessage =
   | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } }
   | { type: 'list_running' }
   | { type: 'running.list' }
+  | { type: 'screens.identify' }
   | { type: 'running.action'; payload: { action: RunningAppAction; id: string } }
   | { type: 'list_system_actions' }
   | { type: 'system_action'; payload: { action: SystemAction } }
@@ -196,8 +208,9 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: DiscoveredApp[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
-  | { type: 'running'; payload: { ids: string[]; manage?: { close: boolean } } }
-  | { type: 'running.apps'; payload: { apps: RunningApp[]; close: boolean } }
+  | { type: 'running'; payload: { ids: string[]; manage?: { close: boolean; screens?: true } } }
+  | { type: 'running.apps'; payload: { apps: RunningApp[]; close: boolean; screens?: Screen[] } }
+  | { type: 'screens.identify.result'; payload: { ok: boolean; message: string } }
   | {
       type: 'running.result';
       payload: {

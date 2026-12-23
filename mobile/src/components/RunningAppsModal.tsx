@@ -1,13 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AnimatedModal } from './AnimatedModal';
 import { AppIconTile } from './AppIconTile';
 import { CloseAppSheet } from './CloseAppSheet';
+import { ScreensSheet } from './ScreensSheet';
 import type { IconSpec } from '../types/launcher';
 import type { RunningApp } from '../types/ws';
 import { useRunningApps } from '../hooks/useRunningApps';
 import { useScreenLayout } from '../hooks/useScreenLayout';
+import { useConnectionContext } from '../state/ConnectionContext';
+import { showScreensButton } from '../services/screens';
 import { RunningRow, buildRunningRows, fallbackApps, modalNotice } from '../services/runningApps';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -28,6 +31,7 @@ const LIST_HEIGHT_PORTRAIT = 0.58;
 const LIST_HEIGHT_LANDSCAPE = 0.52;
 /** Room around the list so the row shadows are not cut off at its edges. */
 const LIST_BLEED_PX = 12;
+const HEADER_BUTTON_GAP = 12;
 const HANDLE_WIDTH = 48;
 const HANDLE_HEIGHT = 5;
 
@@ -46,14 +50,21 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { landscape, height } = useScreenLayout();
   const running = useRunningApps(visible);
+  const { activePc } = useConnectionContext();
   const [closing, setClosing] = useState<RunningApp | null>(null);
+  const [showScreens, setShowScreens] = useState(false);
 
-  const { manage } = running;
+  const { manage, screens } = running;
+  const canShowScreens = showScreensButton(manage, screens);
+  // The screens sheet follows the pop-up, and goes away when the PC's screens do (a disconnect).
+  useEffect(() => {
+    if (showScreens && (!visible || screens.length === 0)) setShowScreens(false);
+  }, [showScreens, visible, screens.length]);
   const fallback = useMemo(() => fallbackApps(launcherRunning), [launcherRunning]);
   const apps = manage ? running.apps : fallback;
   const rows = useMemo(
-    () => (apps ? buildRunningRows(apps, manage, running.stillOpen) : []),
-    [apps, manage, running.stillOpen]
+    () => (apps ? buildRunningRows(apps, manage, running.stillOpen, screens) : []),
+    [apps, manage, running.stillOpen, screens]
   );
   const note = modalNotice(manage);
   const waiting = manage !== null && apps === null && !running.error;
@@ -150,15 +161,28 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
               <Text style={styles.subtitle}>Tap an app to bring it to the front.</Text>
             ) : null}
           </View>
-          <Pressable
-            style={styles.xButton}
-            hitSlop={HIT_SLOP}
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close the list of running apps"
-          >
-            <Ionicons name="close" size={20} color={colors.textPrimary} />
-          </Pressable>
+          <View style={styles.headerButtons}>
+            {canShowScreens ? (
+              <Pressable
+                style={styles.xButton}
+                hitSlop={HIT_SLOP}
+                onPress={() => setShowScreens(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Your PC's screens"
+              >
+                <Ionicons name="desktop-outline" size={20} color={colors.textPrimary} />
+              </Pressable>
+            ) : null}
+            <Pressable
+              style={styles.xButton}
+              hitSlop={HIT_SLOP}
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close the list of running apps"
+            >
+              <Ionicons name="close" size={20} color={colors.textPrimary} />
+            </Pressable>
+          </View>
         </View>
 
         {shownNotice ? (
@@ -201,6 +225,15 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
         {note ? <Text style={styles.note}>{note}</Text> : null}
       </View>
 
+      <ScreensSheet
+        visible={showScreens}
+        onClose={() => setShowScreens(false)}
+        screens={screens}
+        apps={running.apps}
+        pcName={activePc?.pcName ?? 'your PC'}
+        iconFor={iconFor}
+      />
+
       <CloseAppSheet
         app={closing}
         icon={closing ? iconFor(closing.appId ?? closing.id) : null}
@@ -231,6 +264,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     header: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
     headerText: { flex: 1, gap: 2 },
+    headerButtons: { flexDirection: 'row', alignItems: 'center', gap: HEADER_BUTTON_GAP },
     title: { ...typography.title, color: colors.textPrimary },
     subtitle: { fontFamily: fontFamily.medium, fontSize: 12, color: colors.textSecondary },
     handle: {

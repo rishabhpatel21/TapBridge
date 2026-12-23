@@ -1,4 +1,13 @@
-import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  nativeTheme,
+  safeStorage,
+  screen,
+  session,
+  shell
+} from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -8,6 +17,11 @@ import { DesktopStatePayload, PairingActionGuard, enrichStateWithQr } from './de
 import { createIpcHandlers } from './ipcHandlers';
 import { TrayController, createTray, defaultAssetPath } from './tray';
 import { HIDDEN_LAUNCH_FLAG, canConfigureLoginItem, isHiddenLaunch } from './backgroundMode';
+import {
+  IdentifyTheme,
+  createIdentifyController,
+  shouldQuitWhenAllWindowsClosed
+} from './identifyScreens';
 
 let mainWindow: BrowserWindow | null = null;
 let trayController: TrayController | null = null;
@@ -22,6 +36,25 @@ let devInsecureOverride = false;
 // Longer than the server's 20 s volume command limit, so a cold PowerShell start is not cut off here.
 const CONTROL_REQUEST_TIMEOUT_MS = 30_000;
 let reqCounter = 0;
+
+// The numbers a phone asks to show on each screen. Electron's screen is only used once the app is ready.
+const identifyScreens = createIdentifyController({
+  screenApi: {
+    screenToDipRect: (window, rect) => screen.screenToDipRect(window, rect),
+    getDisplayMatching: (rect) => screen.getDisplayMatching(rect)
+  },
+  createWindow: (options) => new BrowserWindow(options),
+  getTheme: readIdentifyTheme,
+  readFont: () => {
+    try {
+      return fs.readFileSync(
+        path.join(__dirname, '../src/renderer/fonts/geist-latin-wght-normal.woff2')
+      );
+    } catch {
+      return null;
+    }
+  }
+});
 
 const pendingControls = new Map<
   string,
@@ -345,6 +378,11 @@ const spawnServerNow = () => {
       return;
     }
 
+    if (record.type === 'control.event' && record.event === 'screens.identify') {
+      void identifyScreens.handleEvent(record.screens);
+      return;
+    }
+
     if (record.type === 'control.event' && record.event === 'state.updated' && record.state) {
       const rawState = record.state as DesktopStatePayload;
       if (rawState.serverStatus === 'running') {
@@ -442,6 +480,21 @@ const registerIpcHandlers = () => {
   }
 };
 
+/** The theme the desktop app shows: its own choice if the window exists, else the system's. */
+async function readIdentifyTheme(): Promise<IdentifyTheme> {
+  const fallback: IdentifyTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return fallback;
+  try {
+    const value: unknown = await win.webContents.executeJavaScript(
+      "document.documentElement.getAttribute('data-theme')"
+    );
+    return value === 'light' || value === 'dark' ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 const createWindow = () => {
   mainWindow = new BrowserWindow({
     width: 980,
@@ -525,13 +578,16 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  // The screen numbers closing must not quit a tray app that has no other window.
+  const cardsJustClosed = identifyScreens.takeRecentlyClosed() && trayController !== null;
+  if (shouldQuitWhenAllWindowsClosed({ platform: process.platform, cardsJustClosed })) {
     app.quit();
   }
 });
 
 app.on('before-quit', () => {
   isQuitting = true;
+  identifyScreens.closeAll();
   trayController?.destroy();
   stopServer();
 });

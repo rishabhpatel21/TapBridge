@@ -150,6 +150,10 @@ export const parseClientMessage = (
     return { ok: true, message: { type: 'running.list' } };
   }
 
+  if (type === 'screens.identify') {
+    return { ok: true, message: { type: 'screens.identify' } };
+  }
+
   if (type === 'running.action') {
     if (
       !isObject(value.payload) ||

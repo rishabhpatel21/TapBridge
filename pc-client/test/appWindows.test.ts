@@ -6,6 +6,7 @@ import {
   MAX_PENDING_ACTIONS,
   MAX_RUNNING_APPS,
   WINDOWS_SCRIPT,
+  BOOTSTRAP_SCRIPT,
   buildPowerShellCommand,
   createAppWindows,
   opaqueAppId,
@@ -28,6 +29,7 @@ const win = (exe: string, extra: Partial<WindowRow> = {}): WindowRow => ({
   desc: '',
   iconic: false,
   front: false,
+  monitor: -1,
   ...extra
 });
 
@@ -37,6 +39,7 @@ type Call = { mode: string; exePath?: string };
 const makeDesk = (rows: WindowRow[]) => {
   const desk = {
     rows,
+    screens: [] as unknown[],
     calls: [] as Call[],
     listRuns: 0,
     actionOutcome: { focus: 'ok', close: 'ok', force_close: 'ok' } as Record<string, string>,
@@ -46,7 +49,7 @@ const makeDesk = (rows: WindowRow[]) => {
       desk.calls.push(request);
       if (request.mode === 'list') {
         desk.listRuns += 1;
-        return JSON.stringify(desk.rows);
+        return JSON.stringify({ windows: desk.rows, screens: desk.screens });
       }
       // Like the real script: it looks at the windows itself and answers not_found when none match.
       if (!desk.rows.some((row) => row.exe === request.exePath)) {
@@ -480,7 +483,7 @@ test('actions run one at a time', async () => {
       if (request.mode === 'focus') await gate;
       order.push(`end ${request.mode}`);
       return request.mode === 'list'
-        ? JSON.stringify([win(NOTEPAD), win(WORD)])
+        ? JSON.stringify({ windows: [win(NOTEPAD), win(WORD)], screens: [] })
         : JSON.stringify({ status: 'ok' });
     }
   });
@@ -502,9 +505,11 @@ test('the PowerShell script is fixed text: values only arrive through environmen
   assert.ok(command.args.includes('-NonInteractive'));
   assert.equal(command.env.TAPBRIDGE_WIN_MODE, 'close');
   assert.equal(command.env.TAPBRIDGE_WIN_EXE, 'C:\\x y\\"quote".exe');
-  const script = Buffer.from(command.args[command.args.length - 1], 'base64').toString('utf16le');
-  assert.equal(script, WINDOWS_SCRIPT);
-  assert.ok(!script.includes('quote'));
+  const line = Buffer.from(command.args[command.args.length - 1], 'base64').toString('utf16le');
+  assert.equal(line, BOOTSTRAP_SCRIPT);
+  assert.equal(command.env.TAPBRIDGE_WIN_SCRIPT, WINDOWS_SCRIPT);
+  assert.ok(!WINDOWS_SCRIPT.includes('quote'));
+  assert.ok(!line.includes('quote'));
   const list = buildPowerShellCommand({ mode: 'list' });
   assert.equal(list.env.TAPBRIDGE_WIN_EXE, '');
 });
@@ -599,7 +604,7 @@ test('at most 3 actions wait in total, the next one is turned away at once', asy
     runScript: async (request) => {
       if (request.mode === 'focus') await gate;
       return request.mode === 'list'
-        ? JSON.stringify([win(NOTEPAD), win(WORD)])
+        ? JSON.stringify({ windows: [win(NOTEPAD), win(WORD)], screens: [] })
         : JSON.stringify({ status: 'ok' });
     }
   });
@@ -618,7 +623,7 @@ test('at most 3 actions wait in total, the next one is turned away at once', asy
   assert.equal((await windows.run('focus', id, () => true)).ok, true);
 });
 
-test('the whole encoded command stays well under the Windows limit of 32767 characters', () => {
+test('the command line stays well under the Windows limit of 32767 characters', () => {
   const command = buildPowerShellCommand({ mode: 'close', exePath: 'C:\\x.exe' });
   const total = ['powershell.exe', ...command.args].join(' ').length;
   assert.ok(total < 30_000, String(total));

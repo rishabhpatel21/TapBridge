@@ -8,9 +8,21 @@ import { ServerConfig, ServerMessage } from '../src/types';
 
 const NOTEPAD = 'C:\\Windows\\System32\\notepad.exe';
 
+const SCREEN_ROWS = [
+  {
+    adapter: '\\\\.\\DISPLAY1',
+    deviceId: 'MONITOR\\AAA\\{1}',
+    main: true,
+    x: 0,
+    y: 0,
+    width: 1920,
+    height: 1080
+  }
+];
+
 const makeFakeWindows = (closing: { on: boolean }) => {
   const calls: ScriptRequest[] = [];
-  let rows = [{ exe: NOTEPAD, pid: 11, desc: 'Notepad', iconic: false, front: true }];
+  let rows = [{ exe: NOTEPAD, pid: 11, desc: 'Notepad', iconic: false, front: true, monitor: 0 }];
   const windows = createAppWindows({
     platform: 'win32',
     isClosingEnabled: () => closing.on,
@@ -18,7 +30,7 @@ const makeFakeWindows = (closing: { on: boolean }) => {
     self: { execPath: 'C:\\node.exe', pid: 1, parentPid: 2 },
     runScript: async (request) => {
       calls.push(request);
-      if (request.mode === 'list') return JSON.stringify(rows);
+      if (request.mode === 'list') return JSON.stringify({ windows: rows, screens: SCREEN_ROWS });
       if (request.mode !== 'focus') rows = [];
       return JSON.stringify({ status: 'ok' });
     }
@@ -116,7 +128,8 @@ test('list_running tells the phone whether it can manage apps and whether closin
       await authenticate(ctx);
       const res = await ctx.send({ type: 'list_running' });
       assert.equal(res.type, 'running');
-      if (res.type === 'running') assert.deepEqual(res.payload.manage, { close: apps });
+      if (res.type === 'running')
+        assert.deepEqual(res.payload.manage, { close: apps, screens: true });
     } finally {
       await finish(ctx);
     }
@@ -132,7 +145,16 @@ test('running.list returns apps with no titles, paths or pids', async () => {
     if (res.type !== 'running.apps') return;
     assert.equal(res.payload.close, false);
     assert.equal(res.payload.apps.length, 1);
-    assert.deepEqual(Object.keys(res.payload.apps[0]).sort(), ['id', 'name', 'state', 'windows']);
+    assert.deepEqual(Object.keys(res.payload.apps[0]).sort(), [
+      'id',
+      'name',
+      'screenIds',
+      'state',
+      'windows'
+    ]);
+    assert.deepEqual(res.payload.screens?.length, 1);
+    assert.equal(res.payload.screens?.[0].number, 1);
+    assert.equal(res.payload.apps[0].screenIds?.[0], res.payload.screens?.[0].id);
     assert.ok(!JSON.stringify(res).includes('System32'));
   } finally {
     await finish(ctx);
