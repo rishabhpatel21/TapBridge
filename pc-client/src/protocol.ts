@@ -1,7 +1,12 @@
 import { ClientMessage } from './types';
 import { isSystemAction } from './systemActions';
 import { isValidVolumeLevel } from './volumeControl';
-import { MAX_OBS_TARGET_LENGTH, isObsAction, obsActionNeedsTarget } from './obsActions';
+import {
+  MAX_OBS_TARGET_LENGTH,
+  isObsAction,
+  isValidVolumeDb,
+  obsActionNeedsTarget
+} from './obsActions';
 import { isRunningAppAction, isValidRunningAppId } from './appWindows';
 import { isMediaCommand, isValidPlayerId, isValidSeekPosition } from './mediaSessions';
 
@@ -247,6 +252,15 @@ export const parseClientMessage = (
       return { ok: false, error: 'Invalid OBS target' };
     }
     return { ok: true, message: { type: 'obs.action', payload: { action, target } } };
+  }
+
+  if (type === 'obs.volume') {
+    if (!isObject(value.payload)) return { ok: false, error: 'Invalid OBS volume' };
+    const { input, db } = value.payload;
+    if (!isNonEmptyString(input, MAX_OBS_TARGET_LENGTH) || !isValidVolumeDb(db)) {
+      return { ok: false, error: 'Invalid OBS volume' };
+    }
+    return { ok: true, message: { type: 'obs.volume', payload: { input, db } } };
   }
 
   if (type === 'launch') {

@@ -8,6 +8,7 @@ import {
 import {
   ObsState,
   errorEndsAppsLoading,
+  hasMixer,
   isObsErrorCode,
   parseObsState
 } from '../src/services/obsState';
@@ -165,4 +166,34 @@ test('leaving the connection drops everything known about OBS and nothing else',
   assert.equal(dropped.obsLastAction, null);
   assert.deepEqual(dropped.enabled, []);
   assert.equal(dropObsState(INITIAL_CONTROLS_STATE), INITIAL_CONTROLS_STATE);
+});
+
+test('a PC that reports volumes is told apart from one that does not, and from one that could not read', () => {
+  const withDb = parseObsState({
+    ...live,
+    inputs: [
+      { name: 'Mic', muted: false, volumeDb: -4.5 },
+      { name: 'Desktop', muted: true, volumeDb: null },
+      { name: 'Loud', muted: false, volumeDb: 3.2 },
+      { name: 'Odd', muted: false, volumeDb: 'loud' },
+      { name: 'Inf', muted: false, volumeDb: -Infinity }
+    ]
+  });
+  assert.deepEqual(
+    withDb?.inputs.map((input) => input.volumeDb),
+    [-4.5, null, 3.2, null, null]
+  );
+  assert.equal(withDb ? hasMixer(withDb) : false, true);
+  const older = parseObsState({ ...live, inputs: [{ name: 'Mic', muted: true }] });
+  assert.equal(older?.inputs[0].volumeDb, undefined);
+  assert.equal('volumeDb' in (older?.inputs[0] ?? {}), false);
+  assert.equal(older ? hasMixer(older) : true, false);
+  const unreadable = parseObsState({
+    ...live,
+    inputs: [{ name: 'Mic', muted: true, volumeDb: null }]
+  });
+  assert.equal(unreadable?.inputs[0].volumeDb, null);
+  assert.equal(unreadable ? hasMixer(unreadable) : false, true);
+  const none = parseObsState({ ...live, inputs: [] });
+  assert.equal(none ? hasMixer(none) : true, false);
 });

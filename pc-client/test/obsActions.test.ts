@@ -44,6 +44,8 @@ const obsReply = (type: string, data?: unknown): unknown => {
         throw new Error('The specified input does not support audio.');
       }
       return { inputMuted: true };
+    case 'GetInputVolume':
+      return { inputVolumeDb: -4.5, inputVolumeMul: 0.59 };
     default:
       return {};
   }
@@ -98,7 +100,7 @@ test('state lists scenes and only the inputs that have a mute state', async () =
     recording: false,
     currentScene: 'Game',
     scenes: ['Break', 'Game'],
-    inputs: [{ name: 'Mic', muted: true }],
+    inputs: [{ name: 'Mic', muted: true, volumeDb: -4.5 }],
     streamMs: null,
     recordMs: null,
     recordPaused: false,
@@ -208,7 +210,7 @@ test('the mic is the first mic slot that is a readable input with audio', async 
   });
   const state = await controller.state();
   assert.equal(state.micInput, 'Mic');
-  assert.deepEqual(state.inputs, [{ name: 'Mic', muted: false }]);
+  assert.deepEqual(state.inputs, [{ name: 'Mic', muted: false, volumeDb: -4.5 }]);
 });
 
 test('the mic and its mute state are right even beyond the input cap', async () => {
@@ -227,7 +229,7 @@ test('the mic and its mute state are right even beyond the input cap', async () 
   assert.equal(state.inputs.length, 50);
   assert.deepEqual(
     state.inputs.find((input) => input.name === 'Input 280'),
-    { name: 'Input 280', muted: true }
+    { name: 'Input 280', muted: true, volumeDb: -4.5 }
   );
 });
 
@@ -890,4 +892,444 @@ test('the permission check given to OBS turns false once the phone has gone', as
     await waitFor(() => verdicts.length === 1, 'the permission check');
     assert.deepEqual(verdicts, [false]);
   });
+});
+
+const volumeOf = (state: Awaited<ReturnType<ReturnType<typeof setup>['controller']['state']>>) =>
+  state.inputs.map((input) => input.volumeDb);
+
+test('state reads each input volume with GetInputVolume', async () => {
+  const { controller, sent } = setup();
+  const state = await controller.state();
+  assert.deepEqual(volumeOf(state), [-4.5]);
+  assert.deepEqual(
+    sent.filter((entry) => entry.type === 'GetInputVolume').map((entry) => entry.data),
+    [{ inputName: 'Mic' }]
+  );
+});
+
+test('an input whose volume OBS cannot read has a null volume and still works', async () => {
+  const { controller } = setup({
+    reply: (type, data) => {
+      if (type === 'GetInputVolume') throw new Error('No volume for this input');
+      return obsReply(type, data);
+    }
+  });
+  const state = await controller.state();
+  assert.equal(state.available, true);
+  assert.deepEqual(state.inputs, [{ name: 'Mic', muted: true, volumeDb: null }]);
+  assert.equal(state.currentScene, 'Game');
+});
+
+test('one failing volume read leaves the other inputs alone', async () => {
+  const { controller } = setup({
+    reply: (type, data) => {
+      if (type === 'GetInputList')
+        return { inputs: [{ inputName: 'Mic' }, { inputName: 'Music' }] };
+      if (type === 'GetInputVolume') {
+        if ((data as { inputName: string }).inputName === 'Mic') throw new Error('nope');
+        return { inputVolumeDb: -12 };
+      }
+      return obsReply(type, data);
+    }
+  });
+  assert.deepEqual(volumeOf(await controller.state()), [null, -12]);
+});
+
+test('infinite and invalid volumes never reach the phone as non-numbers', async () => {
+  const values: Array<[unknown, number | null]> = [
+    [Number.NEGATIVE_INFINITY, -100],
+    [Number.POSITIVE_INFINITY, -100],
+    [Number.NaN, -100],
+    [-250, -100],
+    [-100, -100],
+    [3.5, 3.5],
+    ['loud', null],
+    [null, null],
+    [undefined, null]
+  ];
+  for (const [input, expected] of values) {
+    const { controller } = setup({
+      reply: (type, data) =>
+        type === 'GetInputVolume' ? { inputVolumeDb: input } : obsReply(type, data)
+    });
+    const state = await controller.state();
+    assert.deepEqual(volumeOf(state), [expected], String(input));
+    assert.doesNotThrow(() => JSON.stringify(state));
+    assert.equal(JSON.stringify(state).includes('null,"muted"'), false);
+  }
+});
+
+test('losing OBS while reading a volume gives not_running', async () => {
+  const holder: { clients: Array<{ connected: boolean }> } = { clients: [] };
+  const { controller, clients } = setup({
+    reply: (type, data) => {
+      if (type === 'GetInputVolume') {
+        holder.clients[holder.clients.length - 1].connected = false;
+        throw new Error('OBS connection closed');
+      }
+      return obsReply(type, data);
+    }
+  });
+  holder.clients = clients;
+  const state = await controller.state();
+  assert.equal(state.available, false);
+  assert.equal(state.reason, 'not_running');
+});
+
+test('setVolume sends SetInputVolume for a listed input', async () => {
+  const { controller, sent } = setup();
+  const result = await controller.setVolume('Mic', -12.5);
+  assert.deepEqual(result, { ok: true, message: 'Done' });
+  const set = sent.filter((entry) => entry.type === 'SetInputVolume');
+  assert.deepEqual(set, [
+    { type: 'SetInputVolume', data: { inputName: 'Mic', inputVolumeDb: -12.5 } }
+  ]);
+  assert.equal((await controller.setVolume('Mic', 0)).ok, true);
+  assert.equal((await controller.setVolume('Mic', -100)).ok, true);
+});
+
+test('setVolume for an unknown or silent input is unknown_target and sends nothing', async () => {
+  const { controller, sent } = setup();
+  for (const name of ['Nope', 'Overlay']) {
+    const result = await controller.setVolume(name, -10);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, 'unknown_target');
+  }
+  assert.equal(
+    sent.some((entry) => entry.type === 'SetInputVolume'),
+    false
+  );
+});
+
+test('setVolume is refused with OBS control off and sends nothing', async () => {
+  const { controller, sent, settings } = setup({ enabled: false });
+  const result = await controller.setVolume('Mic', -10);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, 'disabled');
+  assert.equal(sent.length, 0);
+  assert.equal(settings.enabled, false);
+});
+
+test('setVolume checks OBS control again right before sending', async () => {
+  const { controller, sent, settings } = setup();
+  await controller.state();
+  sent.length = 0;
+  const result = await controller.setVolume('Mic', -10, () => {
+    settings.enabled = false;
+    return true;
+  });
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, 'disabled');
+  assert.equal(
+    sent.some((entry) => entry.type === 'SetInputVolume'),
+    false
+  );
+});
+
+test('setVolume from a phone that was revoked sends nothing', async () => {
+  const { controller, sent } = setup();
+  const result = await controller.setVolume('Mic', -10, () => false);
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, 'not_allowed');
+  assert.equal(
+    sent.some((entry) => entry.type === 'SetInputVolume'),
+    false
+  );
+});
+
+test('setVolume refuses levels outside -100 to 0 and non-numbers', async () => {
+  const { controller, sent } = setup();
+  for (const db of [
+    -101,
+    0.1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    '5'
+  ]) {
+    const result = await controller.setVolume('Mic', db as number);
+    assert.equal(result.ok, false, String(db));
+  }
+  assert.equal((await controller.setVolume('', -5)).ok, false);
+  assert.equal(sent.length, 0);
+});
+
+test('setVolume reports a lost connection and an OBS refusal separately', async () => {
+  const holder: { clients: Array<{ connected: boolean }> } = { clients: [] };
+  const lost = setup({
+    reply: (type, data) => {
+      if (type === 'SetInputVolume') {
+        holder.clients[holder.clients.length - 1].connected = false;
+        throw new Error('OBS connection closed');
+      }
+      return obsReply(type, data);
+    }
+  });
+  holder.clients = lost.clients;
+  const gone = await lost.controller.setVolume('Mic', -5);
+  assert.equal(gone.ok, false);
+  if (!gone.ok) assert.equal(gone.code, 'not_running');
+
+  const refused = setup({
+    reply: (type, data) => {
+      if (type === 'SetInputVolume') throw new Error('Request failed');
+      return obsReply(type, data);
+    }
+  });
+  const failed = await refused.controller.setVolume('Mic', -5);
+  assert.equal(failed.ok, false);
+  if (!failed.ok) assert.equal(failed.code, 'failed');
+});
+
+test('muting reuses mic.toggle for any listed input, not only the mic', async () => {
+  const { controller, sent } = setup({
+    reply: (type, data) =>
+      type === 'GetInputList'
+        ? { inputs: [{ inputName: 'Mic' }, { inputName: 'Music Player' }] }
+        : obsReply(type, data)
+  });
+  assert.equal((await controller.run('mic.toggle', 'Music Player')).ok, true);
+  assert.deepEqual(
+    sent.filter((entry) => entry.type === 'ToggleInputMute').map((entry) => entry.data),
+    [{ inputName: 'Music Player' }]
+  );
+});
+
+test('parseClientMessage checks obs.volume', () => {
+  const parse = (payload: unknown) => parseClientMessage({ type: 'obs.volume', payload });
+  assert.deepEqual(parse({ input: 'Mic', db: -12.5 }), {
+    ok: true,
+    message: { type: 'obs.volume', payload: { input: 'Mic', db: -12.5 } }
+  });
+  assert.equal(parse({ input: 'Mic', db: 0 }).ok, true);
+  assert.equal(parse({ input: 'Mic', db: -100 }).ok, true);
+  assert.equal(parse({ input: 'x'.repeat(200), db: -5 }).ok, true);
+  for (const bad of [
+    undefined,
+    'Mic',
+    {},
+    { input: 'Mic' },
+    { db: -5 },
+    { input: '', db: -5 },
+    { input: 'x'.repeat(201), db: -5 },
+    { input: 5, db: -5 },
+    { input: 'Mic', db: -101 },
+    { input: 'Mic', db: 0.1 },
+    { input: 'Mic', db: Number.NaN },
+    { input: 'Mic', db: Number.POSITIVE_INFINITY },
+    { input: 'Mic', db: Number.NEGATIVE_INFINITY },
+    { input: 'Mic', db: '-5' },
+    { input: 'Mic', db: null }
+  ]) {
+    assert.equal(parse(bad).ok, false, JSON.stringify(bad));
+  }
+});
+
+const volumeController = (
+  setVolume: (input: string, db: number, isAllowed?: () => boolean) => Promise<unknown>
+) => ({
+  state: async () => idleObsState,
+  run: async () => ({ ok: true as const, message: 'Done' }),
+  setVolume,
+  reset: () => {},
+  close: () => {}
+});
+
+test('a burst of volume changes is paced, keeps the last value and keeps the phone connected', async () => {
+  const calls: Array<[string, number]> = [];
+  const controller = volumeController(async (input, db) => {
+    calls.push([input, db]);
+    return { ok: true as const, message: 'Done' };
+  });
+  await withPairedPhone(controller as never, async (ws, received) => {
+    for (let i = 1; i <= 40; i += 1) {
+      ws.send(JSON.stringify({ type: 'obs.volume', payload: { input: 'Mic', db: -i } }));
+    }
+    await waitFor(() => calls.length >= 1, 'the first volume change');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.ok(calls.length <= 20, `${calls.length} changes went out in the first second`);
+    await waitFor(() => calls[calls.length - 1][1] === -40, 'the final value');
+    assert.equal(ws.readyState, WebSocket.OPEN);
+    assert.deepEqual(
+      received.filter((m) => m.type === 'error'),
+      []
+    );
+    const state = nextMessage(ws, ['obs.state']);
+    ws.send(JSON.stringify({ type: 'obs.state' }));
+    assert.equal((await state).type, 'obs.state');
+  });
+});
+
+test('a slow volume change does not delay a state request', async () => {
+  const gate = makeGate();
+  const controller = volumeController(async () => {
+    await gate.promise;
+    return { ok: true as const, message: 'Done' };
+  });
+  await withPairedPhone(controller as never, async (ws) => {
+    ws.send(JSON.stringify({ type: 'obs.volume', payload: { input: 'Mic', db: -3 } }));
+    const state = nextMessage(ws, ['obs.state']);
+    ws.send(JSON.stringify({ type: 'obs.state' }));
+    assert.equal((await state).type, 'obs.state');
+    gate.open();
+  });
+});
+
+test('a refused volume change is an obs_ error and no reply on success', async () => {
+  const controller = volumeController(async (input) =>
+    input === 'Gone'
+      ? {
+          ok: false as const,
+          code: 'unknown_target' as const,
+          message: 'OBS no longer has that input'
+        }
+      : { ok: true as const, message: 'Done' }
+  );
+  await withPairedPhone(controller as never, async (ws, received) => {
+    ws.send(JSON.stringify({ type: 'obs.volume', payload: { input: 'Mic', db: -3 } }));
+    ws.send(JSON.stringify({ type: 'obs.volume', payload: { input: 'Gone', db: -3 } }));
+    await waitFor(() => received.length >= 1, 'an error');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(received.length, 1);
+    const failure = received[0];
+    assert.ok(failure.type === 'error');
+    assert.equal(failure.payload.code, 'obs_unknown_target');
+  });
+});
+
+test('an invalid volume message is rejected by the schema and never reaches OBS', async () => {
+  const calls: unknown[] = [];
+  const controller = volumeController(async (...args) => {
+    calls.push(args);
+    return { ok: true as const, message: 'Done' };
+  });
+  await withPairedPhone(controller as never, async (ws, received) => {
+    ws.send(JSON.stringify({ type: 'obs.volume', payload: { input: 'Mic', db: -101 } }));
+    await waitFor(() => received.length >= 1, 'an error');
+    const failure = received[0];
+    assert.ok(failure.type === 'error');
+    assert.equal(failure.payload.code, 'invalid_schema');
+    assert.deepEqual(calls, []);
+  });
+});
+
+test('a volume change from a phone that is not signed in is refused', async () => {
+  const calls: unknown[] = [];
+  const controller = volumeController(async (...args) => {
+    calls.push(args);
+    return { ok: true as const, message: 'Done' };
+  });
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-obs-'));
+  const server = createTapBridgeServer({
+    config,
+    dataDir,
+    host: '127.0.0.1',
+    port: 0,
+    disableAutoRefresh: true,
+    quiet: true,
+    obsController: controller as never,
+    masterKeyProvider: { name: 'test', loadOrCreateMasterKey: () => Buffer.alloc(32, 7) }
+  });
+  try {
+    if (!server.wss.address()) {
+      await new Promise<void>((resolve) => server.wss.once('listening', () => resolve()));
+    }
+    const address = server.wss.address();
+    assert.ok(address && typeof address === 'object');
+    const ws = new WebSocket(`ws://127.0.0.1:${address.port}`);
+    await nextMessage(ws, ['auth.challenge']);
+    const reply = nextMessage(ws, ['error']);
+    ws.send(JSON.stringify({ type: 'obs.volume', payload: { input: 'Mic', db: -3 } }));
+    const refused = await reply;
+    assert.ok(refused.type === 'error');
+    assert.equal(refused.payload.code, 'unauthorized');
+    assert.deepEqual(calls, []);
+    ws.close();
+  } finally {
+    await server.close();
+  }
+});
+
+test('a volume change goes through the real controller to OBS, and the next state shows it', async () => {
+  const levels = new Map<string, number>([['Mic', -4.5]]);
+  const obs = await startFakeObs({
+    requireAuth: true,
+    respond: (req) => {
+      const data = req.requestData as { inputName?: string; inputVolumeDb?: number } | undefined;
+      switch (req.requestType) {
+        case 'GetInputList':
+          return { inputs: [{ inputName: 'Mic' }] };
+        case 'GetInputMute':
+          return { inputMuted: false };
+        case 'GetInputVolume':
+          return { inputVolumeDb: levels.get(data?.inputName ?? '') ?? -100 };
+        case 'SetInputVolume':
+          levels.set(data?.inputName ?? '', data?.inputVolumeDb ?? -100);
+          return {};
+        default:
+          return obsReply(req.requestType, req.requestData);
+      }
+    }
+  });
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-obs-'));
+  saveOwnerSettings(path.join(dataDir, OWNER_SETTINGS_FILE_NAME), {
+    obs: { enabled: true, port: obs.port }
+  });
+  const server = createTapBridgeServer({
+    config,
+    dataDir,
+    host: '127.0.0.1',
+    port: 0,
+    disableAutoRefresh: true,
+    quiet: true,
+    masterKeyProvider: { name: 'test', loadOrCreateMasterKey: () => Buffer.alloc(32, 7) }
+  });
+  try {
+    server.secretStore.setSecret(OBS_PASSWORD_KEY, DOC_PASSWORD);
+    if (!server.wss.address()) {
+      await new Promise<void>((resolve) => server.wss.once('listening', () => resolve()));
+    }
+    const address = server.wss.address();
+    assert.ok(address && typeof address === 'object');
+    const { device, credential } = server.registry.createDevice({
+      name: 'OBS Phone',
+      platform: 'android',
+      deviceFingerprint: 'obs-fp'
+    });
+    const ws = new WebSocket(`ws://127.0.0.1:${address.port}`);
+    const challenge = await nextMessage(ws, ['auth.challenge']);
+    assert.ok(challenge.type === 'auth.challenge');
+    const proof = crypto
+      .createHmac('sha256', credential)
+      .update(`${challenge.payload.nonce}|${device.deviceId}|${challenge.payload.spkiPin}`)
+      .digest('hex');
+    const authed = nextMessage(ws, ['auth.success']);
+    ws.send(
+      JSON.stringify({
+        type: 'auth.response',
+        payload: { deviceId: device.deviceId, nonce: challenge.payload.nonce, proof }
+      })
+    );
+    await authed;
+
+    const first = nextMessage(ws, ['obs.state']);
+    ws.send(JSON.stringify({ type: 'obs.state' }));
+    const before = await first;
+    assert.ok(before.type === 'obs.state');
+    assert.deepEqual(before.payload.inputs, [{ name: 'Mic', muted: false, volumeDb: -4.5 }]);
+
+    ws.send(JSON.stringify({ type: 'obs.volume', payload: { input: 'Mic', db: -20 } }));
+    await waitFor(() => levels.get('Mic') === -20, 'OBS to receive the new volume');
+    assert.ok(obs.requests.some((req) => req.requestType === 'SetInputVolume'));
+
+    const second = nextMessage(ws, ['obs.state']);
+    ws.send(JSON.stringify({ type: 'obs.state' }));
+    const after = await second;
+    assert.ok(after.type === 'obs.state');
+    assert.equal(after.payload.inputs[0].volumeDb, -20);
+    ws.close();
+  } finally {
+    await server.close();
+    await obs.close();
+  }
 });

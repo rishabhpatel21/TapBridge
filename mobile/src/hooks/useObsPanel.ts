@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
-import { useAppActive } from './useAppActive';
 import { useConnectionContext } from '../state/ConnectionContext';
-import type { ObsAction } from '../services/obsState';
+import { useAppActive } from './useAppActive';
+import { type ObsAction, hasMixer } from '../services/obsState';
 import {
   INITIAL_OBS_UI,
   OBS_FIRST_ANSWER_WAIT_MS,
@@ -22,7 +22,7 @@ const TICK_MS = 1_000;
  * panel is only mounted while it is visible, so unmounting stops all of it.
  */
 export const useObsPanel = () => {
-  const { controls, status, requestObsState, obsAsksWaitedOut, sendObsAction } =
+  const { controls, status, requestObsState, obsAsksWaitedOut, sendObsAction, sendObsVolume } =
     useConnectionContext();
   const connected = status === 'connected';
   const appActive = useAppActive();
@@ -40,6 +40,10 @@ export const useObsPanel = () => {
   requestRef.current = requestObsState;
   const sendRef = useRef(sendObsAction);
   sendRef.current = sendObsAction;
+  const volumeRef = useRef(sendObsVolume);
+  volumeRef.current = sendObsVolume;
+  const mixerRef = useRef(false);
+  mixerRef.current = controls.obs !== null && controls.obs.available && hasMixer(controls.obs);
 
   /** When the PC's current answer arrived, so a running time can move on between polls. */
   const receivedAt = useMemo(() => Date.now(), [controls.obs]);
@@ -131,7 +135,19 @@ export const useObsPanel = () => {
     [ui]
   );
 
+  /**
+   * Sets an input's level. Nothing is sent unless the PC reported volumes: an older PC drops a
+   * phone after 5 messages it does not know. A failed send shows the usual error line.
+   */
+  const setVolume = useCallback((input: string, db: number): boolean => {
+    if (!mixerRef.current) return false;
+    if (volumeRef.current(input, db)) return true;
+    dispatch({ type: 'error', message: "Couldn't reach your PC. Try again.", now: Date.now() });
+    return false;
+  }, []);
+
   return {
+    setVolume,
     view: deriveObsView(controls.obs, waitedOut),
     ui,
     now,

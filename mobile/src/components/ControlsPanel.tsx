@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -35,6 +35,9 @@ import { MediaProgress } from './MediaProgress';
 
 type PowerAction = 'system.lock' | 'system.sleep';
 
+/** Asks Controls to show a section. A new `nonce` asks again, also when it is already open. */
+export type ControlsRequest = { section: ControlsSection; nonce: number };
+
 const LANDSCAPE_MIN_WIDTH = 640;
 const MEDIA_POLL_INTERVAL_MS = 3000;
 
@@ -44,7 +47,19 @@ const GROUP_OFF_COPY: Record<ControlGroup, string> = {
   power: 'Turned off on this PC. Turn on Lock and sleep in TapBridge settings on your PC.'
 };
 
-export const ControlsPanel = () => {
+type PanelProps = {
+  request?: ControlsRequest | null;
+  /** Called once the request has been applied, so a later normal open starts on Media. */
+  onRequestHandled?: () => void;
+  /** Reports the section on screen, so the screen knows whether the OBS panel is polling. */
+  onSectionChange?: (section: ControlsSection) => void;
+};
+
+export const ControlsPanel = ({
+  request = null,
+  onRequestHandled,
+  onSectionChange
+}: PanelProps) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width } = useWindowDimensions();
@@ -61,7 +76,19 @@ export const ControlsPanel = () => {
     status
   } = useConnectionContext();
   const [pendingPower, setPendingPower] = useState<PowerAction | null>(null);
-  const [section, setSection] = useState<ControlsSection>('media');
+  const [section, setSection] = useState<ControlsSection>(request?.section ?? 'media');
+  const handledRef = useRef(onRequestHandled);
+  handledRef.current = onRequestHandled;
+  useEffect(() => {
+    if (!request) return;
+    setSection(request.section);
+    handledRef.current?.();
+  }, [request]);
+  const sectionChangeRef = useRef(onSectionChange);
+  sectionChangeRef.current = onSectionChange;
+  useEffect(() => {
+    sectionChangeRef.current?.(section);
+  }, [section]);
 
   useEffect(() => {
     if (status === 'connected') requestControls();

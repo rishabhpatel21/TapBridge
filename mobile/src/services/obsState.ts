@@ -9,6 +9,12 @@ export type ObsAction =
 
 export type ObsUnavailableReason = 'disabled' | 'not_running' | 'auth_failed';
 
+/**
+ * `volumeDb` is a level in dB. Null means OBS could not say for this input. Undefined means the
+ * PC did not send the field at all, which is how an older TapBridge on the PC answers.
+ */
+export type ObsInput = { name: string; muted: boolean; volumeDb?: number | null };
+
 export type ObsState = {
   available: boolean;
   /** Why OBS can't be controlled, when `available` is false. */
@@ -17,7 +23,7 @@ export type ObsState = {
   recording: boolean;
   currentScene: string;
   scenes: string[];
-  inputs: { name: string; muted: boolean }[];
+  inputs: ObsInput[];
   /** How long the stream has run, in ms, while it is on. Null when off or not reported. */
   streamMs: number | null;
   recordMs: number | null;
@@ -39,6 +45,10 @@ const isName = (value: unknown): value is string => typeof value === 'string' &&
 const readMs = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
 
+/** A finite level, or null for anything else. The caller decides what a missing field means. */
+const readDb = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
 const readFlag = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null);
 
 /** Reads the PC's OBS state, dropping malformed entries. Null when it is not usable at all. */
@@ -47,7 +57,12 @@ export const parseObsState = (payload: unknown): ObsState | null => {
   const scenes = Array.isArray(payload.scenes) ? payload.scenes.filter(isName) : [];
   const inputs = (Array.isArray(payload.inputs) ? payload.inputs : [])
     .filter((input): input is Record<string, unknown> => isObject(input) && isName(input.name))
-    .map((input) => ({ name: input.name as string, muted: input.muted === true }));
+    .map((input): ObsInput => ({
+      name: input.name as string,
+      muted: input.muted === true,
+      // A missing field stays missing: it tells an older PC from one that could not read it.
+      ...('volumeDb' in input ? { volumeDb: readDb(input.volumeDb) } : {})
+    }));
   return {
     available: payload.available,
     ...(REASONS.includes(payload.reason) ? { reason: payload.reason as ObsUnavailableReason } : {}),
@@ -64,6 +79,13 @@ export const parseObsState = (payload: unknown): ObsState | null => {
     micInput: isName(payload.micInput) ? payload.micInput : null
   };
 };
+
+/**
+ * Whether this PC can set volumes. An older PC sends no volumeDb, and it drops a phone after 5
+ * messages it does not know, so nothing volume related is shown or sent for it.
+ */
+export const hasMixer = (state: ObsState): boolean =>
+  state.inputs.some((input) => input.volumeDb !== undefined);
 
 const OBS_ERROR_PREFIX = 'obs_';
 

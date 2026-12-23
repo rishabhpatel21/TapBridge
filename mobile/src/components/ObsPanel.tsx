@@ -5,7 +5,12 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { useObsPanel } from '../hooks/useObsPanel';
-import type { ObsAction, ObsUnavailableReason } from '../services/obsState';
+import { useAppActive } from '../hooks/useAppActive';
+import { useObsKeepAwake } from '../hooks/useObsKeepAwake';
+import { useObsOptions } from '../hooks/useObsOptions';
+import { useConnectionContext } from '../state/ConnectionContext';
+import { type ObsAction, type ObsUnavailableReason, hasMixer } from '../services/obsState';
+import { allScenesHidden, shouldKeepAwake, visibleScenes } from '../services/obsOptions';
 import {
   UNSUPPORTED_COPY,
   WRONG_PASSWORD_HINT,
@@ -22,6 +27,8 @@ import {
 } from '../services/obsPanel';
 import { NeuView } from './NeuView';
 import { ObsConfirmSheet } from './ObsConfirmSheet';
+import { ObsAudioSheet } from './ObsAudioSheet';
+import { ObsOptionsSheet } from './ObsOptionsSheet';
 
 const BIG_BUTTON_HEIGHT = 76;
 /** Below this width two big buttons stack instead of squeezing side by side. */
@@ -29,10 +36,13 @@ const BIG_MIN_WIDTH = 140;
 const SCENE_HEIGHT = 44;
 const TILE_HEIGHT = 68;
 const STATUS_HEIGHT = 60;
+const OPTIONS_BUTTON_SIZE = 44;
+const ALL_HIDDEN_TEXT = 'All scenes are hidden on this phone.';
 const PILL_HEIGHT = 48;
 const PILL_BADGE_SIZE = 28;
 const DOT_SIZE = 10;
 const PENDING_OPACITY = 0.6;
+const TILE_MIN_FONT_SCALE = 0.75;
 const DISABLED_OPACITY = 0.45;
 const REPLAY_HINT = 'Start the replay buffer in OBS to save replays.';
 
@@ -48,6 +58,27 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
   const panel = useObsPanel();
   const { view, ui, now, act } = panel;
   const live = view.kind === 'live' ? view.state : null;
+  const { activePc } = useConnectionContext();
+  const appActive = useAppActive();
+  const obsOptions = useObsOptions(activePc?.pcId);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+
+  // The screen stays on while this panel is open, the app is in front and the option is on.
+  useObsKeepAwake(
+    shouldKeepAwake({ panelOpen: true, appActive, enabled: obsOptions.options.keepScreenOn })
+  );
+
+  // The sheets belong to a live OBS: close them when the connection drops or OBS stops, or when
+  // the PC turns out not to have a mixer, so no hidden layer is left over the screen.
+  const isLive = live !== null;
+  const mixerAvailable = live !== null && hasMixer(live);
+  useEffect(() => {
+    if (!panel.connected || !isLive) {
+      setAudioOpen(false);
+      setOptionsOpen(false);
+    } else if (!mixerAvailable) setAudioOpen(false);
+  }, [panel.connected, isLive, mixerAvailable]);
 
   /** Whether the stream was on when the sheet opened, or null while it is closed. */
   const [confirming, setConfirming] = useState<boolean | null>(null);
@@ -187,6 +218,16 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
           {state.currentScene ? `Connected · Scene: ${state.currentScene}` : 'Connected'}
         </Text>
       </View>
+      <NeuView radius={OPTIONS_BUTTON_SIZE / 2}>
+        <Pressable
+          style={styles.optionsButton}
+          onPress={() => setOptionsOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="OBS options"
+        >
+          <Ionicons name="options-outline" size={18} color={colors.textPrimary} />
+        </Pressable>
+      </NeuView>
     </NeuView>
   );
 
@@ -262,12 +303,28 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
     </View>
   );
 
+  const shownScenes = visibleScenes(state.scenes, obsOptions.hidden, state.currentScene);
+  const everySceneHidden = allScenesHidden(state.scenes, shownScenes);
+
   const scenes =
     state.scenes.length > 0 ? (
       <View style={styles.section}>
         <Text style={styles.sectionLabel}>SCENES</Text>
+        {everySceneHidden ? (
+          <View style={styles.allHidden}>
+            <Text style={styles.caption}>{ALL_HIDDEN_TEXT}</Text>
+            <Pressable
+              style={styles.showScenes}
+              onPress={() => setOptionsOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Show scenes"
+            >
+              <Text style={styles.showScenesText}>Show scenes</Text>
+            </Pressable>
+          </View>
+        ) : null}
         <View style={styles.grid}>
-          {state.scenes.map((scene) => {
+          {shownScenes.map((scene) => {
             const current = scene === state.currentScene;
             const pending = busy('scene.set') && ui.pending['scene.set']?.target === scene;
             const blocked = busy('scene.set');
@@ -310,8 +367,12 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
   const replayReady = state.replayBuffer === true;
   const camOn = state.virtualCam === true;
 
+  const mixer = hasMixer(state);
+
   const tile = (props: {
-    action: ObsAction;
+    /** Without an action the tile only opens something on the phone. */
+    action?: ObsAction;
+    onPress?: () => void;
     target?: string;
     icon: (color: string) => React.ReactNode;
     text: string;
@@ -320,7 +381,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
     on: boolean;
     disabled: boolean;
   }) => {
-    const pending = busy(props.action);
+    const pending = props.action ? busy(props.action) : false;
     const blocked = props.disabled || pending;
     const fg = props.on ? colors.onAccent : colors.textPrimary;
     return (
@@ -335,8 +396,8 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
         ]}
       >
         <Pressable
-          style={styles.tile}
-          onPress={() => press(props.action, props.target)}
+          style={[styles.tile, mixer && styles.tileCompact]}
+          onPress={() => (props.action ? press(props.action, props.target) : props.onPress?.())}
           disabled={blocked}
           accessibilityRole="button"
           accessibilityLabel={props.label}
@@ -344,7 +405,12 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
           accessibilityState={{ selected: props.on, busy: pending, disabled: blocked }}
         >
           {props.icon(fg)}
-          <Text style={[styles.tileText, { color: fg }]} numberOfLines={1}>
+          <Text
+            style={[styles.tileText, mixer && styles.tileTextCompact, { color: fg }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={TILE_MIN_FONT_SCALE}
+          >
             {props.text}
           </Text>
         </Pressable>
@@ -354,7 +420,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
 
   const tiles = (
     <View style={styles.section}>
-      <View style={styles.row}>
+      <View style={mixer ? styles.tileRow : styles.row}>
         {tile({
           action: 'mic.toggle',
           target: mic?.name,
@@ -365,6 +431,16 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
           on: micOn,
           disabled: mic === null
         })}
+        {mixer
+          ? tile({
+              onPress: () => setAudioOpen(true),
+              icon: (color) => <Ionicons name="volume-high" size={22} color={color} />,
+              text: 'Audio',
+              label: 'Audio mixer',
+              on: false,
+              disabled: false
+            })
+          : null}
         {tile({
           action: 'replay.save',
           icon: (color) => <MaterialCommunityIcons name="restore" size={22} color={color} />,
@@ -390,11 +466,33 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
   );
 
   const sheet = (
-    <ObsConfirmSheet
-      copy={confirming === null ? null : streamConfirmCopy(state)}
-      onCancel={() => setConfirming(null)}
-      onConfirm={confirmStream}
-    />
+    <>
+      <ObsConfirmSheet
+        copy={confirming === null ? null : streamConfirmCopy(state)}
+        onCancel={() => setConfirming(null)}
+        onConfirm={confirmStream}
+      />
+      {mixer ? (
+        <ObsAudioSheet
+          visible={audioOpen}
+          state={live}
+          muteBusy={busy('mic.toggle')}
+          error={ui.notice?.kind === 'error' ? ui.notice.text : null}
+          onClose={() => setAudioOpen(false)}
+          onMute={(input) => act('mic.toggle', input)}
+          onVolume={panel.setVolume}
+        />
+      ) : null}
+      <ObsOptionsSheet
+        visible={optionsOpen}
+        scenes={live ? live.scenes : null}
+        hidden={obsOptions.hidden}
+        keepScreenOn={obsOptions.options.keepScreenOn}
+        onClose={() => setOptionsOpen(false)}
+        onKeepScreenOn={obsOptions.setKeepScreenOn}
+        onSceneHidden={obsOptions.setSceneHidden}
+      />
+    </>
   );
 
   if (landscape) {
@@ -439,6 +537,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     root: { gap: spacing.lg },
     halfWidth: { width: '50%' },
     row: { flexDirection: 'row', gap: spacing.md },
+    tileRow: { flexDirection: 'row', gap: spacing.xs },
     bigRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
     columns: { flexDirection: 'row', gap: spacing.lg },
     column: { flex: 1, gap: spacing.lg },
@@ -515,7 +614,25 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       gap: spacing.xs,
       paddingHorizontal: spacing.xs
     },
-    tileText: { ...typography.label },
+    // Four tiles share the width, so their text gets a little smaller to fit at 360dp.
+    tileCompact: { paddingHorizontal: 2 },
+    tileTextCompact: { fontSize: 11 },
+    tileText: { ...typography.label, letterSpacing: 0, textAlign: 'center' },
+    optionsButton: {
+      width: OPTIONS_BUTTON_SIZE,
+      height: OPTIONS_BUTTON_SIZE,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
+    allHidden: { gap: spacing.sm, alignItems: 'flex-start' },
+    showScenes: {
+      minHeight: 44,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.lg,
+      borderRadius: radius.pill,
+      backgroundColor: colors.accent
+    },
+    showScenesText: { ...typography.subtitle, color: colors.onAccent },
     unavailable: { alignItems: 'center', gap: spacing.md, padding: spacing.lg },
     unavailableRow: { flexDirection: 'row', alignItems: 'center' },
     well: { width: WELL_SIZE, height: WELL_SIZE, alignItems: 'center', justifyContent: 'center' },

@@ -84,3 +84,10 @@ const systemActions_1 = require("../src/services/systemActions");
     strict_1.default.equal(sleep.confirmLabel, 'Sleep PC');
     strict_1.default.match(sleep.body, /^This PC will go to sleep/);
 });
+(0, node_test_1.default)('a slider position can be turned into a finer scale than 100', () => {
+    strict_1.default.equal((0, volumeSlider_1.levelFromPosition)(100, 200, 1000), 500);
+    strict_1.default.equal((0, volumeSlider_1.levelFromPosition)(200, 200, 1000), 1000);
+    strict_1.default.equal((0, volumeSlider_1.levelFromPosition)(-5, 200, 1000), 0);
+    strict_1.default.equal((0, volumeSlider_1.levelFromPosition)(1, 3, 1000), 333);
+    strict_1.default.equal((0, volumeSlider_1.levelFromPosition)(100, 200), 50);
+});

@@ -76,6 +76,8 @@ type ConnectionContextValue = {
   /** True once an ask on this connection has waited its full time with no answer. */
   obsAsksWaitedOut: () => boolean;
   sendObsAction: (action: ObsAction, target?: string) => boolean;
+  /** Sets an OBS input's level in dB. Only send it when the PC reported `volumeDb`. */
+  sendObsVolume: (input: string, db: number) => boolean;
   apps: AppEntry[];
   appsLoading: boolean;
   iconsLoading: boolean;
@@ -454,6 +456,11 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     [send]
   );
 
+  const sendObsVolume = useCallback(
+    (input: string, db: number) => send({ type: 'obs.volume', payload: { input, db } }),
+    [send]
+  );
+
   const connect = useCallback(() => {
     setIsRevoked(false);
     wsConnect();
@@ -597,6 +604,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       requestObsState,
       obsAsksWaitedOut,
       sendObsAction,
+      sendObsVolume,
       apps,
       appsLoading,
       iconsLoading,
@@ -639,6 +647,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       requestObsState,
       obsAsksWaitedOut,
       sendObsAction,
+      sendObsVolume,
       apps,
       appsLoading,
       iconsLoading,
