@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { StatusVariant } from '../components/StatusPill';
 import { hmacSha256Hex } from '../services/cryptoHmac';
 import { isInsecureDevWsAllowed, isValidSpkiPin } from '../services/qrParser';
-import { reconnectDelayMs, shouldResumeOnForeground } from '../services/reconnectPolicy';
+import { nextReconnectDelayMs, shouldResumeOnForeground } from '../services/reconnectPolicy';
 import { secureCredentialStore } from '../services/secureCredentialStore';
 import {
   createSecureWebSocketClient,
@@ -72,6 +72,8 @@ export const useWebSocketClient = ({
 
   const reconnectAttemptRef = useRef(0);
   const shouldReconnectRef = useRef(false);
+  /** Automatic retries ran out. Reopening the app may try again; nothing else does. */
+  const gaveUpRef = useRef(false);
   const authenticatedRef = useRef(false);
   const connectionGenRef = useRef(0);
 
@@ -139,6 +141,7 @@ export const useWebSocketClient = ({
   const disconnect = useCallback(() => {
     connectionGenRef.current += 1;
     shouldReconnectRef.current = false;
+    gaveUpRef.current = false;
     reconnectAttemptRef.current = 0;
     clearTimers();
     closeActiveClient('manual_disconnect');
@@ -163,6 +166,7 @@ export const useWebSocketClient = ({
       clearTimers();
       closeActiveClient('reconnect_reset');
       shouldReconnectRef.current = true;
+      gaveUpRef.current = false;
       setError(null);
       setTlsErrorCode(null);
 
@@ -239,7 +243,17 @@ export const useWebSocketClient = ({
       const scheduleReconnect = () => {
         if (!shouldReconnectRef.current || gen !== connectionGenRef.current) return;
         const attempt = reconnectAttemptRef.current;
-        const delay = reconnectDelayMs(attempt);
+        const delay = nextReconnectDelayMs(attempt);
+        if (delay === null) {
+          shouldReconnectRef.current = false;
+          gaveUpRef.current = true;
+          setStatus('error');
+          setConnectionPhase('error');
+          setError(
+            `Could not reach ${pc.pcName}. Check that the PC is awake, TapBridge is open on it, and both devices are on the same Wi-Fi.`
+          );
+          return;
+        }
         reconnectAttemptRef.current = attempt + 1;
         setStatus('connecting');
         setConnectionPhase('reconnecting');
@@ -436,7 +450,7 @@ export const useWebSocketClient = ({
       const resume = shouldResumeOnForeground({
         appState: nextAppState,
         previousAppState,
-        wantsConnection: shouldReconnectRef.current,
+        wantsConnection: shouldReconnectRef.current || gaveUpRef.current,
         authenticated: authenticatedRef.current
       });
       previousAppState = nextAppState;
@@ -451,6 +465,7 @@ export const useWebSocketClient = ({
 
   useEffect(() => {
     if (autoConnect && targetPc) {
+      reconnectAttemptRef.current = 0;
       void openConnection(targetPc);
     } else if (!targetPc) {
       disconnect();
@@ -458,6 +473,7 @@ export const useWebSocketClient = ({
     return () => {
       connectionGenRef.current += 1;
       shouldReconnectRef.current = false;
+      gaveUpRef.current = false;
       clearTimers();
       closeActiveClient('unmount');
     };
