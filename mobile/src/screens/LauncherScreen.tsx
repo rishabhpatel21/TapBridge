@@ -11,6 +11,7 @@ import { AppPickerModal } from '../components/AppPickerModal';
 import { SkeletonGrid } from '../components/SkeletonGrid';
 import { StateView } from '../components/StateView';
 import Animated from 'react-native-reanimated';
+import { SlideBanner } from '../components/SlideBanner';
 import { StatusDot } from '../components/StatusDot';
 import { TabLabel } from '../components/TabLabel';
 import { useSlidingPill } from '../hooks/useSlidingPill';
@@ -625,40 +626,42 @@ const LauncherScreen = ({ navigation }: Props) => {
         </Pressable>
       </View>
 
-      {isRevoked ? (
-        <View
-          style={[
-            styles.disconnectedBanner,
-            { borderColor: colors.danger, backgroundColor: 'rgba(255, 107, 107, 0.14)' }
-          ]}
-        >
-          <Text style={styles.disconnectedText}>
-            Access revoked by PC owner. Pair this device again to reconnect.
-          </Text>
-          <Text style={styles.disconnectedLink} onPress={() => navigation.replace('Connection')}>
-            Pair again
-          </Text>
-        </View>
-      ) : status !== 'connected' ? (
-        <View style={styles.disconnectedBanner}>
-          <Text style={styles.disconnectedText}>
-            {status === 'connecting'
-              ? 'Authenticating with PC...'
-              : 'You are offline. Showing last saved apps.'}
-          </Text>
-          <Text style={styles.disconnectedLink} onPress={connect}>
-            Reconnect
-          </Text>
-        </View>
-      ) : null}
+      <SlideBanner visible={isRevoked || status !== 'connected'}>
+        {isRevoked ? (
+          <View
+            style={[
+              styles.disconnectedBanner,
+              { borderColor: colors.danger, backgroundColor: 'rgba(255, 107, 107, 0.14)' }
+            ]}
+          >
+            <Text style={styles.disconnectedText}>
+              Access revoked by PC owner. Pair this device again to reconnect.
+            </Text>
+            <Text style={styles.disconnectedLink} onPress={() => navigation.replace('Connection')}>
+              Pair again
+            </Text>
+          </View>
+        ) : status !== 'connected' ? (
+          <View style={styles.disconnectedBanner}>
+            <Text style={styles.disconnectedText}>
+              {status === 'connecting'
+                ? 'Authenticating with PC...'
+                : 'You are offline. Showing last saved apps.'}
+            </Text>
+            <Text style={styles.disconnectedLink} onPress={connect}>
+              Reconnect
+            </Text>
+          </View>
+        ) : null}
+      </SlideBanner>
 
-      {(actionNotice || lastLaunchStatus?.outcome === 'failed') && (
+      <SlideBanner visible={Boolean(actionNotice) || lastLaunchStatus?.outcome === 'failed'}>
         <View style={[styles.disconnectedBanner, { borderColor: colors.danger }]}>
           <Text style={styles.disconnectedText}>
             {actionNotice ?? lastLaunchStatus?.message ?? 'Launch failed.'}
           </Text>
         </View>
-      )}
+      </SlideBanner>
 
       {stateView ? (
         stateView
