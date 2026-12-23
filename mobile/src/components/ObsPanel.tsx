@@ -22,6 +22,8 @@ import { NeuView } from './NeuView';
 import { ObsConfirmSheet } from './ObsConfirmSheet';
 
 const BIG_BUTTON_HEIGHT = 76;
+/** Below this width two big buttons stack instead of squeezing side by side. */
+const BIG_MIN_WIDTH = 140;
 const SCENE_HEIGHT = 44;
 const TILE_HEIGHT = 68;
 const STATUS_HEIGHT = 60;
@@ -103,10 +105,15 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
             <MaterialCommunityIcons name="power-plug-off" size={28} color={colors.accentStrong} />
           </NeuView>
           <View style={[styles.unavailableText, landscape && styles.unavailableTextRow]}>
-            <Text style={styles.unavailableTitle} accessibilityRole="header">
+            <Text
+              style={[styles.unavailableTitle, landscape && styles.leftAligned]}
+              accessibilityRole="header"
+            >
               {copy.title}
             </Text>
-            <Text style={styles.unavailableBody}>{copy.body}</Text>
+            <Text style={[styles.unavailableBody, landscape && styles.leftAligned]}>
+              {copy.body}
+            </Text>
             <Pressable
               style={[styles.retry, panel.retrying && { opacity: PENDING_OPACITY }]}
               onPress={panel.tryAgain}
@@ -118,7 +125,9 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
               <Text style={styles.retryText}>Try again</Text>
             </Pressable>
             {reason === 'not_running' ? (
-              <Text style={styles.hint}>{WRONG_PASSWORD_HINT}</Text>
+              <Text style={[styles.hint, landscape && styles.leftAligned]}>
+                {WRONG_PASSWORD_HINT}
+              </Text>
             ) : null}
           </View>
         </NeuView>
@@ -197,7 +206,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
   };
 
   const bigButtons = (
-    <View style={landscape ? styles.stack : styles.row}>
+    <View style={styles.bigRow}>
       {bigButton({
         action: 'stream.toggle',
         on: state.streaming,
@@ -272,7 +281,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
   const tile = (props: {
     action: ObsAction;
     target?: string;
-    icon: React.ComponentProps<typeof Ionicons>['name'];
+    icon: (color: string) => React.ReactNode;
     text: string;
     label: string;
     value?: string;
@@ -302,7 +311,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
           accessibilityValue={props.value ? { text: props.value } : undefined}
           accessibilityState={{ selected: props.on, busy: pending, disabled: blocked }}
         >
-          <Ionicons name={props.icon} size={22} color={fg} />
+          {props.icon(fg)}
           <Text style={[styles.tileText, { color: fg }]} numberOfLines={1}>
             {props.text}
           </Text>
@@ -317,7 +326,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
         {tile({
           action: 'mic.toggle',
           target: mic?.name,
-          icon: micOn ? 'mic' : 'mic-off',
+          icon: (color) => <Ionicons name={micOn ? 'mic' : 'mic-off'} size={22} color={color} />,
           text: mic ? (micOn ? 'Mic · On' : 'Mic · Muted') : 'No mic',
           label: 'Microphone',
           value: mic ? (micOn ? 'On' : 'Muted') : 'No microphone',
@@ -326,7 +335,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
         })}
         {tile({
           action: 'replay.save',
-          icon: 'save',
+          icon: (color) => <MaterialCommunityIcons name="restore" size={22} color={color} />,
           text: 'Save replay',
           label: 'Save replay',
           on: false,
@@ -334,7 +343,9 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
         })}
         {tile({
           action: 'virtualcam.toggle',
-          icon: camOn ? 'videocam' : 'videocam-off',
+          icon: (color) => (
+            <Ionicons name={camOn ? 'videocam' : 'videocam-off'} size={22} color={color} />
+          ),
           text: state.virtualCam === null ? 'Camera' : camOn ? 'Camera · On' : 'Camera · Off',
           label: 'Virtual camera',
           value: state.virtualCam === null ? 'Unavailable' : camOn ? 'On' : 'Off',
@@ -394,7 +405,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     root: { gap: spacing.lg },
     halfWidth: { width: '50%' },
     row: { flexDirection: 'row', gap: spacing.md },
-    stack: { gap: spacing.md },
+    bigRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
     columns: { flexDirection: 'row', gap: spacing.lg },
     column: { flex: 1, gap: spacing.lg },
     section: { gap: spacing.sm },
@@ -416,7 +427,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     dot: { width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_SIZE / 2 },
     statusText: { flex: 1, gap: 2 },
     statusTitle: { ...typography.subtitle, color: colors.textPrimary },
-    bigWrap: { flex: 1 },
+    bigWrap: { flexGrow: 1, flexBasis: BIG_MIN_WIDTH, minWidth: BIG_MIN_WIDTH },
     bigSurface: { alignSelf: 'stretch' },
     onSurface: { backgroundColor: colors.accent },
     pending: { opacity: PENDING_OPACITY },
@@ -439,8 +450,13 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     sceneWrap: { width: '48.5%' },
     sceneSurface: { alignSelf: 'stretch' },
-    scene: { minHeight: SCENE_HEIGHT, justifyContent: 'center', paddingHorizontal: spacing.md },
-    sceneText: { ...typography.label, color: colors.textPrimary },
+    scene: {
+      minHeight: SCENE_HEIGHT,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.md
+    },
+    sceneText: { ...typography.label, color: colors.textPrimary, textAlign: 'center' },
     tileWrap: { flex: 1 },
     tileSurface: { alignSelf: 'stretch' },
     tile: {
@@ -456,8 +472,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     well: { width: WELL_SIZE, height: WELL_SIZE, alignItems: 'center', justifyContent: 'center' },
     unavailableText: { alignItems: 'center', gap: spacing.sm },
     unavailableTextRow: { flex: 1, alignItems: 'flex-start' },
-    unavailableTitle: { ...typography.title, color: colors.textPrimary },
-    unavailableBody: { ...typography.body, color: colors.textSecondary },
+    leftAligned: { textAlign: 'left' },
+    unavailableTitle: { ...typography.title, color: colors.textPrimary, textAlign: 'center' },
+    unavailableBody: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
     retry: {
       minHeight: 44,
       alignItems: 'center',
@@ -467,5 +484,5 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: colors.accent
     },
     retryText: { ...typography.subtitle, color: colors.onAccent },
-    hint: { ...typography.caption, color: colors.textSecondary }
+    hint: { ...typography.caption, color: colors.textSecondary, textAlign: 'center' }
   });

@@ -93,7 +93,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     title: { ...typography.title, color: colors.textPrimary, textAlign: 'center' },
     body: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
-    buttons: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+    buttons: { alignSelf: 'stretch', flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
     btn: {
       flex: 1,
       minHeight: 44,

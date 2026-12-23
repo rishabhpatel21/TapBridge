@@ -199,3 +199,59 @@ const state = (over = {}) => ({
     strict_1.default.equal((0, obsPanel_1.shouldRefreshAfterError)('obs_failed'), false);
     strict_1.default.equal((0, obsPanel_1.shouldRefreshAfterError)(undefined), false);
 });
+(0, node_test_1.default)('an automatic ask is only sent while none is unanswered', () => {
+    const first = (0, obsPanel_1.decideObsAsk)(obsPanel_1.INITIAL_OBS_ASKS, 'auto', 1_000);
+    strict_1.default.equal(first.send, true);
+    // Five panel opens in a row on an old PC: only the first reaches it.
+    let tracker = first.tracker;
+    for (let i = 0; i < 4; i += 1) {
+        const next = (0, obsPanel_1.decideObsAsk)(tracker, 'auto', 2_000 + i);
+        strict_1.default.equal(next.send, false);
+        tracker = next.tracker;
+    }
+    strict_1.default.equal(tracker.unanswered, 1);
+});
+(0, node_test_1.default)('Try again sends at most two more asks per connection, then nothing', () => {
+    let tracker = (0, obsPanel_1.decideObsAsk)(obsPanel_1.INITIAL_OBS_ASKS, 'auto', 0).tracker;
+    let sent = 0;
+    for (let i = 0; i < 6; i += 1) {
+        const next = (0, obsPanel_1.decideObsAsk)(tracker, 'retry', 10_000 + i);
+        if (next.send)
+            sent += 1;
+        tracker = next.tracker;
+    }
+    strict_1.default.equal(sent, obsPanel_1.OBS_MAX_RETRIES_PER_CONNECTION);
+    strict_1.default.ok(tracker.unanswered < 5, 'stays under the old PC limit of 5');
+});
+(0, node_test_1.default)('a PC that never answers never gets 5 asks, across opens and retries', () => {
+    let tracker = obsPanel_1.INITIAL_OBS_ASKS;
+    let sent = 0;
+    const kinds = ['auto', 'auto', 'retry', 'auto', 'auto', 'retry', 'retry', 'auto'];
+    kinds.forEach((kind, i) => {
+        const next = (0, obsPanel_1.decideObsAsk)(tracker, kind, i * 100);
+        if (next.send)
+            sent += 1;
+        tracker = next.tracker;
+    });
+    strict_1.default.equal(sent, 3);
+});
+(0, node_test_1.default)('an answer or a disconnect starts the asking over', () => {
+    let tracker = (0, obsPanel_1.decideObsAsk)(obsPanel_1.INITIAL_OBS_ASKS, 'auto', 0).tracker;
+    tracker = (0, obsPanel_1.decideObsAsk)(tracker, 'retry', 1).tracker;
+    tracker = (0, obsPanel_1.decideObsAsk)(tracker, 'retry', 2).tracker;
+    strict_1.default.equal((0, obsPanel_1.decideObsAsk)(tracker, 'retry', 3).send, false);
+    const fresh = (0, obsPanel_1.resetObsAsks)();
+    strict_1.default.deepEqual(fresh, obsPanel_1.INITIAL_OBS_ASKS);
+    strict_1.default.equal((0, obsPanel_1.decideObsAsk)(fresh, 'auto', 4).send, true);
+    strict_1.default.equal((0, obsPanel_1.decideObsAsk)(fresh, 'retry', 4).send, true);
+});
+(0, node_test_1.default)('an ask that waited five seconds unanswered means the PC is too old', () => {
+    const tracker = (0, obsPanel_1.decideObsAsk)(obsPanel_1.INITIAL_OBS_ASKS, 'auto', 1_000).tracker;
+    strict_1.default.equal((0, obsPanel_1.hasWaitedOutObsAsk)(obsPanel_1.INITIAL_OBS_ASKS, 99_000), false);
+    strict_1.default.equal((0, obsPanel_1.hasWaitedOutObsAsk)(tracker, 1_000 + obsPanel_1.OBS_FIRST_ANSWER_WAIT_MS - 1), false);
+    strict_1.default.equal((0, obsPanel_1.hasWaitedOutObsAsk)(tracker, 1_000 + obsPanel_1.OBS_FIRST_ANSWER_WAIT_MS), true);
+    // The wait counts from the first unanswered ask, not from later ones.
+    const later = (0, obsPanel_1.decideObsAsk)(tracker, 'retry', 4_000).tracker;
+    strict_1.default.equal((0, obsPanel_1.hasWaitedOutObsAsk)(later, 1_000 + obsPanel_1.OBS_FIRST_ANSWER_WAIT_MS), true);
+    strict_1.default.equal((0, obsPanel_1.hasWaitedOutObsAsk)((0, obsPanel_1.resetObsAsks)(), 99_000), false);
+});

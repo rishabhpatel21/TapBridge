@@ -1,10 +1,12 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.shouldRefreshAfterError = exports.obsUiReducer = exports.isPending = exports.canTap = exports.REPLAY_SAVED_TEXT = exports.INITIAL_OBS_UI = exports.shouldCloseConfirm = exports.deriveObsView = exports.shouldPollObs = exports.micOf = exports.runningMs = exports.formatDuration = exports.UNSUPPORTED_COPY = exports.WRONG_PASSWORD_HINT = exports.describeObsReason = exports.streamConfirmCopy = exports.needsConfirm = exports.OBS_NOTICE_MS = exports.OBS_PENDING_TIMEOUT_MS = exports.OBS_FIRST_ANSWER_WAIT_MS = exports.OBS_POLL_INTERVAL_MS = void 0;
+exports.hasWaitedOutObsAsk = exports.resetObsAsks = exports.decideObsAsk = exports.INITIAL_OBS_ASKS = exports.shouldRefreshAfterError = exports.obsUiReducer = exports.isPending = exports.canTap = exports.REPLAY_SAVED_TEXT = exports.INITIAL_OBS_UI = exports.shouldCloseConfirm = exports.deriveObsView = exports.shouldPollObs = exports.micOf = exports.runningMs = exports.formatDuration = exports.UNSUPPORTED_COPY = exports.WRONG_PASSWORD_HINT = exports.describeObsReason = exports.streamConfirmCopy = exports.needsConfirm = exports.OBS_NOTICE_MS = exports.OBS_PENDING_TIMEOUT_MS = exports.OBS_MAX_RETRIES_PER_CONNECTION = exports.OBS_FIRST_ANSWER_WAIT_MS = exports.OBS_POLL_INTERVAL_MS = void 0;
 /** Logic behind the OBS panel on the phone. No React in here, so it can be tested directly. */
 exports.OBS_POLL_INTERVAL_MS = 3_000;
 /** How long to wait for the PC's first OBS answer before calling its TapBridge too old. */
 exports.OBS_FIRST_ANSWER_WAIT_MS = 5_000;
+/** An older PC closes the connection after 5 invalid messages, so asks stay well under it. */
+exports.OBS_MAX_RETRIES_PER_CONNECTION = 2;
 exports.OBS_PENDING_TIMEOUT_MS = 8_000;
 exports.OBS_NOTICE_MS = 5_000;
 const MS_PER_SECOND = 1_000;
@@ -153,3 +155,28 @@ exports.obsUiReducer = obsUiReducer;
 /** After a request OBS never confirmed, the screen can't know what happened: look again. */
 const shouldRefreshAfterError = (code) => code === 'obs_unconfirmed';
 exports.shouldRefreshAfterError = shouldRefreshAfterError;
+exports.INITIAL_OBS_ASKS = {
+    unanswered: 0,
+    retries: 0,
+    firstUnansweredAt: null
+};
+const decideObsAsk = (tracker, kind, now) => {
+    const allowed = kind === 'auto' ? tracker.unanswered === 0 : tracker.retries < exports.OBS_MAX_RETRIES_PER_CONNECTION;
+    if (!allowed)
+        return { send: false, tracker };
+    return {
+        send: true,
+        tracker: {
+            unanswered: tracker.unanswered + 1,
+            retries: tracker.retries + (kind === 'retry' ? 1 : 0),
+            firstUnansweredAt: tracker.firstUnansweredAt ?? now
+        }
+    };
+};
+exports.decideObsAsk = decideObsAsk;
+/** Any obs.state answer, or a disconnect, starts the count again. */
+const resetObsAsks = () => exports.INITIAL_OBS_ASKS;
+exports.resetObsAsks = resetObsAsks;
+/** An ask has waited the full first-answer time with no reply: the PC is too old for OBS. */
+const hasWaitedOutObsAsk = (tracker, now) => tracker.firstUnansweredAt !== null && now - tracker.firstUnansweredAt >= exports.OBS_FIRST_ANSWER_WAIT_MS;
+exports.hasWaitedOutObsAsk = hasWaitedOutObsAsk;

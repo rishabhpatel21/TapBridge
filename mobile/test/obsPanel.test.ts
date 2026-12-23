@@ -2,17 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ObsState } from '../src/services/obsState';
 import {
+  INITIAL_OBS_ASKS,
   INITIAL_OBS_UI,
+  OBS_FIRST_ANSWER_WAIT_MS,
+  OBS_MAX_RETRIES_PER_CONNECTION,
   OBS_NOTICE_MS,
   OBS_PENDING_TIMEOUT_MS,
   UNSUPPORTED_COPY,
   canTap,
+  decideObsAsk,
   deriveObsView,
   describeObsReason,
   formatDuration,
+  hasWaitedOutObsAsk,
   micOf,
   needsConfirm,
   obsUiReducer,
+  resetObsAsks,
   runningMs,
   shouldCloseConfirm,
   shouldPollObs,
@@ -235,4 +241,63 @@ test('only an unconfirmed action asks for a fresh state', () => {
   assert.equal(shouldRefreshAfterError('obs_unconfirmed'), true);
   assert.equal(shouldRefreshAfterError('obs_failed'), false);
   assert.equal(shouldRefreshAfterError(undefined), false);
+});
+
+test('an automatic ask is only sent while none is unanswered', () => {
+  const first = decideObsAsk(INITIAL_OBS_ASKS, 'auto', 1_000);
+  assert.equal(first.send, true);
+  // Five panel opens in a row on an old PC: only the first reaches it.
+  let tracker = first.tracker;
+  for (let i = 0; i < 4; i += 1) {
+    const next = decideObsAsk(tracker, 'auto', 2_000 + i);
+    assert.equal(next.send, false);
+    tracker = next.tracker;
+  }
+  assert.equal(tracker.unanswered, 1);
+});
+
+test('Try again sends at most two more asks per connection, then nothing', () => {
+  let tracker = decideObsAsk(INITIAL_OBS_ASKS, 'auto', 0).tracker;
+  let sent = 0;
+  for (let i = 0; i < 6; i += 1) {
+    const next = decideObsAsk(tracker, 'retry', 10_000 + i);
+    if (next.send) sent += 1;
+    tracker = next.tracker;
+  }
+  assert.equal(sent, OBS_MAX_RETRIES_PER_CONNECTION);
+  assert.ok(tracker.unanswered < 5, 'stays under the old PC limit of 5');
+});
+
+test('a PC that never answers never gets 5 asks, across opens and retries', () => {
+  let tracker = INITIAL_OBS_ASKS;
+  let sent = 0;
+  const kinds = ['auto', 'auto', 'retry', 'auto', 'auto', 'retry', 'retry', 'auto'] as const;
+  kinds.forEach((kind, i) => {
+    const next = decideObsAsk(tracker, kind, i * 100);
+    if (next.send) sent += 1;
+    tracker = next.tracker;
+  });
+  assert.equal(sent, 3);
+});
+
+test('an answer or a disconnect starts the asking over', () => {
+  let tracker = decideObsAsk(INITIAL_OBS_ASKS, 'auto', 0).tracker;
+  tracker = decideObsAsk(tracker, 'retry', 1).tracker;
+  tracker = decideObsAsk(tracker, 'retry', 2).tracker;
+  assert.equal(decideObsAsk(tracker, 'retry', 3).send, false);
+  const fresh = resetObsAsks();
+  assert.deepEqual(fresh, INITIAL_OBS_ASKS);
+  assert.equal(decideObsAsk(fresh, 'auto', 4).send, true);
+  assert.equal(decideObsAsk(fresh, 'retry', 4).send, true);
+});
+
+test('an ask that waited five seconds unanswered means the PC is too old', () => {
+  const tracker = decideObsAsk(INITIAL_OBS_ASKS, 'auto', 1_000).tracker;
+  assert.equal(hasWaitedOutObsAsk(INITIAL_OBS_ASKS, 99_000), false);
+  assert.equal(hasWaitedOutObsAsk(tracker, 1_000 + OBS_FIRST_ANSWER_WAIT_MS - 1), false);
+  assert.equal(hasWaitedOutObsAsk(tracker, 1_000 + OBS_FIRST_ANSWER_WAIT_MS), true);
+  // The wait counts from the first unanswered ask, not from later ones.
+  const later = decideObsAsk(tracker, 'retry', 4_000).tracker;
+  assert.equal(hasWaitedOutObsAsk(later, 1_000 + OBS_FIRST_ANSWER_WAIT_MS), true);
+  assert.equal(hasWaitedOutObsAsk(resetObsAsks(), 99_000), false);
 });

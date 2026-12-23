@@ -4,6 +4,8 @@ import type { ObsAction, ObsState, ObsUnavailableReason } from './obsState';
 export const OBS_POLL_INTERVAL_MS = 3_000;
 /** How long to wait for the PC's first OBS answer before calling its TapBridge too old. */
 export const OBS_FIRST_ANSWER_WAIT_MS = 5_000;
+/** An older PC closes the connection after 5 invalid messages, so asks stay well under it. */
+export const OBS_MAX_RETRIES_PER_CONNECTION = 2;
 export const OBS_PENDING_TIMEOUT_MS = 8_000;
 export const OBS_NOTICE_MS = 5_000;
 
@@ -194,3 +196,48 @@ export const obsUiReducer = (ui: ObsUiState, event: ObsUiEvent): ObsUiState => {
 /** After a request OBS never confirmed, the screen can't know what happened: look again. */
 export const shouldRefreshAfterError = (code: string | undefined): boolean =>
   code === 'obs_unconfirmed';
+
+/**
+ * How many obs.state asks this connection has sent without any answer. It lives outside the
+ * panel (which unmounts on every Media/OBS switch) and is per connection: an older PC counts
+ * every ask as invalid and drops the phone at 5.
+ */
+export type ObsAskTracker = {
+  unanswered: number;
+  retries: number;
+  firstUnansweredAt: number | null;
+};
+
+export const INITIAL_OBS_ASKS: ObsAskTracker = {
+  unanswered: 0,
+  retries: 0,
+  firstUnansweredAt: null
+};
+
+/** 'auto' is an ask on opening, reconnecting or returning to the app; 'retry' is Try again. */
+export type ObsAskKind = 'auto' | 'retry';
+
+export const decideObsAsk = (
+  tracker: ObsAskTracker,
+  kind: ObsAskKind,
+  now: number
+): { send: boolean; tracker: ObsAskTracker } => {
+  const allowed =
+    kind === 'auto' ? tracker.unanswered === 0 : tracker.retries < OBS_MAX_RETRIES_PER_CONNECTION;
+  if (!allowed) return { send: false, tracker };
+  return {
+    send: true,
+    tracker: {
+      unanswered: tracker.unanswered + 1,
+      retries: tracker.retries + (kind === 'retry' ? 1 : 0),
+      firstUnansweredAt: tracker.firstUnansweredAt ?? now
+    }
+  };
+};
+
+/** Any obs.state answer, or a disconnect, starts the count again. */
+export const resetObsAsks = (): ObsAskTracker => INITIAL_OBS_ASKS;
+
+/** An ask has waited the full first-answer time with no reply: the PC is too old for OBS. */
+export const hasWaitedOutObsAsk = (tracker: ObsAskTracker, now: number): boolean =>
+  tracker.firstUnansweredAt !== null && now - tracker.firstUnansweredAt >= OBS_FIRST_ANSWER_WAIT_MS;

@@ -32,12 +32,14 @@ const useAppActive = (): boolean => {
  * panel is only mounted while it is visible, so unmounting stops all of it.
  */
 export const useObsPanel = () => {
-  const { controls, status, requestObsState, sendObsAction } = useConnectionContext();
+  const { controls, status, requestObsState, obsAsksWaitedOut, sendObsAction } =
+    useConnectionContext();
   const connected = status === 'connected';
   const appActive = useAppActive();
   const [ui, dispatch] = useReducer(obsUiReducer, INITIAL_OBS_UI);
   const [now, setNow] = useState(Date.now());
-  const [waitedOut, setWaitedOut] = useState(false);
+  // An ask from an earlier visit may already have gone unanswered for good.
+  const [waitedOut, setWaitedOut] = useState(() => obsAsksWaitedOut());
   const [retrying, setRetrying] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -52,9 +54,15 @@ export const useObsPanel = () => {
   /** When the PC's current answer arrived, so a running time can move on between polls. */
   const receivedAt = useMemo(() => Date.now(), [controls.obs]);
 
+  const waitedOutRef = useRef(obsAsksWaitedOut);
+  waitedOutRef.current = obsAsksWaitedOut;
+
   const ask = useCallback((retry: boolean) => {
-    requestRef.current(retry ? { retry: true } : undefined);
-    setWaitedOut(false);
+    const outcome = requestRef.current(retry ? { retry: true } : undefined);
+    // Held back: the PC was asked enough times already. Send nothing more, but still show the
+    // short busy state, and if the earlier ask has waited long enough say so straight away.
+    const stale = outcome === 'held' && !retry && waitedOutRef.current();
+    setWaitedOut(stale);
     setRetrying(retry);
     setAttempt((count) => count + 1);
   }, []);
@@ -79,7 +87,7 @@ export const useObsPanel = () => {
   const polling = shouldPollObs({ connected, appActive, answered });
   useEffect(() => {
     if (!polling) return undefined;
-    const timer = setInterval(() => requestRef.current(), OBS_POLL_INTERVAL_MS);
+    const timer = setInterval(() => requestRef.current({ poll: true }), OBS_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [polling]);
 
@@ -113,7 +121,7 @@ export const useObsPanel = () => {
     if (!info || info === seenError.current) return;
     seenError.current = info;
     dispatch({ type: 'error', message: info.message, now: Date.now() });
-    if (shouldRefreshAfterError(info.code)) requestRef.current();
+    if (shouldRefreshAfterError(info.code)) requestRef.current({ poll: true });
   }, [controls.obsErrorInfo]);
 
   const noticeText = ui.notice?.text ?? null;
