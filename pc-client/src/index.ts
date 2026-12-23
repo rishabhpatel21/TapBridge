@@ -79,6 +79,8 @@ import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
 import { AppWindows, createAppWindows } from './appWindows';
+import { WindowPlacement, createWindowPlacement } from './windowPlacement';
+import type { PlaceResult } from './placementTypes';
 import {
   IDENTIFY_BUSY_MESSAGE,
   IDENTIFY_COOLDOWN_MS,
@@ -210,6 +212,7 @@ export type TapBridgeServerOptions = {
   volumeControl?: { get(): Promise<VolumeResult>; set(level: number): Promise<VolumeResult> };
   mediaControl?: MediaControl;
   appWindows?: AppWindows;
+  windowPlacement?: WindowPlacement;
   obsController?: ObsController;
   host?: string;
   port?: number;
@@ -516,6 +519,9 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         (await getDiscoveredApps(false)).map(({ id, name, target }) => ({ id, name, target })),
       isClosingEnabled: () => isAppsEnabled(systemActionsConfig)
     });
+  const windowPlacement =
+    options.windowPlacement ??
+    createWindowPlacement({ isMovingEnabled: () => isWindowsEnabled(systemActionsConfig) });
   const canManageApps =
     options.canManageApps ?? (options.appWindows !== undefined || process.platform === 'win32');
 
@@ -1284,7 +1290,22 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           return;
         }
 
-        const result = await executeFn(resolution.launcher);
+        const { place } = message.payload;
+        const launcher = resolution.launcher;
+        let result: LaunchResult;
+        let placed: Promise<PlaceResult | null> | null = null;
+        if (place) {
+          const run = windowPlacement.run({
+            launcher,
+            place,
+            execute: () => executeFn(launcher),
+            isAllowed: () => isSocketAllowed(socket)
+          });
+          placed = run.placed;
+          result = await run.launched;
+        } else {
+          result = await executeFn(launcher);
+        }
         if (socket.readyState !== WebSocket.OPEN) return;
 
         if (result.status === 'failed') {
@@ -1315,6 +1336,19 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             launchStatus: result.status,
             message: result.message
           }
+        });
+        // The move is told apart from the launch, which never waits for it.
+        void placed?.then((outcome) => {
+          if (!outcome || !isSocketAllowed(socket)) return;
+          sendMessage(socket, {
+            type: 'place.result',
+            payload: {
+              id: message.payload.id ?? launcher.id,
+              ok: outcome.ok,
+              ...(outcome.code ? { code: outcome.code } : {}),
+              message: outcome.message
+            }
+          });
         });
       }
     });
@@ -1623,6 +1657,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     new Promise<void>((resolve) => {
       pairingManager.dispose();
       obsController.close();
+      windowPlacement.dispose();
       activityStore.flush();
       if (refreshTimer) {
         clearInterval(refreshTimer);
