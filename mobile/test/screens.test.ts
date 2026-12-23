@@ -1,17 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  IDENTIFY_COOLDOWN_MS,
+  IDENTIFY_WAIT_MS,
+  MAP_NECK_HEIGHT,
+  MAP_NECK_MIN_BOX_HEIGHT,
+  MAP_NECK_WIDTH,
+  MAP_STAND_GAP,
+  MAP_STAND_HEIGHT,
   MAX_SCREENS,
   SCREEN_DRAW_FACTOR,
   appsOnScreen,
   appsText,
   buildScreenRows,
   fitScreens,
+  identifyCooldown,
   identifyNotice,
   parseIdentifyResult,
   parseScreenIds,
   parseScreens,
   screenDetail,
+  screenDrawing,
   screenSuffix,
   screenTitle,
   screensIdentifyMessage,
@@ -414,4 +423,34 @@ test('disconnecting clears the screens and the identify answer like the running 
   assert.equal(dropped.screensIdentifyResult, null);
   assert.equal(dropped.runningManage, null);
   assert.equal(dropRunningState(dropped), dropped);
+});
+
+test('a good identify answer keeps the button off for 3 seconds, a failed one does not', () => {
+  assert.equal(IDENTIFY_COOLDOWN_MS, 3_000);
+  assert.ok(IDENTIFY_COOLDOWN_MS < IDENTIFY_WAIT_MS);
+  assert.equal(identifyCooldown({ ok: true, message: 'Look at your screens.' }), true);
+  assert.equal(identifyCooldown({ ok: false, message: 'Please wait.' }), false);
+  assert.equal(identifyCooldown(null), false);
+});
+
+test('a tall screen gets a neck between the screen and its stand', () => {
+  const minimum = MAP_NECK_MIN_BOX_HEIGHT + MAP_NECK_HEIGHT + MAP_STAND_HEIGHT;
+  const tall = screenDrawing(minimum);
+  assert.equal(tall.neck, true);
+  assert.equal(tall.boxHeight, MAP_NECK_MIN_BOX_HEIGHT);
+  assert.equal(MAP_NECK_WIDTH, 8);
+  assert.equal(MAP_NECK_HEIGHT, 4);
+  assert.equal(screenDrawing(minimum - 1).neck, false);
+});
+
+test('the whole drawing stays inside the rectangle of the screen', () => {
+  for (let height = 1; height <= 200; height += 1) {
+    const d = screenDrawing(height);
+    const used =
+      d.boxHeight +
+      (d.neck ? MAP_NECK_HEIGHT : 0) +
+      (d.stand ? MAP_STAND_HEIGHT + (d.neck ? 0 : MAP_STAND_GAP) : 0);
+    assert.ok(used <= height, `height ${height} uses ${used}`);
+    assert.ok(d.boxHeight >= 1);
+  }
 });

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.identifyNotice = exports.showScreensButton = exports.screensIdentifyMessage = exports.buildScreenRows = exports.screenDetail = exports.screenTitle = exports.screensSubtitle = exports.screenSuffix = exports.appsText = exports.appsOnScreen = exports.withAlpha = exports.fitScreens = exports.sizeText = exports.screensInOrder = exports.parseIdentifyResult = exports.parseScreenIds = exports.parseScreens = exports.IDENTIFY_FAILED_NOTICE = exports.IDENTIFY_NOTE_SHORT = exports.IDENTIFY_NOTE = exports.MAX_MAP_ICONS = exports.SCREEN_DRAW_FACTOR = exports.IDENTIFY_WAIT_MS = exports.MAX_SCREENS = void 0;
+exports.identifyNotice = exports.identifyCooldown = exports.showScreensButton = exports.screensIdentifyMessage = exports.buildScreenRows = exports.screenDetail = exports.screenTitle = exports.screensSubtitle = exports.screenSuffix = exports.appsText = exports.appsOnScreen = exports.withAlpha = exports.screenDrawing = exports.MAP_NECK_MIN_BOX_HEIGHT = exports.MAP_NECK_HEIGHT = exports.MAP_NECK_WIDTH = exports.MAP_STAND_GAP = exports.MAP_STAND_HEIGHT = exports.fitScreens = exports.sizeText = exports.screensInOrder = exports.parseIdentifyResult = exports.parseScreenIds = exports.parseScreens = exports.IDENTIFY_FAILED_NOTICE = exports.IDENTIFY_NOTE_SHORT = exports.IDENTIFY_NOTE = exports.MAX_MAP_ICONS = exports.SCREEN_DRAW_FACTOR = exports.IDENTIFY_COOLDOWN_MS = exports.IDENTIFY_WAIT_MS = exports.MAX_SCREENS = void 0;
 /**
  * Pure helpers for the PC's screens: reading what the PC sent, ordering them, drawing a small
  * map of how they are arranged, and the texts shown next to them. Nothing here talks to the
@@ -9,6 +9,8 @@ exports.identifyNotice = exports.showScreensButton = exports.screensIdentifyMess
 exports.MAX_SCREENS = 8;
 /** How long the Identify button waits for the PC's answer before it works again. */
 exports.IDENTIFY_WAIT_MS = 5_000;
+/** After a good answer the numbers are showing and the PC refuses another request, so the button rests. */
+exports.IDENTIFY_COOLDOWN_MS = 3_000;
 /** How much of its true size a screen is drawn at, so touching screens show a gap. */
 exports.SCREEN_DRAW_FACTOR = 0.94;
 exports.MAX_MAP_ICONS = 3;
@@ -118,6 +120,26 @@ const fitScreens = (screens, boxWidth, boxHeight) => {
     });
 };
 exports.fitScreens = fitScreens;
+exports.MAP_STAND_HEIGHT = 3;
+exports.MAP_STAND_GAP = 2;
+exports.MAP_NECK_WIDTH = 8;
+exports.MAP_NECK_HEIGHT = 4;
+/** The neck is only drawn when the screen box itself is at least this high. */
+exports.MAP_NECK_MIN_BOX_HEIGHT = 30;
+/**
+ * How a screen's rectangle is split: the box, a small neck and the stand. All of it stays inside
+ * the rectangle. Without a neck the stand sits a little below the box, as before.
+ */
+const screenDrawing = (rectHeight) => {
+    const withNeck = rectHeight - exports.MAP_NECK_HEIGHT - exports.MAP_STAND_HEIGHT;
+    if (withNeck >= exports.MAP_NECK_MIN_BOX_HEIGHT)
+        return { boxHeight: withNeck, neck: true, stand: true };
+    const plain = rectHeight - exports.MAP_STAND_HEIGHT - exports.MAP_STAND_GAP;
+    if (plain >= 1)
+        return { boxHeight: Math.max(1, Math.min(plain, rectHeight)), neck: false, stand: true };
+    return { boxHeight: Math.max(1, rectHeight), neck: false, stand: false };
+};
+exports.screenDrawing = screenDrawing;
 /** A colour string with another opacity, for the muted outline. Others are returned as they are. */
 const withAlpha = (color, alpha) => {
     const hex = /^#([0-9a-f]{6})$/i.exec(color);
@@ -177,6 +199,9 @@ exports.screensIdentifyMessage = screensIdentifyMessage;
 /** The screens button shows only when the PC reports two or more screens. */
 const showScreensButton = (manage, screens) => manage?.screens === true && screens.length >= 2;
 exports.showScreensButton = showScreensButton;
+/** Whether the button must rest after this answer: only a good one starts the numbers. */
+const identifyCooldown = (result) => result?.ok === true;
+exports.identifyCooldown = identifyCooldown;
 /** A failed answer is told in the sheet. A good one needs no words. */
 const identifyNotice = (result) => result && !result.ok ? result.message : null;
 exports.identifyNotice = identifyNotice;

@@ -326,3 +326,29 @@ const noOverlap = (rects) => rects.every((a, i) => rects.every((b, j) => i === j
     strict_1.default.equal(dropped.runningManage, null);
     strict_1.default.equal((0, controlsState_1.dropRunningState)(dropped), dropped);
 });
+(0, node_test_1.default)('a good identify answer keeps the button off for 3 seconds, a failed one does not', () => {
+    strict_1.default.equal(screens_1.IDENTIFY_COOLDOWN_MS, 3_000);
+    strict_1.default.ok(screens_1.IDENTIFY_COOLDOWN_MS < screens_1.IDENTIFY_WAIT_MS);
+    strict_1.default.equal((0, screens_1.identifyCooldown)({ ok: true, message: 'Look at your screens.' }), true);
+    strict_1.default.equal((0, screens_1.identifyCooldown)({ ok: false, message: 'Please wait.' }), false);
+    strict_1.default.equal((0, screens_1.identifyCooldown)(null), false);
+});
+(0, node_test_1.default)('a tall screen gets a neck between the screen and its stand', () => {
+    const minimum = screens_1.MAP_NECK_MIN_BOX_HEIGHT + screens_1.MAP_NECK_HEIGHT + screens_1.MAP_STAND_HEIGHT;
+    const tall = (0, screens_1.screenDrawing)(minimum);
+    strict_1.default.equal(tall.neck, true);
+    strict_1.default.equal(tall.boxHeight, screens_1.MAP_NECK_MIN_BOX_HEIGHT);
+    strict_1.default.equal(screens_1.MAP_NECK_WIDTH, 8);
+    strict_1.default.equal(screens_1.MAP_NECK_HEIGHT, 4);
+    strict_1.default.equal((0, screens_1.screenDrawing)(minimum - 1).neck, false);
+});
+(0, node_test_1.default)('the whole drawing stays inside the rectangle of the screen', () => {
+    for (let height = 1; height <= 200; height += 1) {
+        const d = (0, screens_1.screenDrawing)(height);
+        const used = d.boxHeight +
+            (d.neck ? screens_1.MAP_NECK_HEIGHT : 0) +
+            (d.stand ? screens_1.MAP_STAND_HEIGHT + (d.neck ? 0 : screens_1.MAP_STAND_GAP) : 0);
+        strict_1.default.ok(used <= height, `height ${height} uses ${used}`);
+        strict_1.default.ok(d.boxHeight >= 1);
+    }
+});

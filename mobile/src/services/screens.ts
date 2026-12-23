@@ -9,6 +9,8 @@ import type { RunningApp, Screen, ScreensIdentifyResult } from '../types/ws';
 export const MAX_SCREENS = 8;
 /** How long the Identify button waits for the PC's answer before it works again. */
 export const IDENTIFY_WAIT_MS = 5_000;
+/** After a good answer the numbers are showing and the PC refuses another request, so the button rests. */
+export const IDENTIFY_COOLDOWN_MS = 3_000;
 /** How much of its true size a screen is drawn at, so touching screens show a gap. */
 export const SCREEN_DRAW_FACTOR = 0.94;
 export const MAX_MAP_ICONS = 3;
@@ -117,6 +119,28 @@ export const fitScreens = (
   });
 };
 
+export const MAP_STAND_HEIGHT = 3;
+export const MAP_STAND_GAP = 2;
+export const MAP_NECK_WIDTH = 8;
+export const MAP_NECK_HEIGHT = 4;
+/** The neck is only drawn when the screen box itself is at least this high. */
+export const MAP_NECK_MIN_BOX_HEIGHT = 30;
+
+export type ScreenDrawing = { boxHeight: number; neck: boolean; stand: boolean };
+
+/**
+ * How a screen's rectangle is split: the box, a small neck and the stand. All of it stays inside
+ * the rectangle. Without a neck the stand sits a little below the box, as before.
+ */
+export const screenDrawing = (rectHeight: number): ScreenDrawing => {
+  const withNeck = rectHeight - MAP_NECK_HEIGHT - MAP_STAND_HEIGHT;
+  if (withNeck >= MAP_NECK_MIN_BOX_HEIGHT) return { boxHeight: withNeck, neck: true, stand: true };
+  const plain = rectHeight - MAP_STAND_HEIGHT - MAP_STAND_GAP;
+  if (plain >= 1)
+    return { boxHeight: Math.max(1, Math.min(plain, rectHeight)), neck: false, stand: true };
+  return { boxHeight: Math.max(1, rectHeight), neck: false, stand: false };
+};
+
 /** A colour string with another opacity, for the muted outline. Others are returned as they are. */
 export const withAlpha = (color: string, alpha: number): string => {
   const hex = /^#([0-9a-f]{6})$/i.exec(color);
@@ -192,6 +216,10 @@ export const screensIdentifyMessage = (manage: ScreensManage) =>
 /** The screens button shows only when the PC reports two or more screens. */
 export const showScreensButton = (manage: ScreensManage, screens: Screen[]): boolean =>
   manage?.screens === true && screens.length >= 2;
+
+/** Whether the button must rest after this answer: only a good one starts the numbers. */
+export const identifyCooldown = (result: ScreensIdentifyResult | null): boolean =>
+  result?.ok === true;
 
 /** A failed answer is told in the sheet. A good one needs no words. */
 export const identifyNotice = (result: ScreensIdentifyResult | null): string | null =>

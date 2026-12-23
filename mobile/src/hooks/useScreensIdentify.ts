@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConnectionContext } from '../state/ConnectionContext';
 import {
+  IDENTIFY_COOLDOWN_MS,
   IDENTIFY_FAILED_NOTICE,
   IDENTIFY_WAIT_MS,
+  identifyCooldown,
   identifyNotice,
   screensIdentifyMessage
 } from '../services/screens';
@@ -10,7 +12,8 @@ import {
 /**
  * The Identify button of the screens sheet. It sends the request only to a PC that said it can
  * list screens, waits for the answer for at most 5 seconds, and keeps a failed answer's message.
- * It forgets everything when the sheet closes.
+ * After a good answer the numbers are showing and the PC refuses another request, so the button
+ * stays off (without the spinner) for 3 seconds. It forgets everything when the sheet closes.
  */
 export const useScreensIdentify = (open: boolean) => {
   const { controls, send } = useConnectionContext();
@@ -20,7 +23,10 @@ export const useScreensIdentify = (open: boolean) => {
   sendRef.current = send;
 
   const [waiting, setWaiting] = useState(false);
+  const [cooling, setCooling] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  busyRef.current = waiting || cooling;
 
   // Only react to answers that arrive while the sheet is open, not to an older one.
   const seenResult = useRef(controls.screensIdentifyResult);
@@ -29,6 +35,7 @@ export const useScreensIdentify = (open: boolean) => {
     if (!result || result === seenResult.current) return;
     seenResult.current = result;
     setWaiting(false);
+    setCooling(identifyCooldown(result));
     setNotice(identifyNotice(result));
   }, [controls.screensIdentifyResult]);
 
@@ -39,12 +46,20 @@ export const useScreensIdentify = (open: boolean) => {
   }, [waiting]);
 
   useEffect(() => {
+    if (!cooling) return undefined;
+    const timer = setTimeout(() => setCooling(false), IDENTIFY_COOLDOWN_MS);
+    return () => clearTimeout(timer);
+  }, [cooling]);
+
+  useEffect(() => {
     if (open) return;
     setWaiting(false);
+    setCooling(false);
     setNotice(null);
   }, [open]);
 
   const identify = useCallback((): boolean => {
+    if (busyRef.current) return false;
     const message = screensIdentifyMessage(manageRef.current);
     if (!message) return false;
     setNotice(null);
@@ -56,5 +71,5 @@ export const useScreensIdentify = (open: boolean) => {
     return false;
   }, []);
 
-  return { waiting, notice, identify };
+  return { waiting, disabled: waiting || cooling, notice, identify };
 };
