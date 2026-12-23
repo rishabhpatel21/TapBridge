@@ -2,6 +2,7 @@ import type { SystemAction, SystemActionsConfig } from './systemActions';
 import type { MediaCommand, MediaPlayer } from './mediaSessions';
 import type { RunningApp, RunningAppAction, RunningAppResultCode } from './appWindows';
 import type { ObsAction, ObsState } from './obsActions';
+import type { PlaceRequest, PlaceResultCode } from './placementTypes';
 import { DevicePlatform, PairedDeviceRecord } from './deviceRegistry';
 import { PublicPairingStatus } from './pairingManager';
 
@@ -107,6 +108,8 @@ export type ClientMessage =
         name?: string;
         kind: LauncherKind;
         target?: string;
+        /** Where to put the launched window. Needs the owner's Move windows switch. */
+        place?: PlaceRequest;
       };
     }
   | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } }
@@ -208,9 +211,19 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: DiscoveredApp[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
-  | { type: 'running'; payload: { ids: string[]; manage?: { close: boolean; screens?: true } } }
-  | { type: 'running.apps'; payload: { apps: RunningApp[]; close: boolean; screens?: Screen[] } }
+  | {
+      type: 'running';
+      payload: { ids: string[]; manage?: { close: boolean; screens?: true; move?: boolean } };
+    }
+  | {
+      type: 'running.apps';
+      payload: { apps: RunningApp[]; close: boolean; move?: boolean; screens?: Screen[] };
+    }
   | { type: 'screens.identify.result'; payload: { ok: boolean; message: string } }
+  | {
+      type: 'place.result';
+      payload: { id: string; ok: boolean; code?: PlaceResultCode; message: string };
+    }
   | {
       type: 'running.result';
       payload: {
@@ -249,7 +262,13 @@ export type DesktopSettingsSnapshot = {
   pairingEnabled: boolean;
   pairingTtlMs: number;
   /** Which phone action groups are on. Media and volume default on, power off. */
-  systemActions: { media: boolean; volume: boolean; power: boolean; apps: boolean };
+  systemActions: {
+    media: boolean;
+    volume: boolean;
+    power: boolean;
+    apps: boolean;
+    windows: boolean;
+  };
   /** OBS control choices. The password is never included, only whether one is saved. */
   obs: { enabled: boolean; port: number; hasPassword: boolean };
   maxConnectionsPerDevice: number;

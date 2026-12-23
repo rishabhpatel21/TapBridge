@@ -43,6 +43,7 @@ import {
   actionGroup,
   isActionEnabled,
   isAppsEnabled,
+  isWindowsEnabled,
   listEnabledActions,
   runSystemAction
 } from './systemActions';
@@ -335,7 +336,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       media: isActionEnabled('media.play_pause', systemActionsConfig),
       volume: isActionEnabled('volume.up', systemActionsConfig),
       power: isActionEnabled('system.lock', systemActionsConfig),
-      apps: isAppsEnabled(systemActionsConfig)
+      apps: isAppsEnabled(systemActionsConfig),
+      windows: isWindowsEnabled(systemActionsConfig)
     },
     maxConnectionsPerDevice: security.maxConnectionsPerDevice ?? 3,
     maxGlobalConnections: security.maxGlobalConnections ?? 24,
@@ -1025,7 +1027,13 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             payload: {
               ids,
               ...(canManageApps
-                ? { manage: { close: isAppsEnabled(systemActionsConfig), screens: true as const } }
+                ? {
+                    manage: {
+                      close: isAppsEnabled(systemActionsConfig),
+                      screens: true as const,
+                      move: isWindowsEnabled(systemActionsConfig)
+                    }
+                  }
                 : {})
             }
           });
@@ -1047,7 +1055,12 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
             return;
           sendMessage(socket, {
             type: 'running.apps',
-            payload: { apps, close: isAppsEnabled(systemActionsConfig), screens }
+            payload: {
+              apps,
+              close: isAppsEnabled(systemActionsConfig),
+              move: isWindowsEnabled(systemActionsConfig),
+              screens
+            }
           });
         } catch {
           if (!quiet) log('Failed to list open apps');

@@ -16,7 +16,7 @@ export const SYSTEM_ACTIONS = [
 ] as const;
 
 export type SystemAction = (typeof SYSTEM_ACTIONS)[number];
-export type SystemActionGroup = 'media' | 'volume' | 'power' | 'apps';
+export type SystemActionGroup = 'media' | 'volume' | 'power' | 'apps' | 'windows';
 
 export type SystemActionsConfig = {
   /** Play/pause, next, previous. On by default. */
@@ -27,6 +27,8 @@ export type SystemActionsConfig = {
   power?: boolean;
   /** Close and force close apps from the phone. Off until the PC owner turns it on. */
   apps?: boolean;
+  /** Move windows to a chosen screen after a launch. Off until the PC owner turns it on. */
+  windows?: boolean;
 };
 
 export const validateSystemActionsConfig = (value: unknown): void => {
@@ -35,7 +37,13 @@ export const validateSystemActionsConfig = (value: unknown): void => {
     throw new Error('Invalid config. Expected systemActions to be an object.');
   }
   for (const [key, setting] of Object.entries(value)) {
-    if (key !== 'media' && key !== 'volume' && key !== 'power' && key !== 'apps') {
+    if (
+      key !== 'media' &&
+      key !== 'volume' &&
+      key !== 'power' &&
+      key !== 'apps' &&
+      key !== 'windows'
+    ) {
       throw new Error(`Invalid config. Unknown systemActions option "${key}".`);
     }
     if (typeof setting !== 'boolean') {
@@ -53,6 +61,10 @@ export const isSystemAction = (value: unknown): value is SystemAction =>
 /** Closing apps is a separate owner opt-in; bringing an app to the front never needs it. */
 export const isAppsEnabled = (config: SystemActionsConfig | undefined): boolean =>
   config?.apps === true;
+
+/** Moving windows is a separate owner opt-in. */
+export const isWindowsEnabled = (config: SystemActionsConfig | undefined): boolean =>
+  config?.windows === true;
 
 export const actionGroup = (action: SystemAction): SystemActionGroup => {
   if (action.startsWith('media.')) return 'media';

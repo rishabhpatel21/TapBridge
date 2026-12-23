@@ -129,7 +129,7 @@ test('list_running tells the phone whether it can manage apps and whether closin
       const res = await ctx.send({ type: 'list_running' });
       assert.equal(res.type, 'running');
       if (res.type === 'running')
-        assert.deepEqual(res.payload.manage, { close: apps, screens: true });
+        assert.deepEqual(res.payload.manage, { close: apps, screens: true, move: false });
     } finally {
       await finish(ctx);
     }

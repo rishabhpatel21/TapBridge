@@ -12,6 +12,19 @@ export type AppEntry = {
   };
 };
 
+export type WindowLayout = 'keep' | 'full' | 'left' | 'right';
+
+export type PlaceResultCode =
+  | 'moving_off'
+  | 'no_window'
+  | 'fullscreen'
+  | 'screen_missing'
+  | 'blocked'
+  | 'failed';
+
+/** The PC's answer to a launch with `place`. `id` is the launch payload id. */
+export type PlaceResult = { id: string; ok: boolean; code?: PlaceResultCode; message: string };
+
 export type LaunchMessage = {
   type: 'launch';
   payload: {
@@ -19,6 +32,8 @@ export type LaunchMessage = {
     name?: string;
     kind: LauncherKind;
     target?: string;
+    /** Needs `manage.move` from the PC. Anything else makes the PC reject the message. */
+    place?: { screenId: string; layout: WindowLayout };
   };
 };
 
@@ -286,10 +301,11 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: AppEntry[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
-  | { type: 'running'; payload: { ids: string[]; manage?: { close: boolean; screens?: true } } }
-  | { type: 'running.apps'; payload: { apps: RunningApp[]; close: boolean; screens?: Screen[] } }
+  | { type: 'running'; payload: { ids: string[]; manage?: { close: boolean; screens?: true; move?: boolean } } }
+  | { type: 'running.apps'; payload: { apps: RunningApp[]; close: boolean; move?: boolean; screens?: Screen[] } }
   | { type: 'screens.identify.result'; payload: ScreensIdentifyResult }
   | { type: 'running.result'; payload: RunningResult }
+  | { type: 'place.result'; payload: PlaceResult }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
   | { type: 'media.players'; payload: { players: MediaPlayer[] } }

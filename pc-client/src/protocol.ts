@@ -8,6 +8,7 @@ import {
   obsActionNeedsTarget
 } from './obsActions';
 import { isRunningAppAction, isValidRunningAppId } from './appWindows';
+import { parsePlaceRequest } from './placementTypes';
 import { isMediaCommand, isValidPlayerId, isValidSeekPosition } from './mediaSessions';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -286,6 +287,10 @@ export const parseClientMessage = (
     if (!isOptionalString(payload.id, 120) || !isOptionalString(payload.name, 200)) {
       return { ok: false, error: 'Invalid launch metadata' };
     }
+    const place = payload.place === undefined ? undefined : parsePlaceRequest(payload.place);
+    if (place === null) {
+      return { ok: false, error: 'Invalid launch place' };
+    }
     return {
       ok: true,
       message: {
@@ -294,7 +299,8 @@ export const parseClientMessage = (
           id: payload.id as string | undefined,
           name: payload.name as string | undefined,
           kind,
-          target: payload.target as string | undefined
+          target: payload.target as string | undefined,
+          ...(place ? { place } : {})
         }
       }
     };
