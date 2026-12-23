@@ -446,6 +446,7 @@ const LauncherScreen = ({ navigation }: Props) => {
       <StateView
         icon="radio-outline"
         title="Looking for your PC"
+        busy
         body="Make sure TapBridge is open on your PC and both devices are on the same Wi-Fi."
         secondary={{
           label: 'Cancel',
