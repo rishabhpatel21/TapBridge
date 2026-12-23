@@ -468,6 +468,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     isRevoked || loading ? null : status === 'connecting' ? (
       <StateView
         icon="radio-outline"
+        art="empty-no-pc"
         title="Looking for your PC"
         busy
         body="Make sure TapBridge is open on your PC and both devices are on the same Wi-Fi."
@@ -482,6 +483,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     ) : status === 'error' ? (
       <StateView
         icon="alert"
+        art="empty-offline"
         tone="danger"
         title="Connection lost"
         body={`We could not reach ${pcLabel}. Last seen ${formatRelativeTime(activePc?.lastConnectedAt)}.`}

@@ -27,6 +27,7 @@ import {
 } from '../services/obsPanel';
 import { NeuView } from './NeuView';
 import { FadeThrough } from './FadeThrough';
+import { LottieMoment } from './LottieMoment';
 import { SlideBanner } from './SlideBanner';
 import { ObsConfirmSheet } from './ObsConfirmSheet';
 import { ObsAudioSheet } from './ObsAudioSheet';
@@ -169,7 +170,16 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
           style={[styles.unavailable, landscape && styles.unavailableRow]}
         >
           <NeuView variant="inset" radius={WELL_SIZE / 2} style={styles.well}>
-            {unavailableGlyph(unavailableIcon(view))}
+            {reason === 'not_running' ? (
+              <LottieMoment
+                name="empty-obs"
+                size={OBS_ART_SIZE}
+                tints={{ accent: colors.textSecondary, danger: colors.danger }}
+                fallback={unavailableGlyph(unavailableIcon(view))}
+              />
+            ) : (
+              unavailableGlyph(unavailableIcon(view))
+            )}
           </NeuView>
           <View style={[styles.unavailableText, landscape && styles.unavailableTextRow]}>
             <Text
@@ -541,6 +551,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
 };
 
 const WELL_SIZE = 56;
+const OBS_ART_SIZE = 44;
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({

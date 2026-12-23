@@ -11,6 +11,7 @@ import Animated, {
   withTiming
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
+import { LottieMoment } from './LottieMoment';
 import { useTheme } from '../theme/ThemeContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import type { PairingStageState } from '../services/pairingSteps';
@@ -32,6 +33,7 @@ import {
 
 const DISC_SIZE = 96;
 const DISC_ICON_SIZE = 36;
+const APPROVAL_ART_SIZE = 72;
 const COLLAPSED_SCALE = 0.35;
 const POP_SCALE = 1.14;
 const POP_MS = 180;
@@ -165,7 +167,16 @@ export const PairingStage = ({ state, ringSizes, workingIcon }: Props) => {
           discStyle
         ]}
       >
-        <Ionicons name={icon} size={DISC_ICON_SIZE} color={themed.icon} />
+        {approved ? (
+          <LottieMoment
+            name="approval-check"
+            size={APPROVAL_ART_SIZE}
+            tints={{ accent: colors.onAccent }}
+            fallback={<Ionicons name={icon} size={DISC_ICON_SIZE} color={themed.icon} />}
+          />
+        ) : (
+          <Ionicons name={icon} size={DISC_ICON_SIZE} color={themed.icon} />
+        )}
       </Animated.View>
     </Animated.View>
   );
