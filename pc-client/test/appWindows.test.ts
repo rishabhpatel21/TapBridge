@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
 import {
-  CLOSE_POLL_LIMIT_MS,
   CLOSE_COOLDOWN_MS,
+  MAX_PENDING_ACTIONS,
   MAX_RUNNING_APPS,
   WINDOWS_SCRIPT,
   buildPowerShellCommand,
   createAppWindows,
+  opaqueAppId,
   isRunningAppAction,
   isValidRunningAppId,
   type AppWindowsDeps,
@@ -47,8 +48,14 @@ const makeDesk = (rows: WindowRow[]) => {
         desk.listRuns += 1;
         return JSON.stringify(desk.rows);
       }
+      // Like the real script: it looks at the windows itself and answers not_found when none match.
+      if (!desk.rows.some((row) => row.exe === request.exePath)) {
+        return JSON.stringify({ status: 'not_found' });
+      }
       const outcome = desk.actionOutcome[request.mode] ?? 'ok';
-      if (outcome === 'ok' && desk.removeOnClose && request.mode !== 'focus') {
+      if (outcome === 'ok' && request.mode !== 'focus') {
+        // The script waits for the windows itself and reports still_open if one stays.
+        if (!desk.removeOnClose) return JSON.stringify({ status: 'still_open' });
         desk.rows = desk.rows.filter((row) => row.exe !== request.exePath);
       }
       return JSON.stringify({ status: outcome });
@@ -58,15 +65,8 @@ const makeDesk = (rows: WindowRow[]) => {
 };
 
 const makeClock = () => {
-  const clock = { time: 1_000_000, sleeps: [] as number[] };
-  return {
-    clock,
-    now: () => clock.time,
-    sleep: async (ms: number) => {
-      clock.sleeps.push(ms);
-      clock.time += ms;
-    }
-  };
+  const clock = { time: 1_000_000 };
+  return { clock, now: () => clock.time };
 };
 
 const setup = (rows: WindowRow[], overrides: Partial<AppWindowsDeps> = {}) => {
@@ -76,7 +76,6 @@ const setup = (rows: WindowRow[], overrides: Partial<AppWindowsDeps> = {}) => {
   const windows = createAppWindows({
     runScript: desk.runScript,
     now: time.now,
-    sleep: time.sleep,
     discoveredApps: async () => [],
     self: { execPath: SELF_EXE, pid: 4242, parentPid: 4141 },
     isClosingEnabled: () => true,
@@ -212,14 +211,16 @@ test('app ids are opaque, stable and 16 hex characters of a hash of the lowercas
   assert.ok(!first[0].id.toLowerCase().includes('paint'));
 });
 
-test('a discovered app keeps its discovered id and name', async () => {
+test('a discovered app keeps its name and gives its id as appId, but the id stays opaque', async () => {
   const { windows } = setup([win(WORD, { desc: 'Microsoft Word' })], {
     discoveredApps: async () => [
       { id: 'word-id', name: 'Word', target: 'C:\\Program Files\\Microsoft Office\\winword.exe' }
     ]
   });
   const apps = await windows.list();
-  assert.deepEqual(apps, [{ id: 'word-id', name: 'Word', state: 'open', windows: 1 }]);
+  assert.deepEqual(apps, [
+    { id: opaqueAppId(WORD), appId: 'word-id', name: 'Word', state: 'open', windows: 1 }
+  ]);
 });
 
 test('other apps use the exe file description, or a friendly file name', async () => {
@@ -281,14 +282,54 @@ test('an unknown id runs nothing', async () => {
   assert.ok(desk.calls.every((call) => call.mode === 'list'));
 });
 
-test('the id is checked again against a fresh list when the action runs', async () => {
+test('a known id goes straight to the script, which answers not_found when the app is gone', async () => {
   const { windows, desk } = setup([win(NOTEPAD)]);
   const apps = await windows.list();
   desk.rows = [];
   const result = await windows.run('close', idOf(apps), () => true);
   assert.equal(result.code, 'not_running');
-  assert.ok(desk.calls.every((call) => call.mode === 'list'));
+  assert.deepEqual(
+    desk.calls.map((call) => call.mode),
+    ['list', 'close']
+  );
+  // Once the script said it is gone, the id is forgotten: a second tap lists again.
+  const again = await windows.run('close', idOf(apps), () => true);
+  assert.equal(again.code, 'not_running');
   assert.equal(desk.listRuns, 2);
+});
+
+test('an unknown id lists once, finds the app and acts on it', async () => {
+  const { windows, desk } = setup([win(NOTEPAD)]);
+  const result = await windows.run('focus', opaqueAppId(NOTEPAD), () => true);
+  assert.equal(result.ok, true);
+  assert.deepEqual(
+    desk.calls.map((call) => call.mode),
+    ['list', 'focus']
+  );
+});
+
+test('two programs with the same file name keep separate ids, even when the first one exits', async () => {
+  const FIRST = 'C:\\Tools\\A\\helper.exe';
+  const SECOND = 'C:\\Tools\\B\\helper.exe';
+  const { windows, desk } = setup([win(FIRST), win(SECOND)], {
+    discoveredApps: async () => [{ id: 'helper-app', name: 'Helper', target: 'helper.exe' }]
+  });
+  const apps = await windows.list();
+  assert.equal(apps.length, 2);
+  assert.equal(new Set(apps.map((app) => app.id)).size, 2);
+  assert.ok(apps.every((app) => /^run:[0-9a-f]{16}$/.test(app.id)));
+  assert.equal(apps.filter((app) => app.appId === 'helper-app').length, 1);
+  const firstId = opaqueAppId(FIRST);
+  assert.ok(apps.some((app) => app.id === firstId));
+
+  desk.rows = desk.rows.filter((row) => row.exe !== FIRST);
+  const stale = await windows.run('force_close', firstId, () => true);
+  assert.equal(stale.code, 'not_running');
+  // The second program is untouched.
+  assert.ok(desk.rows.some((row) => row.exe === SECOND));
+  const after = await windows.list();
+  assert.equal(after.length, 1);
+  assert.equal(after[0].id, opaqueAppId(SECOND));
 });
 
 test('the script receives the exe path of the app, never text from the phone', async () => {
@@ -343,17 +384,19 @@ test('close succeeds once the windows are gone and reports ok', async () => {
   assert.equal(result.code, undefined);
 });
 
-test('close reports still_open after 2000 ms when a window is left', async () => {
-  const { windows, desk, time } = setup([win(WORD)]);
+test('close reports still_open when the script says a window stayed', async () => {
+  const { windows, desk } = setup([win(WORD)]);
   desk.removeOnClose = false;
   const apps = await windows.list();
-  const started = time.clock.time;
   const result = await windows.run('close', idOf(apps), () => true);
   assert.equal(result.ok, false);
   assert.equal(result.code, 'still_open');
   assert.equal(result.message, 'Still open. Check your PC.');
-  const waited = time.clock.time - started;
-  assert.ok(waited >= CLOSE_POLL_LIMIT_MS && waited < CLOSE_POLL_LIMIT_MS + 1_000, `${waited}`);
+  // The wait happens inside the script: the server starts no extra PowerShell run for it.
+  assert.deepEqual(
+    desk.calls.map((call) => call.mode),
+    ['list', 'close']
+  );
 });
 
 test('force close ends the app, and reports still_open if it stays', async () => {
@@ -520,4 +563,71 @@ test('protocol rejects malformed running messages', () => {
   for (const message of bad) {
     assert.equal(parseClientMessage(message).ok, false, JSON.stringify(message));
   }
+});
+
+test('closing is checked again right before acting', async () => {
+  let enabled = true;
+  const { windows, desk } = setup([win(NOTEPAD)], { isClosingEnabled: () => enabled });
+  const apps = await windows.list();
+  enabled = false;
+  const result = await windows.run('close', idOf(apps), () => true);
+  assert.equal(result.code, 'closing_off');
+  assert.ok(desk.calls.every((call) => call.mode === 'list'));
+
+  // Switched off while the list was being read: the first check passes, the second does not.
+  let checks = 0;
+  const racing = setup([win(NOTEPAD)], { isClosingEnabled: () => checks++ === 0 });
+  const result2 = await racing.windows.run('force_close', opaqueAppId(NOTEPAD), () => true);
+  assert.equal(result2.code, 'closing_off');
+  assert.ok(racing.desk.calls.every((call) => call.mode === 'list'));
+});
+
+test('an excluded program is refused even when its id was remembered', async () => {
+  const { windows, desk } = setup([win(NOTEPAD)]);
+  await windows.list();
+  const system = 'C:\\Windows\\System32\\svchost.exe';
+  desk.rows = [win(system)];
+  const result = await windows.run('force_close', opaqueAppId(system), () => true);
+  assert.equal(result.code, 'not_running');
+  assert.ok(desk.calls.every((call) => call.mode === 'list'));
+});
+
+test('at most 3 actions wait in total, the next one is turned away at once', async () => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const { windows } = setup([], {
+    runScript: async (request) => {
+      if (request.mode === 'focus') await gate;
+      return request.mode === 'list'
+        ? JSON.stringify([win(NOTEPAD), win(WORD)])
+        : JSON.stringify({ status: 'ok' });
+    }
+  });
+  const id = opaqueAppId(NOTEPAD);
+  const pending = Array.from({ length: MAX_PENDING_ACTIONS }, () =>
+    windows.run('focus', id, () => true)
+  );
+  const extra = await windows.run('focus', id, () => true);
+  assert.equal(extra.ok, false);
+  assert.equal(extra.code, 'cooldown');
+  assert.equal(extra.message, 'Please wait a moment and try again.');
+  release();
+  const results = await Promise.all(pending);
+  assert.ok(results.every((result) => result.ok));
+  // Room again once the queue has drained.
+  assert.equal((await windows.run('focus', id, () => true)).ok, true);
+});
+
+test('the whole encoded command stays well under the Windows limit of 32767 characters', () => {
+  const command = buildPowerShellCommand({ mode: 'close', exePath: 'C:\\x.exe' });
+  const total = ['powershell.exe', ...command.args].join(' ').length;
+  assert.ok(total < 30_000, String(total));
+});
+
+test('the script waits for the windows itself: 50 ms steps, 2000 ms for close, 1000 ms for force close', () => {
+  assert.match(WINDOWS_SCRIPT, /IsWindow\(/);
+  assert.match(WINDOWS_SCRIPT, /WaitStepMs = 50/);
+  assert.match(WINDOWS_SCRIPT, /CloseWaitMs = 2000/);
+  assert.match(WINDOWS_SCRIPT, /ForceWaitMs = 1000/);
+  assert.match(WINDOWS_SCRIPT, /still_open/);
 });

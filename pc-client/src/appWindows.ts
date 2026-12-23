@@ -18,7 +18,10 @@ export type RunningAppAction = (typeof RUNNING_APP_ACTIONS)[number];
 export type RunningAppState = 'front' | 'open' | 'minimised';
 
 export type RunningApp = {
+  /** Always opaque: a hash of the program's path, so one id always means one program. */
   id: string;
+  /** The id of the discovered app this program matches. Only for the icon, never for actions. */
+  appId?: string;
   name: string;
   state: RunningAppState;
   windows: number;
@@ -47,8 +50,8 @@ export type ScriptRequest = { mode: 'list' } | { mode: RunningAppAction; exePath
 
 export const MAX_RUNNING_APPS = 50;
 export const MAX_RUNNING_APP_ID_LENGTH = 128;
-export const CLOSE_POLL_LIMIT_MS = 2_000;
-export const CLOSE_POLL_INTERVAL_MS = 250;
+export const MAX_PENDING_ACTIONS = 3;
+export const MAX_KNOWN_IDS = 200;
 export const CLOSE_COOLDOWN_MS = 1_000;
 export const LIST_REUSE_MS = 1_000;
 export const SCRIPT_TIMEOUT_MS = 8_000;
@@ -63,6 +66,7 @@ export const MESSAGE_ACCESS_DENIED = "Windows doesn't let TapBridge control this
 const MESSAGE_CLOSING_OFF = 'Closing apps is off on your PC.';
 const MESSAGE_NOT_RUNNING = 'That app is no longer open.';
 const MESSAGE_COOLDOWN = 'Please wait a moment before closing another app.';
+const MESSAGE_BUSY = 'Please wait a moment and try again.';
 const MESSAGE_FAILED = "TapBridge couldn't do that.";
 const MESSAGE_LIST_FAILED = "Couldn't read the apps open on your PC.";
 const MESSAGE_UNAVAILABLE = 'This is only available on Windows PCs.';
@@ -135,6 +139,7 @@ public static class TBW {
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc p, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
@@ -159,6 +164,9 @@ public static class TBW {
   const int ERROR_ACCESS_DENIED = 5;
   const uint WM_CLOSE = 0x0010;
   const int SW_RESTORE = 9;
+  const int WaitStepMs = 50;
+  const int CloseWaitMs = 2000;
+  const int ForceWaitMs = 1000;
   const int GWL_EXSTYLE = -20;
   const int WS_EX_TOOLWINDOW = 0x80;
   const int WS_EX_APPWINDOW = 0x40000;
@@ -254,6 +262,23 @@ public static class TBW {
     return SamePath(Resolve(GetForegroundWindow(), out fgPid), exe) ? "ok" : "blocked";
   }
 
+  // Closed means the handle is no longer a window or the window is no longer visible.
+  static bool AllGone(List<TBWin> own) {
+    foreach (var w in own) {
+      IntPtr h = new IntPtr(w.hwnd);
+      if (IsWindow(h) && IsWindowVisible(h)) return false;
+    }
+    return true;
+  }
+
+  static bool WaitUntilGone(List<TBWin> own, int limitMs) {
+    for (int waited = 0; ; waited += WaitStepMs) {
+      if (AllGone(own)) return true;
+      if (waited >= limitMs) return false;
+      Thread.Sleep(WaitStepMs);
+    }
+  }
+
   static string Close(List<TBWin> own) {
     int posted = 0;
     bool denied = false;
@@ -262,7 +287,7 @@ public static class TBW {
       else if (Marshal.GetLastWin32Error() == ERROR_ACCESS_DENIED) denied = true;
     }
     if (posted == 0) return denied ? "denied" : "failed";
-    return "ok";
+    return WaitUntilGone(own, CloseWaitMs) ? "ok" : "still_open";
   }
 
   static string ForceClose(List<TBWin> own, string exe) {
@@ -283,7 +308,7 @@ public static class TBW {
         else if (Marshal.GetLastWin32Error() == ERROR_ACCESS_DENIED) denied = true;
       } finally { CloseHandle(handle); }
     }
-    if (ended) return "ok";
+    if (ended) return WaitUntilGone(own, ForceWaitMs) ? "ok" : "still_open";
     return denied ? "denied" : "failed";
   }
 
@@ -358,7 +383,6 @@ export type AppWindowsEvent = { action: 'close' | 'force_close'; app: string; ok
 export type AppWindowsDeps = {
   runScript?: (request: ScriptRequest) => Promise<string>;
   now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
   discoveredApps?: () => Promise<Pick<DiscoveredApp, 'id' | 'name' | 'target'>[]>;
   /** The server's own program and its parent, which are never listed or acted on. */
   self?: { execPath: string; pid: number; parentPid: number };
@@ -379,6 +403,7 @@ export type AppWindows = {
 };
 
 type Entry = { app: RunningApp; exePath: string };
+type KnownApp = { exePath: string; name: string };
 
 const baseName = (exePath: string): string => path.win32.basename(exePath);
 
@@ -440,7 +465,6 @@ const parseStatus = (output: string): string => {
 export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
   const runScript = deps.runScript ?? runPowerShell;
   const now = deps.now ?? Date.now;
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const discoveredApps = deps.discoveredApps ?? (async () => []);
   const self = deps.self ?? {
     execPath: process.execPath,
@@ -471,23 +495,23 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     } catch {
       discovered = [];
     }
-    const usedIds = new Set<string>();
+    const usedAppIds = new Set<string>();
     const entries: Entry[] = [];
     for (const group of groups.values()) {
       const exeName = normalizeProcessName(baseName(group.exe));
       const match = discovered.find(
         (app) =>
-          !usedIds.has(app.id) &&
+          !usedAppIds.has(app.id) &&
           candidateNames({ id: app.id, name: app.name, target: app.target }).includes(exeName)
       );
-      const id = match ? match.id : opaqueAppId(group.exe);
-      usedIds.add(id);
+      if (match) usedAppIds.add(match.id);
       const name = match ? match.name : clipName(group.desc) || friendlyFileName(group.exe);
       const allMinimised = group.rows.every((row) => row.iconic);
       entries.push({
         exePath: group.exe,
         app: {
-          id,
+          id: opaqueAppId(group.exe),
+          ...(match ? { appId: match.id } : {}),
           name,
           state: group.rows.some((row) => row.front)
             ? 'front'
@@ -517,7 +541,29 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     return entries.slice(0, MAX_RUNNING_APPS);
   };
 
-  const readEntries = async (): Promise<Entry[]> => build(await readRows());
+  // Which program an id means, from the latest listings. Bounded; the oldest are dropped first.
+  const known = new Map<string, KnownApp>();
+  const remember = (entries: Entry[]): void => {
+    for (const entry of entries) {
+      known.delete(entry.app.id);
+      known.set(entry.app.id, { exePath: entry.exePath, name: entry.app.name });
+    }
+    while (known.size > MAX_KNOWN_IDS) {
+      const oldest = known.keys().next();
+      if (oldest.done) break;
+      known.delete(oldest.value);
+    }
+  };
+
+  const readEntries = async (): Promise<Entry[]> => {
+    const entries = await build(await readRows());
+    remember(entries);
+    return entries;
+  };
+
+  /** The program path must still pass the exclusions, whatever was remembered. */
+  const isActable = (exePath: string): boolean =>
+    !isExcludedName(exePath) && exePath.toLowerCase() !== self.execPath.toLowerCase();
 
   // One PowerShell run serves everyone who asks within a second.
   let cached: { at: number; entries: Promise<Entry[]> } | null = null;
@@ -542,23 +588,21 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
   };
 
   let queue: Promise<unknown> = Promise.resolve();
+  let pending = 0;
   let lastCloseEndedAt: number | null = null;
-
-  const waitUntilGone = async (id: string): Promise<boolean> => {
-    const deadline = now() + CLOSE_POLL_LIMIT_MS;
-    for (;;) {
-      await sleep(CLOSE_POLL_INTERVAL_MS);
-      const entries = await readEntries();
-      if (!entries.some((entry) => entry.app.id === id)) return true;
-      if (now() >= deadline) return false;
-    }
-  };
 
   const outcome = (code: RunningAppResultCode, message: string): RunningAppResult => ({
     ok: false,
     code,
     message
   });
+
+  const findProgram = async (id: string): Promise<KnownApp | undefined> => {
+    const remembered = known.get(id);
+    if (remembered) return remembered;
+    const entry = (await readEntries()).find((candidate) => candidate.app.id === id);
+    return entry ? { exePath: entry.exePath, name: entry.app.name } : undefined;
+  };
 
   const execute = async (
     action: RunningAppAction,
@@ -572,43 +616,43 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     if (destructive && lastCloseEndedAt !== null && now() - lastCloseEndedAt < CLOSE_COOLDOWN_MS) {
       return outcome('cooldown', MESSAGE_COOLDOWN);
     }
-    let entry: Entry | undefined;
+    let program: KnownApp | undefined;
     try {
-      entry = (await readEntries()).find((candidate) => candidate.app.id === id);
+      program = await findProgram(id);
     } catch {
       return outcome('failed', MESSAGE_FAILED);
     }
-    if (!entry) return outcome('not_running', MESSAGE_NOT_RUNNING);
-    // Last check before touching anything: the phone may have been revoked while listing.
+    if (!program || !isActable(program.exePath)) return outcome('not_running', MESSAGE_NOT_RUNNING);
+    // Last checks before touching anything: the phone may have been revoked, or the owner may
+    // have switched closing off, while the list was read.
     if (!isAllowed()) return outcome('failed', MESSAGE_FAILED);
+    if (destructive && !isClosingEnabled()) return outcome('closing_off', MESSAGE_CLOSING_OFF);
     cached = null;
-    const appName = entry.app.name;
     let result: RunningAppResult;
     try {
-      const status = parseStatus(await runScript({ mode: action, exePath: entry.exePath }));
-      result = await interpret(action, id, status);
+      const status = parseStatus(await runScript({ mode: action, exePath: program.exePath }));
+      if (status === 'not_found') known.delete(id);
+      result = interpret(action, status);
     } catch {
       result = outcome('failed', MESSAGE_FAILED);
     }
-    if (destructive) {
+    // Nothing happened when the app was already gone, so no cooldown and no event.
+    if (destructive && result.code !== 'not_running') {
       lastCloseEndedAt = now();
-      onEvent?.({ action, app: appName, ok: result.ok });
+      onEvent?.({ action, app: program.name, ok: result.ok });
     }
     return result;
   };
 
-  const interpret = async (
-    action: RunningAppAction,
-    id: string,
-    status: string
-  ): Promise<RunningAppResult> => {
+  const interpret = (action: RunningAppAction, status: string): RunningAppResult => {
     if (status === 'denied') return outcome('blocked', MESSAGE_ACCESS_DENIED);
     if (status === 'not_found') return outcome('not_running', MESSAGE_NOT_RUNNING);
     if (status === 'blocked') return outcome('blocked', MESSAGE_FOCUS_BLOCKED);
+    if (status === 'still_open') return outcome('still_open', MESSAGE_STILL_OPEN);
     if (status !== 'ok') return outcome('failed', MESSAGE_FAILED);
-    if (action === 'focus') return { ok: true, message: 'Brought to the front.' };
-    if (await waitUntilGone(id)) return { ok: true, message: 'Closed.' };
-    return outcome('still_open', MESSAGE_STILL_OPEN);
+    return action === 'focus'
+      ? { ok: true, message: 'Brought to the front.' }
+      : { ok: true, message: 'Closed.' };
   };
 
   const run = (
@@ -617,7 +661,14 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     isAllowed: () => boolean,
     onEvent: ((event: AppWindowsEvent) => void) | undefined = deps.onEvent
   ): Promise<RunningAppResult> => {
-    const next = queue.then(() => execute(action, id, isAllowed, onEvent));
+    // Each action can take a second, so a phone cannot stack up PowerShell runs.
+    if (pending >= MAX_PENDING_ACTIONS) return Promise.resolve(outcome('cooldown', MESSAGE_BUSY));
+    pending += 1;
+    const next = queue.then(() =>
+      execute(action, id, isAllowed, onEvent).finally(() => {
+        pending -= 1;
+      })
+    );
     queue = next.catch(() => undefined);
     return next;
   };

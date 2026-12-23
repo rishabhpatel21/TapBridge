@@ -15,7 +15,6 @@ const makeFakeWindows = (closing: { on: boolean }) => {
     platform: 'win32',
     isClosingEnabled: () => closing.on,
     now: () => Date.now(),
-    sleep: async () => undefined,
     self: { execPath: 'C:\\node.exe', pid: 1, parentPid: 2 },
     runScript: async (request) => {
       calls.push(request);
