@@ -16,6 +16,8 @@ import {
 } from '../src/services/savedPcsStore';
 import { startPairingWithPc } from '../src/services/pairingService';
 import {
+  MAX_RECONNECT_ATTEMPTS,
+  nextReconnectDelayMs,
   reconnectDelayMs,
   RECONNECT_MAX_DELAY_MS,
   shouldResumeOnForeground
@@ -577,6 +579,26 @@ test('reconnectDelayMs doubles per attempt and caps at the maximum', () => {
 test('reconnectDelayMs treats invalid attempts as the first attempt', () => {
   assert.equal(reconnectDelayMs(-4), 1_000);
   assert.equal(reconnectDelayMs(Number.NaN), 1_000);
+});
+
+test('automatic reconnects stop after the attempt limit', () => {
+  const delays: number[] = [];
+  let attempt = 0;
+  for (;;) {
+    const delay = nextReconnectDelayMs(attempt);
+    if (delay === null) break;
+    delays.push(delay);
+    attempt += 1;
+    assert.ok(attempt <= 100, 'reconnects must be bounded');
+  }
+  assert.deepEqual(delays, [1_000, 2_000, 4_000]);
+  assert.equal(attempt, MAX_RECONNECT_ATTEMPTS);
+  assert.equal(nextReconnectDelayMs(MAX_RECONNECT_ATTEMPTS + 5), null);
+});
+
+test('a reset attempt count gets the full set of reconnects again', () => {
+  assert.equal(nextReconnectDelayMs(MAX_RECONNECT_ATTEMPTS), null);
+  assert.equal(nextReconnectDelayMs(0), 1_000);
 });
 
 test('shouldResumeOnForeground only fires on a background-to-active change while unauthenticated', () => {

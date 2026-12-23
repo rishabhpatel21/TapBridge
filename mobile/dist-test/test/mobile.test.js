@@ -480,6 +480,25 @@ class MockSecureSocket {
     strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(-4), 1_000);
     strict_1.default.equal((0, reconnectPolicy_1.reconnectDelayMs)(Number.NaN), 1_000);
 });
+(0, node_test_1.default)('automatic reconnects stop after the attempt limit', () => {
+    const delays = [];
+    let attempt = 0;
+    for (;;) {
+        const delay = (0, reconnectPolicy_1.nextReconnectDelayMs)(attempt);
+        if (delay === null)
+            break;
+        delays.push(delay);
+        attempt += 1;
+        strict_1.default.ok(attempt <= 100, 'reconnects must be bounded');
+    }
+    strict_1.default.deepEqual(delays, [1_000, 2_000, 4_000]);
+    strict_1.default.equal(attempt, reconnectPolicy_1.MAX_RECONNECT_ATTEMPTS);
+    strict_1.default.equal((0, reconnectPolicy_1.nextReconnectDelayMs)(reconnectPolicy_1.MAX_RECONNECT_ATTEMPTS + 5), null);
+});
+(0, node_test_1.default)('a reset attempt count gets the full set of reconnects again', () => {
+    strict_1.default.equal((0, reconnectPolicy_1.nextReconnectDelayMs)(reconnectPolicy_1.MAX_RECONNECT_ATTEMPTS), null);
+    strict_1.default.equal((0, reconnectPolicy_1.nextReconnectDelayMs)(0), 1_000);
+});
 (0, node_test_1.default)('shouldResumeOnForeground only fires on a background-to-active change while unauthenticated', () => {
     const base = {
         appState: 'active',
