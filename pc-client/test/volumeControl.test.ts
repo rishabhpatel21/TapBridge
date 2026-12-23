@@ -567,3 +567,20 @@ test('control channel media and volume actions validate input and skip the phone
     await server.close();
   }
 });
+
+test('the Windows scripts use the real MMDeviceEnumerator class id and a pointer context', () => {
+  const read = buildReadVolumeCommands('win32');
+  const set = buildSetVolumeCommand(30, 'win32');
+  assert.ok(read && set);
+  for (const command of [read[0], set]) {
+    const script = Buffer.from(command.args[command.args.length - 1], 'base64').toString('utf16le');
+    assert.match(script, /ComImport, Guid\("BCDE0395-E52F-467C-8E3D-C4579291692E"\)/);
+    assert.doesNotMatch(script, /BCDE0395-E52F-46C0/);
+    assert.match(script, /SetMasterVolumeLevelScalar\(float fLevel, IntPtr pguidEventContext\)/);
+    assert.match(
+      script,
+      /SetMute\(\[MarshalAs\(UnmanagedType.Bool\)\] bool bMute, IntPtr pguidEventContext\)/
+    );
+    assert.doesNotMatch(script, /Guid\.Empty/);
+  }
+});
