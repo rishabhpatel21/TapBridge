@@ -46,7 +46,7 @@ type ConnectionContextValue = {
   error: string | null;
   tlsErrorCode: SecureSocketErrorCode | null;
   pinningSupport: { supported: boolean; isExpoGo: boolean; reason?: string };
-  lastLaunchStatus: { outcome: LaunchOutcome; message?: string } | null;
+  lastLaunchStatus: { outcome: LaunchOutcome; message?: string; requestId?: string } | null;
   savedPcs: SavedPcRecord[];
   activePc: SavedPcRecord | null;
   legacyMigration: LegacyMigrationResult;
@@ -126,6 +126,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   const [lastLaunchStatus, setLastLaunchStatus] = useState<{
     outcome: LaunchOutcome;
     message?: string;
+    requestId?: string;
   } | null>(null);
 
   const [apps, setApps] = useState<AppEntry[]>([]);
@@ -270,13 +271,22 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
         if (msg.payload.launchStatus) {
           setLastLaunchStatus({
             outcome: msg.payload.launchStatus,
-            message: msg.payload.message
+            message: msg.payload.message,
+            requestId: msg.payload.requestId
           });
         }
         return;
       }
 
       if (msg.type === 'error') {
+        // Only an error for one of our launches carries a request id (a new PC app).
+        if (msg.payload.requestId) {
+          setLastLaunchStatus({
+            outcome: 'failed',
+            message: msg.payload.message,
+            requestId: msg.payload.requestId
+          });
+        }
         if (appsLoading && errorEndsAppsLoading(msg.payload.code)) {
           setAppsLoading(false);
           setAppsError(msg.payload.message);
