@@ -1,4 +1,5 @@
 import type { LauncherItem } from '../types/launcher';
+import { moveItem } from './gridLayout';
 
 /**
  * Scenes: a named list of tiles that launch one after another, such as "Stream" opening OBS,
@@ -154,6 +155,66 @@ export const addScene = (scenes: readonly Scene[], draft: SceneDraft, id: string
   return { ok: true, scenes: [...scenes, scene] };
 };
 
+/**
+ * Replaces the scene `id` with `draft`, keeping its id and its place in the list. Same checks as
+ * `addScene`, except the name may stay as it is and the scene limit does not apply to an edit.
+ */
+export const updateScene = (
+  scenes: readonly Scene[],
+  id: string,
+  draft: SceneDraft
+): SceneResult => {
+  const index = scenes.findIndex((scene) => scene.id === id);
+  if (index < 0) return { ok: false, error: 'That scene no longer exists' };
+  let updated: Scene;
+  try {
+    updated = validateScene({ id, ...draft });
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : 'Invalid scene' };
+  }
+  const taken = scenes.some(
+    (existing) => existing.id !== id && existing.name.toLowerCase() === updated.name.toLowerCase()
+  );
+  if (taken) return { ok: false, error: 'A scene with that name already exists' };
+  return { ok: true, scenes: scenes.map((scene, i) => (i === index ? updated : scene)) };
+};
+
+/** Moves one picked tile id to a new position. Out-of-range moves return the list unchanged. */
+export const moveSceneItem = (ids: readonly string[], from: number, to: number): string[] =>
+  moveItem(ids, from, to);
+
+/** Tiles whose name contains `query`, ignoring case and surrounding spaces. Blank keeps all. */
+export const filterSceneItems = (items: readonly LauncherItem[], query: string): LauncherItem[] => {
+  const needle = query.trim().toLowerCase();
+  if (needle.length === 0) return [...items];
+  return items.filter((item) => item.name.toLowerCase().includes(needle));
+};
+
+/** True when `draft` would pass the scene checks: a name and 1 to MAX_SCENE_ITEMS tiles. */
+export const canSaveScene = (draft: SceneDraft): boolean => {
+  try {
+    validateScene({ id: 'draft', ...draft });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Ids of the scene's tiles that still exist, in scene order. Used to prefill the editor. */
+export const existingSceneItemIds = (scene: Scene, items: readonly LauncherItem[]): string[] => {
+  const known = new Set(items.map((item) => item.id));
+  return scene.itemIds.filter((id) => known.has(id));
+};
+
+export const SCENE_ICON_PREVIEW_MAX = 4;
+
+/** Up to `max` of the scene's tiles, in order, for the icon preview. Deleted tiles are skipped. */
+export const sceneIconItems = (
+  scene: Scene,
+  items: readonly LauncherItem[],
+  max: number = SCENE_ICON_PREVIEW_MAX
+): LauncherItem[] => planSceneRun(scene, items).run.slice(0, Math.max(0, max));
+
 export const removeScene = (scenes: readonly Scene[], id: string): Scene[] =>
   scenes.filter((scene) => scene.id !== id);
 
@@ -164,3 +225,40 @@ export const removeItemFromScenes = (scenes: readonly Scene[], itemId: string): 
     const itemIds = scene.itemIds.filter((id) => id !== itemId);
     return itemIds.length > 0 ? [{ ...scene, itemIds }] : [];
   });
+
+/** Slot a dragged strip icon lands in after moving `translation` px sideways, clamped to the list. */
+export const dragTargetIndex = (
+  from: number,
+  translation: number,
+  stride: number,
+  count: number
+): number => {
+  if (count <= 0 || stride <= 0) return 0;
+  const target = from + Math.round(translation / stride);
+  return Math.min(count - 1, Math.max(0, target));
+};
+
+export type StripHintLayout = {
+  /** Width of the strip in px. */
+  stripWidth: number;
+  /** Number of picked icons. */
+  count: number;
+  iconSize: number;
+  /** Space between two neighbouring icons. */
+  separator: number;
+  /** Padding on the left and right edge of the strip. */
+  edgePadding: number;
+  /** Width the "Drag to reorder" text needs. */
+  hintWidth: number;
+};
+
+/**
+ * True when "Drag to reorder" fits next to the icons without covering them. It only makes sense
+ * with two or more icons, and an unmeasured strip (width 0) shows no hint.
+ */
+export const fitsDragHint = (layout: StripHintLayout): boolean => {
+  const { stripWidth, count, iconSize, separator, edgePadding, hintWidth } = layout;
+  if (count < 2 || stripWidth <= 0) return false;
+  const icons = count * iconSize + (count - 1) * separator;
+  return stripWidth >= edgePadding + icons + hintWidth + edgePadding;
+};

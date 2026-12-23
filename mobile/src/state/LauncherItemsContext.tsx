@@ -22,6 +22,7 @@ type LauncherItemsContextValue = {
   moveGroup: (from: number, to: number) => Promise<void>;
   scenes: Scene[];
   addScene: (draft: SceneDraft) => Promise<SceneResult>;
+  updateScene: (id: string, draft: SceneDraft) => Promise<SceneResult>;
   removeScene: (id: string) => Promise<void>;
 };
 
@@ -31,7 +32,7 @@ export const LauncherItemsProvider = ({ children }: { children: React.ReactNode 
   const value = useLauncherItems();
   const groupState = useLauncherGroups();
   const { groups, addGroup, renameGroup, removeGroup, moveGroup } = groupState;
-  const { scenes, addScene, removeScene, forgetItem } = useScenes();
+  const { scenes, addScene, updateScene, removeScene, forgetItem } = useScenes();
   const { items, reorderItems } = value;
 
   const removeItemAndScenes = useCallback(
@@ -68,6 +69,7 @@ export const LauncherItemsProvider = ({ children }: { children: React.ReactNode 
       removeItem: removeItemAndScenes,
       scenes,
       addScene,
+      updateScene,
       removeScene,
       reorderItems: value.reorderItems
     }),
@@ -80,6 +82,7 @@ export const LauncherItemsProvider = ({ children }: { children: React.ReactNode 
       moveGroup,
       scenes,
       addScene,
+      updateScene,
       removeScene,
       removeItemAndScenes
     ]

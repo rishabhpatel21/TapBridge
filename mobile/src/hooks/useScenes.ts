@@ -8,13 +8,16 @@ import {
   addScene,
   parseStoredScenes,
   removeItemFromScenes,
-  removeScene
+  removeScene,
+  updateScene
 } from '../services/scenes';
 import { createId } from '../utils/id';
 
 export type SceneActions = {
   scenes: Scene[];
   addScene: (draft: SceneDraft) => Promise<SceneResult>;
+  /** Saves an edit to the scene `id`, keeping its place in the list. */
+  updateScene: (id: string, draft: SceneDraft) => Promise<SceneResult>;
   removeScene: (id: string) => Promise<void>;
   /** Takes a deleted tile out of every scene. */
   forgetItem: (itemId: string) => Promise<void>;
@@ -50,6 +53,15 @@ export const useScenes = (): SceneActions => {
     [scenes, persist]
   );
 
+  const update = useCallback(
+    async (id: string, draft: SceneDraft): Promise<SceneResult> => {
+      const result = updateScene(scenes, id, draft);
+      if (result.ok) await persist(result.scenes);
+      return result;
+    },
+    [scenes, persist]
+  );
+
   const remove = useCallback((id: string) => persist(removeScene(scenes, id)), [scenes, persist]);
 
   const forgetItem = useCallback(
@@ -62,5 +74,5 @@ export const useScenes = (): SceneActions => {
     [scenes, persist]
   );
 
-  return { scenes, addScene: add, removeScene: remove, forgetItem };
+  return { scenes, addScene: add, updateScene: update, removeScene: remove, forgetItem };
 };
