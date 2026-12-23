@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 
 export type AnimatedModalVariant = 'sheet' | 'center';
 
@@ -32,6 +33,8 @@ const CENTER_SCALE_FROM = 0.94;
 const CENTER_PADDING_PX = 16;
 /** Widest a sheet grows, in dp, so it stays readable in landscape and on tablets. */
 const SHEET_MAX_WIDTH = 640;
+/** Widest a centred dialog grows on tablets; the widest dialog (scene editor) is 820. */
+const CENTER_MAX_WIDTH_TABLET = 820;
 
 /**
  * Modal wrapper that animates the backdrop and the content separately.
@@ -51,6 +54,7 @@ export const AnimatedModal = ({
 }: Props) => {
   const { height: windowHeight } = useWindowDimensions();
   const { colors } = useTheme();
+  const { tablet } = useScreenLayout();
   const insets = useSafeAreaInsets();
   const progress = useRef(new Animated.Value(0)).current;
   const [mounted, setMounted] = useState(visible);
@@ -125,7 +129,14 @@ export const AnimatedModal = ({
         style={[styles.layout, variant === 'sheet' ? styles.sheetLayout : styles.centerLayout]}
         pointerEvents="box-none"
       >
-        <Animated.View style={[variant === 'sheet' ? styles.sheet : styles.center, contentStyle]}>
+        <Animated.View
+          style={[
+            variant === 'sheet' ? styles.sheet : styles.center,
+            // Tablets keep centred dialogs from stretching across a wide window.
+            tablet && variant === 'center' && styles.centerTablet,
+            contentStyle
+          ]}
+        >
           <View style={styles.body}>{children}</View>
           {variant === 'sheet' ? (
             // Fills the gesture bar or button bar area so the sheet reaches the screen edge.
@@ -144,6 +155,7 @@ const styles = StyleSheet.create({
   // measured against the sheet's own content, which cuts off the end and leaves a gap below.
   sheet: { width: '100%', maxWidth: SHEET_MAX_WIDTH, maxHeight: '92%', alignSelf: 'center' },
   center: { maxHeight: '100%' },
+  centerTablet: { width: '100%', maxWidth: CENTER_MAX_WIDTH_TABLET, alignSelf: 'center' },
   body: { flexShrink: 1 },
   centerLayout: { justifyContent: 'center', padding: CENTER_PADDING_PX }
 });

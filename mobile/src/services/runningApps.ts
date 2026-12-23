@@ -334,8 +334,10 @@ const clamp = (value: number, min: number, max: number): number =>
 /**
  * Where the pop-over goes. Portrait: right edge on the row's right edge, 9 under the button, or
  * above it when there is no room below. Landscape: beside the row, to the right for a row in the
- * left half and to the left for a row in the right half. Always 16 inside the window; when it does
- * not fit, it gets the room there is (maxHeight) and scrolls.
+ * left half and to the left for a row in the right half, or to the other side when only that side
+ * has room. When neither side of the row has room (a narrow or centred dialog in a wide window, or
+ * a single column), it is placed like portrait instead of covering the row. Always 16 inside the
+ * window; when it does not fit, it gets the room there is (maxHeight) and scrolls.
  */
 export const menuPlacement = (input: MenuPlacementInput): MenuPlacement => {
   const { button, row, window, insets, itemCount, landscape } = input;
@@ -346,10 +348,16 @@ export const menuPlacement = (input: MenuPlacementInput): MenuPlacement => {
   const wanted = menuHeight(itemCount);
   const available = Math.max(0, maxBottom - minTop);
 
-  if (landscape) {
-    const inLeftColumn = row.x + row.width / 2 < window.width / 2;
+  const roomRight = maxLeft + MENU_WIDTH_PX - (row.x + row.width + MENU_ANCHOR_GAP_PX);
+  const roomLeft = row.x - MENU_ANCHOR_GAP_PX - minLeft;
+  const fitsRight = roomRight >= MENU_WIDTH_PX;
+  const fitsLeft = roomLeft >= MENU_WIDTH_PX;
+
+  if (landscape && (fitsRight || fitsLeft)) {
+    const preferRight = row.x + row.width / 2 < window.width / 2;
+    const toTheRight = preferRight ? fitsRight : !fitsLeft;
     const left = clamp(
-      inLeftColumn
+      toTheRight
         ? row.x + row.width + MENU_ANCHOR_GAP_PX
         : row.x - MENU_ANCHOR_GAP_PX - MENU_WIDTH_PX,
       minLeft,

@@ -11,6 +11,7 @@ import {
   TextInput,
   View
 } from 'react-native';
+import { ScreenColumn } from './ScreenColumn';
 import { Ionicons } from '@expo/vector-icons';
 import { SvgXml } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -171,116 +172,120 @@ export const AppPickerModal = ({
           { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom }
         ]}
       >
-        <View style={styles.header}>
-          <Pressable onPress={onClose} style={styles.backButton} accessibilityLabel="Back">
-            <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
-          </Pressable>
-          <Text style={styles.title}>Add apps</Text>
-          {closeOnSelect ? (
-            <Pressable
-              onPress={onRefresh}
-              disabled={loading || iconsLoading}
-              style={[styles.refresh, (loading || iconsLoading) && styles.disabled]}
-              accessibilityLabel="Refresh apps"
-            >
-              {iconsLoading ? (
-                <ActivityIndicator size="small" color={colors.textSecondary} />
-              ) : (
-                <Ionicons name="refresh-outline" size={18} color={colors.textPrimary} />
-              )}
+        <ScreenColumn>
+          <View style={styles.header}>
+            <Pressable onPress={onClose} style={styles.backButton} accessibilityLabel="Back">
+              <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
             </Pressable>
+            <Text style={styles.title}>Add apps</Text>
+            {closeOnSelect ? (
+              <Pressable
+                onPress={onRefresh}
+                disabled={loading || iconsLoading}
+                style={[styles.refresh, (loading || iconsLoading) && styles.disabled]}
+                accessibilityLabel="Refresh apps"
+              >
+                {iconsLoading ? (
+                  <ActivityIndicator size="small" color={colors.textSecondary} />
+                ) : (
+                  <Ionicons name="refresh-outline" size={18} color={colors.textPrimary} />
+                )}
+              </Pressable>
+            ) : (
+              <Pressable onPress={done} style={styles.doneButton}>
+                <Text style={styles.doneText}>Done</Text>
+              </Pressable>
+            )}
+          </View>
+
+          <View style={styles.searchRow}>
+            <Ionicons name="search" size={16} color={colors.textSecondary} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder={`Search ${apps.length} apps on this PC`}
+              placeholderTextColor={colors.textSecondary}
+              style={styles.search}
+              autoCorrect={false}
+            />
+          </View>
+
+          <View style={styles.chips}>
+            {APP_FILTERS.map(({ id, label }) => (
+              <Pressable
+                key={id}
+                onPress={() => setFilter(id)}
+                style={[styles.chip, filter === id && styles.chipActive]}
+                accessibilityState={{ selected: filter === id }}
+              >
+                <Text style={[styles.chipText, filter === id && styles.chipTextActive]}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {groups && groups.length > 0 ? (
+            <View style={styles.groupBar}>
+              <Text style={styles.groupLabel}>Add to</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {groups.map((group) => {
+                  const selected = group.id === targetGroupId;
+                  return (
+                    <Pressable
+                      key={group.id}
+                      onPress={() => onTargetGroupChange?.(group.id)}
+                      style={[styles.chip, styles.groupChip, selected && styles.chipActive]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`Add new apps to ${group.name}`}
+                    >
+                      <Text style={[styles.chipText, selected && styles.chipTextActive]}>
+                        {group.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          {!showList ? (
+            <View style={styles.center}>
+              <ActivityIndicator color={colors.accent} />
+              <Text style={styles.muted}>Scanning apps...</Text>
+            </View>
+          ) : error && apps.length === 0 ? (
+            <View style={styles.center}>
+              <Text style={styles.error}>{error}</Text>
+            </View>
           ) : (
-            <Pressable onPress={done} style={styles.doneButton}>
-              <Text style={styles.doneText}>Done</Text>
-            </Pressable>
+            <FlatList
+              data={rows}
+              keyExtractor={(row) => row.key}
+              renderItem={renderRow}
+              contentContainerStyle={styles.list}
+              keyboardShouldPersistTaps="handled"
+              ListHeaderComponent={
+                <>
+                  {error ? <Text style={styles.error}>{error}</Text> : null}
+                  {onCreateCustom ? (
+                    <Pressable onPress={onCreateCustom} style={styles.customRow}>
+                      <Ionicons name="globe-outline" size={18} color={colors.textPrimary} />
+                      <Text style={styles.customText}>Add a website or custom shortcut</Text>
+                      <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+                    </Pressable>
+                  ) : null}
+                </>
+              }
+              ListEmptyComponent={
+                <View style={styles.center}>
+                  <Text style={styles.muted}>No apps found.</Text>
+                </View>
+              }
+            />
           )}
-        </View>
-
-        <View style={styles.searchRow}>
-          <Ionicons name="search" size={16} color={colors.textSecondary} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder={`Search ${apps.length} apps on this PC`}
-            placeholderTextColor={colors.textSecondary}
-            style={styles.search}
-            autoCorrect={false}
-          />
-        </View>
-
-        <View style={styles.chips}>
-          {APP_FILTERS.map(({ id, label }) => (
-            <Pressable
-              key={id}
-              onPress={() => setFilter(id)}
-              style={[styles.chip, filter === id && styles.chipActive]}
-              accessibilityState={{ selected: filter === id }}
-            >
-              <Text style={[styles.chipText, filter === id && styles.chipTextActive]}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
-
-        {groups && groups.length > 0 ? (
-          <View style={styles.groupBar}>
-            <Text style={styles.groupLabel}>Add to</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {groups.map((group) => {
-                const selected = group.id === targetGroupId;
-                return (
-                  <Pressable
-                    key={group.id}
-                    onPress={() => onTargetGroupChange?.(group.id)}
-                    style={[styles.chip, styles.groupChip, selected && styles.chipActive]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`Add new apps to ${group.name}`}
-                  >
-                    <Text style={[styles.chipText, selected && styles.chipTextActive]}>
-                      {group.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        ) : null}
-
-        {!showList ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.accent} />
-            <Text style={styles.muted}>Scanning apps...</Text>
-          </View>
-        ) : error && apps.length === 0 ? (
-          <View style={styles.center}>
-            <Text style={styles.error}>{error}</Text>
-          </View>
-        ) : (
-          <FlatList
-            data={rows}
-            keyExtractor={(row) => row.key}
-            renderItem={renderRow}
-            contentContainerStyle={styles.list}
-            keyboardShouldPersistTaps="handled"
-            ListHeaderComponent={
-              <>
-                {error ? <Text style={styles.error}>{error}</Text> : null}
-                {onCreateCustom ? (
-                  <Pressable onPress={onCreateCustom} style={styles.customRow}>
-                    <Ionicons name="globe-outline" size={18} color={colors.textPrimary} />
-                    <Text style={styles.customText}>Add a website or custom shortcut</Text>
-                    <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
-                  </Pressable>
-                ) : null}
-              </>
-            }
-            ListEmptyComponent={
-              <View style={styles.center}>
-                <Text style={styles.muted}>No apps found.</Text>
-              </View>
-            }
-          />
-        )}
+        </ScreenColumn>
       </View>
     </Modal>
   );

@@ -33,10 +33,16 @@ export const StateView = ({
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const danger = tone === 'danger';
-  const { landscape } = useScreenLayout();
+  const { landscape, tablet, columnMaxWidth } = useScreenLayout();
 
   return (
-    <View style={[styles.wrap, landscape && styles.wrapLandscape]}>
+    <View
+      style={[
+        styles.wrap,
+        landscape && styles.wrapLandscape,
+        tablet && [styles.wrapTablet, { maxWidth: columnMaxWidth }]
+      ]}
+    >
       <View style={[styles.center, landscape && styles.centerLandscape]}>
         <View style={[styles.disc, danger && styles.discDanger, landscape && styles.discLandscape]}>
           <Ionicons name={icon} size={44} color={danger ? colors.danger : colors.accent} />
@@ -72,6 +78,7 @@ export const StateView = ({
 import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
+    wrapTablet: { width: '100%', alignSelf: 'center' },
     wrap: { flex: 1, paddingHorizontal: spacing.md, paddingBottom: spacing.xl },
     wrapLandscape: {
       flexDirection: 'row',

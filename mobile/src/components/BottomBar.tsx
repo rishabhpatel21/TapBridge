@@ -4,7 +4,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { NeuView } from './NeuView';
-import { NAV_RAIL_WIDTH } from '../services/screenLayout';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -22,11 +21,12 @@ type Props = {
 };
 
 const ICON_SIZE = 22;
+const TABLET_ICON_SIZE = 26;
 
 export const BottomBar = ({ actions }: Props) => {
   const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
-  const { landscape, insetRight } = useScreenLayout();
+  const { landscape, insetRight, tablet, railWidth } = useScreenLayout();
+  const styles = useMemo(() => createStyles(colors, railWidth), [colors, railWidth]);
 
   return (
     <View
@@ -41,11 +41,11 @@ export const BottomBar = ({ actions }: Props) => {
             accessibilityRole="button"
             accessibilityLabel={action.label}
             accessibilityState={{ selected: !!action.active }}
-            style={[styles.item, action.active && styles.itemActive]}
+            style={[styles.item, tablet && styles.itemTablet, action.active && styles.itemActive]}
           >
             <Ionicons
               name={action.icon}
-              size={ICON_SIZE}
+              size={tablet ? TABLET_ICON_SIZE : ICON_SIZE}
               color={action.active ? colors.textPrimary : colors.textSecondary}
             />
           </Pressable>
@@ -55,7 +55,7 @@ export const BottomBar = ({ actions }: Props) => {
   );
 };
 
-const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const createStyles = (colors: ReturnType<typeof useTheme>['colors'], railWidth: number) =>
   StyleSheet.create({
     wrap: {
       position: 'absolute',
@@ -68,7 +68,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       position: 'absolute',
       top: 0,
       bottom: 0,
-      width: NAV_RAIL_WIDTH - spacing.md,
+      width: railWidth - spacing.md,
       justifyContent: 'center',
       alignItems: 'center'
     },
@@ -88,6 +88,10 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: radius.pill,
       alignItems: 'center',
       justifyContent: 'center'
+    },
+    itemTablet: {
+      height: 56,
+      width: 76
     },
     itemActive: {
       backgroundColor: colors.bg,

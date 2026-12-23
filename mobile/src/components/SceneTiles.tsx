@@ -9,6 +9,8 @@ import { useTheme } from '../theme/ThemeContext';
 import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { neuInsetStyle, neuShade } from '../theme/shadow';
+import { useScreenLayout } from '../hooks/useScreenLayout';
+import { scaled } from '../services/tileScale';
 
 const TILE_RADIUS = 14; // px
 
@@ -41,7 +43,8 @@ export const SceneTiles = ({
   onNew
 }: Props) => {
   const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { tileScale } = useScreenLayout();
+  const styles = useMemo(() => createStyles(colors, tileScale), [colors, tileScale]);
   const [width, setWidth] = useState(0);
   const metrics = useMemo(() => gridMetrics(width, columns), [width, columns]);
   const cell = { width: metrics.cellWidth, height: metrics.cellHeight };
@@ -64,7 +67,12 @@ export const SceneTiles = ({
               accessibilityHint="Long press to edit"
             >
               <View style={styles.iconWrap}>
-                <SceneIconPreview scene={scene} items={items} fallbackColor={colors.accent} />
+                <SceneIconPreview
+                  scene={scene}
+                  items={items}
+                  fallbackColor={colors.accent}
+                  scale={tileScale}
+                />
               </View>
               <Text numberOfLines={2} style={styles.label}>
                 {scene.name}
@@ -83,7 +91,7 @@ export const SceneTiles = ({
           accessibilityLabel="New scene"
         >
           <View style={styles.newIcon}>
-            <Ionicons name="add" size={20} color={colors.textPrimary} />
+            <Ionicons name="add" size={scaled(20, tileScale)} color={colors.textPrimary} />
           </View>
           <Text style={styles.newLabel}>New scene</Text>
         </Pressable>
@@ -97,19 +105,25 @@ const PREVIEW_ICON_PX = 16;
 const SceneIconPreview = ({
   scene,
   items,
-  fallbackColor
+  fallbackColor,
+  scale
 }: {
   scene: Scene;
   items: LauncherItem[];
   fallbackColor: string;
+  scale: number;
 }) => {
   const icons = sceneIconItems(scene, items);
-  if (icons.length === 0) return <Ionicons name="layers" size={22} color={fallbackColor} />;
+  if (icons.length === 0)
+    return <Ionicons name="layers" size={scaled(22, scale)} color={fallbackColor} />;
   return (
-    <View style={previewStyles.grid}>
+    <View style={[previewStyles.grid, { width: scaled(36, scale) }]}>
       {icons.map((item) => (
-        <View key={item.id} style={previewStyles.cell}>
-          <Icon icon={item.icon} size={PREVIEW_ICON_PX} />
+        <View
+          key={item.id}
+          style={[previewStyles.cell, { width: scaled(18, scale), height: scaled(18, scale) }]}
+        >
+          <Icon icon={item.icon} size={scaled(PREVIEW_ICON_PX, scale)} />
         </View>
       ))}
     </View>
@@ -121,7 +135,7 @@ const previewStyles = StyleSheet.create({
   cell: { width: 18, height: 18, alignItems: 'center', justifyContent: 'center' }
 });
 
-const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const createStyles = (colors: ReturnType<typeof useTheme>['colors'], tileScale: number) =>
   StyleSheet.create({
     wrap: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.md },
     centered: { justifyContent: 'center' },
@@ -137,15 +151,20 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     busy: { opacity: 0.5 },
     iconWrap: {
-      height: 40,
-      width: 40,
+      height: scaled(40, tileScale),
+      width: scaled(40, tileScale),
       borderRadius: 12,
       ...neuInsetStyle(colors),
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: spacing.xs
     },
-    label: { ...typography.caption, color: colors.textPrimary, textAlign: 'center' },
+    label: {
+      ...typography.caption,
+      fontSize: scaled(typography.caption.fontSize, tileScale),
+      color: colors.textPrimary,
+      textAlign: 'center'
+    },
     badge: {
       position: 'absolute',
       top: 6,
@@ -168,13 +187,18 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center'
     },
     newIcon: {
-      height: 40,
-      width: 40,
-      borderRadius: 20,
+      height: scaled(40, tileScale),
+      width: scaled(40, tileScale),
+      borderRadius: scaled(20, tileScale),
       backgroundColor: colors.bg,
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: spacing.xs
     },
-    newLabel: { ...typography.caption, color: colors.textSecondary, textAlign: 'center' }
+    newLabel: {
+      ...typography.caption,
+      fontSize: scaled(typography.caption.fontSize, tileScale),
+      color: colors.textSecondary,
+      textAlign: 'center'
+    }
   });

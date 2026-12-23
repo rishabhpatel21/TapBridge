@@ -12,6 +12,7 @@ import { LocalNetwork, readLocalNetwork } from '../services/localNetwork';
 import { PairingQrPayload } from '../types/pairing';
 import { AnimatedModal } from './AnimatedModal';
 import { useTheme } from '../theme/ThemeContext';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
@@ -19,6 +20,7 @@ import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
 const CODE_VALIDITY_MS = 120_000;
 
 const BACKDROP = 'rgba(6, 10, 18, 0.55)';
+const CARD_MAX_WIDTH_TABLET = 520;
 
 type Props = {
   visible: boolean;
@@ -28,6 +30,7 @@ type Props = {
 
 export const CodePairModal = ({ visible, onClose, onSubmit }: Props) => {
   const { colors } = useTheme();
+  const { tablet } = useScreenLayout();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [network, setNetwork] = useState<LocalNetwork | null>(null);
   const [fullAddress, setFullAddress] = useState(false);
@@ -96,7 +99,10 @@ export const CodePairModal = ({ visible, onClose, onSubmit }: Props) => {
 
   return (
     <AnimatedModal visible={visible} onClose={onClose} variant="center" backdropColor={BACKDROP}>
-      <LinearGradient colors={[colors.panel, colors.bgElevated]} style={styles.card}>
+      <LinearGradient
+        colors={[colors.panel, colors.bgElevated]}
+        style={[styles.card, tablet && styles.cardTablet]}
+      >
         <View style={styles.header}>
           <View style={styles.titleRow}>
             <Ionicons name="keypad-outline" size={20} color={colors.accent} />
@@ -215,6 +221,7 @@ export const CodePairModal = ({ visible, onClose, onSubmit }: Props) => {
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
+    cardTablet: { width: '100%', maxWidth: CARD_MAX_WIDTH_TABLET, alignSelf: 'center' },
     card: {
       flexShrink: 1,
       borderRadius: radius.xl,

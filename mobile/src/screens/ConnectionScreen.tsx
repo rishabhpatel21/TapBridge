@@ -18,7 +18,6 @@ import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
 import { formatPairedAt } from '../services/relativeTime';
 import { describePcTrust } from '../services/pcTrust';
-import { LANDSCAPE_CONTENT_MAX_WIDTH } from '../services/screenLayout';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 import { PairingQrPayload, SavedPcRecord } from '../types/pairing';
 
@@ -58,7 +57,7 @@ export default function ConnectionScreen() {
 
   const [scannerOpen, setScannerOpen] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
-  const { landscape, insetLeft, insetRight, insetTop } = useScreenLayout();
+  const { landscape, insetLeft, insetRight, insetTop, columnMaxWidth, tablet } = useScreenLayout();
   const [helpOpen, setHelpOpen] = useState(false);
   const [securityTarget, setSecurityTarget] = useState<SavedPcRecord | null>(null);
 
@@ -106,7 +105,7 @@ export default function ConnectionScreen() {
         contentContainerStyle={[
           styles.scrollContent,
           { paddingTop: Math.max(insetTop + spacing.sm, landscape ? spacing.lg : spacing.xl + 10) },
-          landscape && {
+          (landscape || tablet) && {
             paddingLeft: spacing.md + insetLeft,
             paddingRight: spacing.md + insetRight
           }
@@ -116,7 +115,7 @@ export default function ConnectionScreen() {
         <Animated.View
           style={[
             styles.container,
-            landscape && styles.containerLandscape,
+            (landscape || tablet) && [styles.containerCentred, { maxWidth: columnMaxWidth }],
             { opacity: fade, transform: [{ translateY: lift }] }
           ]}
         >
@@ -441,10 +440,10 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     container: {
       gap: spacing.md
     },
-    containerLandscape: {
+    // Centred column; the width cap comes from the screen layout.
+    containerCentred: {
       alignSelf: 'center',
-      width: '100%',
-      maxWidth: LANDSCAPE_CONTENT_MAX_WIDTH
+      width: '100%'
     },
     topBar: {
       flexDirection: 'row',

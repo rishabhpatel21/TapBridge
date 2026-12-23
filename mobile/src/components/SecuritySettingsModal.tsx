@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScreenColumn } from './ScreenColumn';
 import { Ionicons } from '@expo/vector-icons';
 import { getPinningRuntimeSupport } from '../services/secureWebSocket';
 import { formatFingerprint } from '../services/fingerprint';
@@ -105,161 +106,166 @@ export const SecuritySettingsModal = ({
           { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom }
         ]}
       >
-        <View style={styles.header}>
-          <Pressable onPress={handleClose} style={styles.backBtn} accessibilityLabel="Back">
-            <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
-          </Pressable>
-          <Text style={styles.title}>Security</Text>
-        </View>
-
-        {!pc ? (
-          <View style={styles.emptyBox}>
-            <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
-            <Text style={styles.emptyTitle}>No PC paired yet</Text>
-            <Text style={styles.emptyText}>
-              Scan the pairing QR code in TapBridge Desktop to set up an authenticated, encrypted
-              link.
-            </Text>
-            <Pressable style={styles.primaryBtn} onPress={repair}>
-              <Text style={styles.primaryBtnText}>Scan pairing QR</Text>
+        <ScreenColumn>
+          <View style={styles.header}>
+            <Pressable onPress={handleClose} style={styles.backBtn} accessibilityLabel="Back">
+              <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
             </Pressable>
+            <Text style={styles.title}>Security</Text>
           </View>
-        ) : (
-          <ScrollView contentContainerStyle={styles.body}>
-            <View style={[styles.badgeTile, !isSecure && styles.badgeTileWarn]}>
-              <Ionicons
-                name={isSecure ? 'checkmark' : 'alert'}
-                size={44}
-                color={isSecure ? colors.onAccent : colors.danger}
-              />
-            </View>
-            <Text style={styles.headline}>{headline}</Text>
-            <Text style={styles.subline}>{subline}</Text>
-            <View style={styles.fingerprintPill}>
-              <Text style={styles.fingerprintText}>{fingerprintLabel}</Text>
-            </View>
 
-            <View style={styles.infoCard}>
-              {summaryRows.map(([label, value], index) => (
-                <View key={label} style={[styles.summaryRow, index > 0 && styles.summaryRowBorder]}>
-                  <Text style={styles.label}>{label}</Text>
-                  <Text style={styles.valueStrong}>{value}</Text>
-                </View>
-              ))}
-            </View>
-
-            <Pressable style={styles.outlineBtn} onPress={repair}>
-              <Text style={styles.outlineBtnText}>Re-pair this PC</Text>
-            </Pressable>
-
-            <Pressable onPress={() => setShowAdvanced((v) => !v)} style={styles.advancedToggle}>
-              <Text style={styles.advancedText}>
-                {showAdvanced ? 'Hide details' : 'Advanced details'}
+          {!pc ? (
+            <View style={styles.emptyBox}>
+              <Ionicons name="laptop-outline" size={32} color={colors.textSecondary} />
+              <Text style={styles.emptyTitle}>No PC paired yet</Text>
+              <Text style={styles.emptyText}>
+                Scan the pairing QR code in TapBridge Desktop to set up an authenticated, encrypted
+                link.
               </Text>
-              <Ionicons
-                name={showAdvanced ? 'chevron-up' : 'chevron-down'}
-                size={14}
-                color={colors.textSecondary}
-              />
-            </Pressable>
+              <Pressable style={styles.primaryBtn} onPress={repair}>
+                <Text style={styles.primaryBtnText}>Scan pairing QR</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <ScrollView contentContainerStyle={styles.body}>
+              <View style={[styles.badgeTile, !isSecure && styles.badgeTileWarn]}>
+                <Ionicons
+                  name={isSecure ? 'checkmark' : 'alert'}
+                  size={44}
+                  color={isSecure ? colors.onAccent : colors.danger}
+                />
+              </View>
+              <Text style={styles.headline}>{headline}</Text>
+              <Text style={styles.subline}>{subline}</Text>
+              <View style={styles.fingerprintPill}>
+                <Text style={styles.fingerprintText}>{fingerprintLabel}</Text>
+              </View>
 
-            {showAdvanced ? (
               <View style={styles.infoCard}>
-                <View style={styles.infoRowBetween}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.label}>Paired PC</Text>
-                    <Text style={styles.valueStrong}>{pc.pcName}</Text>
-                  </View>
-                  <Pressable
-                    style={styles.smallBtn}
-                    onPress={() => {
-                      setNameDraft(pc.pcName);
-                      setEditingName((v) => !v);
-                    }}
-                  >
-                    <Text style={styles.smallBtnText}>Rename</Text>
-                  </Pressable>
-                </View>
-                {editingName ? (
-                  <View style={styles.renameRow}>
-                    <TextInput
-                      style={styles.input}
-                      value={nameDraft}
-                      onChangeText={setNameDraft}
-                      placeholder="PC display name"
-                      placeholderTextColor={colors.textSecondary}
-                    />
-                    <Pressable
-                      style={styles.smallPrimaryBtn}
-                      onPress={() => {
-                        void onRename(pc.pcId, nameDraft);
-                        setEditingName(false);
-                      }}
-                    >
-                      <Text style={styles.smallPrimaryBtnText}>Save</Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-
-                {[
-                  [
-                    'PC identity and pin format',
-                    `${pc.pcId} · ${pc.pinFormat || 'spki-sha256'}`,
-                    true
-                  ],
-                  [
-                    'Trusted SPKI pin (SHA-256, Base64)',
-                    pc.spkiPin || 'Missing (re-pair required)',
-                    true
-                  ],
-                  ['Certificate DER fingerprint', pc.certFingerprint, true],
-                  ['TLS pinning status', tlsVerificationStatus, false],
-                  ['Last identity verification', lastVerifiedLabel, false],
-                  ['Device ID', pc.deviceId, true],
-                  [
-                    'Device credential',
-                    `Stored in OS SecureStore (v${pc.credentialVersion}). Never shown, exported or kept in AsyncStorage.`,
-                    false
-                  ]
-                ].map(([label, value, mono]) => (
+                {summaryRows.map(([label, value], index) => (
                   <View
-                    key={label as string}
-                    style={[styles.summaryRowStack, styles.summaryRowBorder]}
+                    key={label}
+                    style={[styles.summaryRow, index > 0 && styles.summaryRowBorder]}
                   >
-                    <Text style={styles.label}>{label as string}</Text>
-                    <Text style={mono ? styles.mono : styles.value}>{value as string}</Text>
+                    <Text style={styles.label}>{label}</Text>
+                    <Text style={styles.valueStrong}>{value}</Text>
                   </View>
                 ))}
               </View>
-            ) : null}
 
-            {!confirmForget ? (
-              <Pressable style={styles.forgetBtn} onPress={() => setConfirmForget(true)}>
-                <Text style={styles.forgetText}>Forget this PC</Text>
+              <Pressable style={styles.outlineBtn} onPress={repair}>
+                <Text style={styles.outlineBtnText}>Re-pair this PC</Text>
               </Pressable>
-            ) : (
-              <View style={styles.confirmBox}>
-                <Text style={styles.confirmText}>
-                  This removes TapBridge's local credential on this phone only. To revoke access on
-                  your PC, also revoke this device in TapBridge Desktop under Devices.
+
+              <Pressable onPress={() => setShowAdvanced((v) => !v)} style={styles.advancedToggle}>
+                <Text style={styles.advancedText}>
+                  {showAdvanced ? 'Hide details' : 'Advanced details'}
                 </Text>
-                <View style={styles.confirmActions}>
-                  <Pressable style={styles.smallBtn} onPress={() => setConfirmForget(false)}>
-                    <Text style={styles.smallBtnText}>Cancel</Text>
-                  </Pressable>
-                  <Pressable
-                    style={styles.dangerSolidBtn}
-                    onPress={() => {
-                      void onForget(pc.pcId).then(handleClose);
-                    }}
-                  >
-                    <Text style={styles.dangerSolidText}>Confirm forget</Text>
-                  </Pressable>
+                <Ionicons
+                  name={showAdvanced ? 'chevron-up' : 'chevron-down'}
+                  size={14}
+                  color={colors.textSecondary}
+                />
+              </Pressable>
+
+              {showAdvanced ? (
+                <View style={styles.infoCard}>
+                  <View style={styles.infoRowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>Paired PC</Text>
+                      <Text style={styles.valueStrong}>{pc.pcName}</Text>
+                    </View>
+                    <Pressable
+                      style={styles.smallBtn}
+                      onPress={() => {
+                        setNameDraft(pc.pcName);
+                        setEditingName((v) => !v);
+                      }}
+                    >
+                      <Text style={styles.smallBtnText}>Rename</Text>
+                    </Pressable>
+                  </View>
+                  {editingName ? (
+                    <View style={styles.renameRow}>
+                      <TextInput
+                        style={styles.input}
+                        value={nameDraft}
+                        onChangeText={setNameDraft}
+                        placeholder="PC display name"
+                        placeholderTextColor={colors.textSecondary}
+                      />
+                      <Pressable
+                        style={styles.smallPrimaryBtn}
+                        onPress={() => {
+                          void onRename(pc.pcId, nameDraft);
+                          setEditingName(false);
+                        }}
+                      >
+                        <Text style={styles.smallPrimaryBtnText}>Save</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+
+                  {[
+                    [
+                      'PC identity and pin format',
+                      `${pc.pcId} · ${pc.pinFormat || 'spki-sha256'}`,
+                      true
+                    ],
+                    [
+                      'Trusted SPKI pin (SHA-256, Base64)',
+                      pc.spkiPin || 'Missing (re-pair required)',
+                      true
+                    ],
+                    ['Certificate DER fingerprint', pc.certFingerprint, true],
+                    ['TLS pinning status', tlsVerificationStatus, false],
+                    ['Last identity verification', lastVerifiedLabel, false],
+                    ['Device ID', pc.deviceId, true],
+                    [
+                      'Device credential',
+                      `Stored in OS SecureStore (v${pc.credentialVersion}). Never shown, exported or kept in AsyncStorage.`,
+                      false
+                    ]
+                  ].map(([label, value, mono]) => (
+                    <View
+                      key={label as string}
+                      style={[styles.summaryRowStack, styles.summaryRowBorder]}
+                    >
+                      <Text style={styles.label}>{label as string}</Text>
+                      <Text style={mono ? styles.mono : styles.value}>{value as string}</Text>
+                    </View>
+                  ))}
                 </View>
-              </View>
-            )}
-          </ScrollView>
-        )}
+              ) : null}
+
+              {!confirmForget ? (
+                <Pressable style={styles.forgetBtn} onPress={() => setConfirmForget(true)}>
+                  <Text style={styles.forgetText}>Forget this PC</Text>
+                </Pressable>
+              ) : (
+                <View style={styles.confirmBox}>
+                  <Text style={styles.confirmText}>
+                    This removes TapBridge's local credential on this phone only. To revoke access
+                    on your PC, also revoke this device in TapBridge Desktop under Devices.
+                  </Text>
+                  <View style={styles.confirmActions}>
+                    <Pressable style={styles.smallBtn} onPress={() => setConfirmForget(false)}>
+                      <Text style={styles.smallBtnText}>Cancel</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.dangerSolidBtn}
+                      onPress={() => {
+                        void onForget(pc.pcId).then(handleClose);
+                      }}
+                    >
+                      <Text style={styles.dangerSolidText}>Confirm forget</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )}
+            </ScrollView>
+          )}
+        </ScreenColumn>
       </View>
     </Modal>
   );

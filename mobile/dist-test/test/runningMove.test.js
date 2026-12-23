@@ -156,3 +156,65 @@ const base = {
     strict_1.default.ok(edge.top + edge.maxHeight <= 390 - land.insets.bottom - runningApps_1.MENU_EDGE_PX);
     strict_1.default.ok(edge.maxHeight > 0);
 });
+(0, node_test_1.default)('tablet portrait: the menu hangs under the button inside the centred sheet', () => {
+    const tabletPortrait = {
+        window: { width: 820, height: 1180 },
+        insets: { top: 24, bottom: 20, left: 0, right: 0 },
+        landscape: false
+    };
+    const placed = (0, runningApps_1.menuPlacement)({
+        ...tabletPortrait,
+        itemCount: 3,
+        row: { x: 90, y: 500, width: 640, height: 58 },
+        button: { x: 680, y: 508, width: 40, height: 40 }
+    });
+    strict_1.default.equal(placed.left, 90 + 640 - runningApps_1.MENU_WIDTH_PX);
+    strict_1.default.equal(placed.top, 508 + 40 + runningApps_1.MENU_ANCHOR_GAP_PX);
+    strict_1.default.ok(placed.left + placed.width <= 820 - runningApps_1.MENU_EDGE_PX);
+});
+(0, node_test_1.default)('landscape with no room beside the row falls back to under the button', () => {
+    // A single 640-wide column in an 820-wide window: 90 px each side, less than the menu needs.
+    const placed = (0, runningApps_1.menuPlacement)({
+        window: { width: 820, height: 760 },
+        insets: { top: 24, bottom: 20, left: 0, right: 0 },
+        landscape: true,
+        itemCount: 2,
+        row: { x: 90, y: 300, width: 640, height: 58 },
+        button: { x: 680, y: 308, width: 40, height: 40 }
+    });
+    strict_1.default.equal(placed.left, 90 + 640 - runningApps_1.MENU_WIDTH_PX);
+    strict_1.default.equal(placed.top, 308 + 40 + runningApps_1.MENU_ANCHOR_GAP_PX);
+    strict_1.default.ok(placed.left + runningApps_1.MENU_WIDTH_PX <= 90 + 640, 'it does not cover the row from the side');
+});
+(0, node_test_1.default)('tablet landscape: a left-column row opens to the right, a right-column row to the left', () => {
+    const land = {
+        window: { width: 1180, height: 820 },
+        insets: { top: 24, bottom: 20, left: 0, right: 0 },
+        landscape: true
+    };
+    const leftRow = (0, runningApps_1.menuPlacement)({
+        ...land,
+        itemCount: 2,
+        row: { x: 240, y: 200, width: 340, height: 58 },
+        button: { x: 530, y: 208, width: 40, height: 40 }
+    });
+    strict_1.default.equal(leftRow.left, 240 + 340 + runningApps_1.MENU_ANCHOR_GAP_PX);
+    const rightRow = (0, runningApps_1.menuPlacement)({
+        ...land,
+        itemCount: 2,
+        row: { x: 600, y: 200, width: 340, height: 58 },
+        button: { x: 890, y: 208, width: 40, height: 40 }
+    });
+    strict_1.default.equal(rightRow.left, 600 - runningApps_1.MENU_ANCHOR_GAP_PX - runningApps_1.MENU_WIDTH_PX);
+});
+(0, node_test_1.default)('landscape: a wide row with room only on its left opens to the left', () => {
+    const placed = (0, runningApps_1.menuPlacement)({
+        window: { width: 1000, height: 700 },
+        insets: { top: 0, bottom: 0, left: 0, right: 0 },
+        landscape: true,
+        itemCount: 2,
+        row: { x: 300, y: 200, width: 690, height: 58 },
+        button: { x: 940, y: 208, width: 40, height: 40 }
+    });
+    strict_1.default.equal(placed.left, 300 - runningApps_1.MENU_ANCHOR_GAP_PX - runningApps_1.MENU_WIDTH_PX);
+});

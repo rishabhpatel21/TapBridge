@@ -16,7 +16,15 @@ import { PairingQrPayload } from '../types/pairing';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
-import { computeScrimRects } from '../utils/scanFrame';
+import {
+  SCAN_FRAME_SIZE_PX,
+  TABLET_SCAN_EDGE_PX,
+  TABLET_SCAN_PANEL_WIDTH_PX,
+  scanFrame,
+  scanSheetRect,
+  scrimRectsAround
+} from '../utils/scanFrame';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { ScanLine } from './ScanLine';
 
 const STEPS = [
@@ -24,7 +32,6 @@ const STEPS = [
   'Choose Pair New Device',
   'Scan the code, then approve on the PC'
 ];
-const FRAME_SIZE = 240;
 const CORNER = 44;
 const CORNER_WIDTH = 6;
 // The camera image can be any colour, so the scanner chrome uses fixed
@@ -50,7 +57,13 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onUseCode }: Props
   const [scanError, setScanError] = useState<string | null>(null);
   const [torchOn, setTorchOn] = useState(false);
   const { width, height } = useWindowDimensions();
-  const scrimRects = useMemo(() => computeScrimRects(width, height, FRAME_SIZE), [width, height]);
+  const { tablet, landscape } = useScreenLayout();
+  const frame = useMemo(
+    () => scanFrame(width, height, tablet, landscape),
+    [width, height, tablet, landscape]
+  );
+  const sheetRect = scanSheetRect(width, tablet, landscape);
+  const scrimRects = useMemo(() => scrimRectsAround(width, height, frame), [width, height, frame]);
 
   useEffect(() => {
     if (visible) {
@@ -79,6 +92,51 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onUseCode }: Props
     onClose();
     onUseCode?.();
   };
+
+  const sheetBody = (
+    <>
+      <View style={styles.handle} />
+      <Text style={styles.sheetTitle}>Scan the QR code</Text>
+      {STEPS.map((step, index) => (
+        <View key={step} style={styles.stepRow}>
+          <View style={styles.stepNum}>
+            <Text style={styles.stepNumText}>{index + 1}</Text>
+          </View>
+          <Text style={styles.stepText}>{step}</Text>
+        </View>
+      ))}
+
+      {scanError && (
+        <View style={styles.errorBanner}>
+          <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
+          <Text style={styles.errorText}>{scanError}</Text>
+        </View>
+      )}
+
+      {scanned && (
+        <Pressable
+          style={styles.outlineBtn}
+          onPress={() => {
+            setScanError(null);
+            setScanned(false);
+          }}
+        >
+          <Text style={styles.outlineBtnText}>Scan again</Text>
+        </Pressable>
+      )}
+      {onUseCode && (
+        <Pressable
+          style={styles.cantScanBtn}
+          onPress={openCodeEntry}
+          accessibilityRole="button"
+          hitSlop={spacing.xs}
+        >
+          <Text style={styles.cantScanText}>Can&apos;t scan? Type a code instead</Text>
+        </Pressable>
+      )}
+      <Text style={styles.footnote}>Your camera is only used to read this code.</Text>
+    </>
+  );
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -121,15 +179,27 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onUseCode }: Props
           : null}
 
         {permission?.granted ? (
-          <View pointerEvents="none" style={styles.frame}>
-            <ScanLine size={FRAME_SIZE} />
+          <View
+            pointerEvents="none"
+            style={[
+              styles.frame,
+              tablet && { top: frame.top, left: frame.left, alignSelf: 'auto' },
+              { height: frame.size, width: frame.size }
+            ]}
+          >
+            <ScanLine size={frame.size} />
             <View style={[styles.corner, styles.cornerTL]} />
             <View style={[styles.corner, styles.cornerTR]} />
             <View style={[styles.corner, styles.cornerBL]} />
             <View style={[styles.corner, styles.cornerBR]} />
           </View>
         ) : (
-          <View style={styles.permissionBox}>
+          <View
+            style={[
+              styles.permissionBox,
+              sheetRect?.placement === 'side' && styles.permissionBoxBesideCard
+            ]}
+          >
             <View style={styles.permissionIcon}>
               <Ionicons name="camera-outline" size={32} color={colors.textPrimary} />
             </View>
@@ -152,48 +222,24 @@ export const QrScannerModal = ({ visible, onClose, onScanned, onUseCode }: Props
           </View>
         )}
 
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.md }]}>
-          <View style={styles.handle} />
-          <Text style={styles.sheetTitle}>Scan the QR code</Text>
-          {STEPS.map((step, index) => (
-            <View key={step} style={styles.stepRow}>
-              <View style={styles.stepNum}>
-                <Text style={styles.stepNumText}>{index + 1}</Text>
-              </View>
-              <Text style={styles.stepText}>{step}</Text>
-            </View>
-          ))}
-
-          {scanError && (
-            <View style={styles.errorBanner}>
-              <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
-              <Text style={styles.errorText}>{scanError}</Text>
-            </View>
-          )}
-
-          {scanned && (
-            <Pressable
-              style={styles.outlineBtn}
-              onPress={() => {
-                setScanError(null);
-                setScanned(false);
-              }}
-            >
-              <Text style={styles.outlineBtnText}>Scan again</Text>
-            </Pressable>
-          )}
-          {onUseCode && (
-            <Pressable
-              style={styles.cantScanBtn}
-              onPress={openCodeEntry}
-              accessibilityRole="button"
-              hitSlop={spacing.xs}
-            >
-              <Text style={styles.cantScanText}>Can&apos;t scan? Type a code instead</Text>
-            </Pressable>
-          )}
-          <Text style={styles.footnote}>Your camera is only used to read this code.</Text>
-        </View>
+        {sheetRect?.placement === 'side' ? (
+          <View pointerEvents="box-none" style={[styles.sideHost, { right: sheetRect.right }]}>
+            <View style={[styles.sideCard, { width: sheetRect.width }]}>{sheetBody}</View>
+          </View>
+        ) : (
+          <View
+            style={[
+              styles.sheet,
+              { paddingBottom: insets.bottom + spacing.md },
+              sheetRect?.placement === 'bottom' && {
+                left: sheetRect.left,
+                right: sheetRect.left
+              }
+            ]}
+          >
+            {sheetBody}
+          </View>
+        )}
       </View>
     </Modal>
   );
@@ -238,8 +284,8 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       position: 'absolute',
       top: '14%',
       alignSelf: 'center',
-      height: FRAME_SIZE,
-      width: FRAME_SIZE
+      height: SCAN_FRAME_SIZE_PX,
+      width: SCAN_FRAME_SIZE_PX
     },
     corner: {
       position: 'absolute',
@@ -290,6 +336,23 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,
       backgroundColor: colors.panel
+    },
+    // Landscape tablets: the steps card sits to the right of the camera, centred vertically.
+    sideHost: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      justifyContent: 'center'
+    },
+    sideCard: {
+      padding: spacing.lg,
+      gap: spacing.sm,
+      borderRadius: radius.xxl,
+      backgroundColor: colors.panel
+    },
+    permissionBoxBesideCard: {
+      paddingBottom: 0,
+      paddingRight: TABLET_SCAN_PANEL_WIDTH_PX + TABLET_SCAN_EDGE_PX
     },
     handle: {
       alignSelf: 'center',

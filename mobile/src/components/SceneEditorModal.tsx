@@ -37,6 +37,7 @@ import {
   type ScenePlacements
 } from '../services/placements';
 import { useRunningApps } from '../hooks/useRunningApps';
+import { dialogLandscape } from '../services/screenLayout';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { AnimatedModal } from './AnimatedModal';
@@ -82,7 +83,7 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width, height } = useWindowDimensions();
-  const landscape = width > height;
+  const landscape = dialogLandscape(width, height);
   const editing = scene !== null;
   const [name, setName] = useState('');
   const [picked, setPicked] = useState<string[]>([]);

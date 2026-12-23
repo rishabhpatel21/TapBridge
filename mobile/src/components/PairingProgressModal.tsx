@@ -31,6 +31,9 @@ const STEP_ORDER: { key: PairingProgressStep; label: string }[] = [
 ];
 
 const RING_SIZES = [260, 200, 140];
+const STAGE_HEIGHT_PX = 300;
+const TABLET_PORTRAIT_STAGE_SCALE = 1.25;
+const TABLET_COLUMN_MAX_WIDTH_PX = 560;
 const DISC_SIZE = 96;
 const LANDSCAPE_RING_SCALE = 0.55; // rings shrink so the stage fits a short screen
 
@@ -44,7 +47,9 @@ export const PairingProgressModal = ({
 }: Props) => {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { landscape } = useScreenLayout();
+  const { landscape, tablet } = useScreenLayout();
+  // Tablets centre a column and enlarge the rings; landscape tablets are tall enough for full size.
+  const tabletScale = landscape ? 1 : TABLET_PORTRAIT_STAGE_SCALE;
   const styles = useMemo(() => createStyles(colors), [colors]);
 
   const failed = isTerminalFailure(step);
@@ -82,13 +87,24 @@ export const PairingProgressModal = ({
             paddingLeft: insets.left,
             paddingRight: insets.right
           },
-          landscape && styles.screenContentLandscape
+          landscape && !tablet && styles.screenContentLandscape,
+          tablet && styles.screenContentTablet
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View style={[styles.stage, landscape && styles.stageLandscape]}>
+        <View
+          style={[
+            styles.stage,
+            landscape && !tablet && styles.stageLandscape,
+            tablet && { height: Math.round(STAGE_HEIGHT_PX * tabletScale) }
+          ]}
+        >
           {RING_SIZES.map((baseSize) => {
-            const size = landscape ? Math.round(baseSize * LANDSCAPE_RING_SCALE) : baseSize;
+            const size = tablet
+              ? Math.round(baseSize * tabletScale)
+              : landscape
+                ? Math.round(baseSize * LANDSCAPE_RING_SCALE)
+                : baseSize;
             return (
               <View
                 key={size}
@@ -160,6 +176,11 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     screenContent: {
       flexGrow: 1,
       paddingHorizontal: spacing.md
+    },
+    screenContentTablet: {
+      alignSelf: 'center',
+      width: '100%',
+      maxWidth: TABLET_COLUMN_MAX_WIDTH_PX
     },
     screenContentLandscape: {
       alignSelf: 'center',
