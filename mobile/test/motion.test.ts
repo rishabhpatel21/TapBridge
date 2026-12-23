@@ -82,3 +82,23 @@ test('toggleTarget maps on and off to 1 and 0', () => {
   assert.equal(toggleTarget(true), 1);
   assert.equal(toggleTarget(false), 0);
 });
+
+test('the slider thumb grows only while it is held', async () => {
+  const { thumbScaleFor, THUMB_SCALE_DRAG } = await import('../src/theme/motion');
+  assert.equal(thumbScaleFor(true), THUMB_SCALE_DRAG);
+  assert.equal(thumbScaleFor(false), 1);
+});
+
+test('tablets show sheets as centred dialogs and phones keep them as sheets', async () => {
+  const { modalPresentation } = await import('../src/theme/motion');
+  assert.equal(modalPresentation('sheet', true), 'center');
+  assert.equal(modalPresentation('sheet', false), 'sheet');
+  assert.equal(modalPresentation('center', false), 'center');
+  assert.equal(modalPresentation('center', true), 'center');
+});
+
+test('the play and pause glyphs map to 0 and 1', async () => {
+  const { playPauseProgress } = await import('../src/theme/motion');
+  assert.equal(playPauseProgress(true), 1);
+  assert.equal(playPauseProgress(false), 0);
+});

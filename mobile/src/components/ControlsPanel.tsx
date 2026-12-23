@@ -32,6 +32,7 @@ import { ControlsSection, SectionSwitch } from './SectionSwitch';
 import { VolumeSlider } from './VolumeSlider';
 import { NeuView } from './NeuView';
 import { MediaProgress } from './MediaProgress';
+import { PlayPauseMorph } from './PlayPauseMorph';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 
 type PowerAction = 'system.lock' | 'system.sleep';
@@ -212,7 +213,11 @@ export const ControlsPanel = ({
             accessibilityRole="button"
             accessibilityLabel={playPauseIcon(main) === 'pause' ? 'Pause' : 'Play'}
           >
-            <Ionicons name={playPauseIcon(main)} size={28} color={colors.onAccent} />
+            <PlayPauseMorph
+              showsPause={playPauseIcon(main) === 'pause'}
+              size={28}
+              color={colors.onAccent}
+            />
           </Pressable>
         </NeuView>
         {transportButton('play-skip-forward', 'next', 'Next track')}

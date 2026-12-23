@@ -124,3 +124,15 @@ export const DIALOG_SCALE_FROM = 0.92;
 
 /** Where a value between 0 and 1 sits for a toggle that is on or off. */
 export const toggleTarget = (on: boolean): 0 | 1 => (on ? 1 : 0);
+
+/** The thumb of a slider grows while a finger holds it. */
+export const thumbScaleFor = (dragging: boolean): number => (dragging ? THUMB_SCALE_DRAG : 1);
+
+/** Tablets show a sheet as a centred dialog that scales in; phones slide it up from the bottom. */
+export const modalPresentation = (
+  variant: 'sheet' | 'center',
+  tablet: boolean
+): 'sheet' | 'center' => (tablet ? 'center' : variant);
+
+/** 1 while a player is playing (the pause glyph shows), 0 while it is paused (the play glyph). */
+export const playPauseProgress = (showsPause: boolean): 0 | 1 => toggleTarget(showsPause);
