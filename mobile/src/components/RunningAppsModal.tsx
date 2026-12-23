@@ -10,7 +10,8 @@ import type { RunningApp } from '../types/ws';
 import { useRunningApps } from '../hooks/useRunningApps';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 import { useConnectionContext } from '../state/ConnectionContext';
-import { showScreensButton } from '../services/screens';
+import { useMissingScreens } from '../hooks/useMissingScreens';
+import { showScreensButtonOrMissing } from '../services/screens';
 import { RunningRow, buildRunningRows, fallbackApps, modalNotice } from '../services/runningApps';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
@@ -55,7 +56,8 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
   const [showScreens, setShowScreens] = useState(false);
 
   const { manage, screens } = running;
-  const canShowScreens = showScreensButton(manage, screens);
+  const { missing, appNamesByScreen } = useMissingScreens(screens);
+  const canShowScreens = showScreensButtonOrMissing(manage, screens, missing.length);
   // The screens sheet follows the pop-up, and goes away when the PC's screens do (a disconnect).
   useEffect(() => {
     if (showScreens && (!visible || screens.length === 0)) setShowScreens(false);
@@ -232,6 +234,8 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
         apps={running.apps}
         pcName={activePc?.pcName ?? 'your PC'}
         iconFor={iconFor}
+        missing={missing}
+        appNamesByScreen={appNamesByScreen}
       />
 
       <CloseAppSheet

@@ -24,9 +24,25 @@ import {
   filterSceneItems,
   moveSceneItem
 } from '../services/scenes';
+import {
+  buildPlacement,
+  canOfferPlacing,
+  mapCaption,
+  missingScreens,
+  otherAppsByScreen,
+  placementFor,
+  prunePlacements,
+  screenNumberOf,
+  withPlacement,
+  type ScenePlacements
+} from '../services/placements';
+import { useRunningApps } from '../hooks/useRunningApps';
+import { useConnectionContext } from '../state/ConnectionContext';
+import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { AnimatedModal } from './AnimatedModal';
+import { ScreenPickerSheet } from './ScreenPickerSheet';
 import { SceneAppGrid } from './SceneAppGrid';
-import { SceneOrderStrip } from './SceneOrderStrip';
+import { SceneOrderStrip, type StripBadge } from './SceneOrderStrip';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
@@ -74,6 +90,16 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [placements, setPlacements] = useState<ScenePlacements | undefined>(undefined);
+  const [pickerId, setPickerId] = useState<string | null>(null);
+  const { activePc, status } = useConnectionContext();
+  const { scenes } = useLauncherItemsContext();
+  const pcId = activePc?.pcId ?? null;
+  // The PC's screens: listed while the editor is open, the way the running apps pop-up does.
+  const running = useRunningApps(visible);
+  const screens = running.screens;
+  const moveKnown = canOfferPlacing(running.manage);
+  const canPick = visible && status === 'connected' && moveKnown && screens.length > 0 && !!pcId;
 
   // Fill the form when the editor opens. Turning the phone must not run this, so the state lives
   // here and only a new open (or another scene) resets it.
@@ -81,6 +107,8 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
     if (!visible) return;
     setName(scene ? scene.name : '');
     setPicked(scene ? existingSceneItemIds(scene, items) : []);
+    setPlacements(scene?.placements);
+    setPickerId(null);
     setDelayMs(scene ? scene.delayMs : DEFAULT_SCENE_DELAY_MS);
     setQuery('');
     setError(null);
@@ -94,19 +122,81 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
     [picked, itemsById]
   );
   const visibleItems = useMemo(() => filterSceneItems(items, query), [items, query]);
-  const draft: SceneDraft = { name, itemIds: picked, delayMs };
+  const keptPlacements = useMemo(() => prunePlacements(placements, picked), [placements, picked]);
+  const draft: SceneDraft = {
+    name,
+    itemIds: picked,
+    delayMs,
+    ...(keptPlacements ? { placements: keptPlacements } : {})
+  };
+  // Screens that scenes of this PC use but the PC no longer lists, this draft included.
+  const missing = useMemo(
+    () =>
+      missingScreens(
+        [...scenes.filter((other) => other.id !== scene?.id), { placements: keptPlacements }],
+        pcId,
+        screens.length > 0 ? screens : null
+      ),
+    [scenes, scene?.id, keptPlacements, pcId, screens]
+  );
+  const badges = useMemo(() => {
+    const result = new Map<string, StripBadge>();
+    for (const id of picked) {
+      const placement = placementFor(keptPlacements, pcId, id);
+      if (!placement) continue;
+      const number = screenNumberOf(placement.screenId, screens, missing, placement.number);
+      if (number === null) continue;
+      result.set(id, {
+        number,
+        missing: !screens.some((screen) => screen.id === placement.screenId)
+      });
+    }
+    return result;
+  }, [picked, keptPlacements, pcId, screens, missing]);
+  const pickerItem = pickerId ? (itemsById.get(pickerId) ?? null) : null;
+  const captions = useMemo(() => {
+    const others = otherAppsByScreen(
+      keptPlacements,
+      pcId,
+      pickedItems.map((item) => ({ id: item.id, name: item.name })),
+      pickerId ?? ''
+    );
+    return new Map(
+      screens.map((screen) => [screen.id, mapCaption(screen, others.get(screen.id) ?? [])])
+    );
+  }, [keptPlacements, pcId, pickedItems, pickerId, screens]);
+
+  // The picker goes away when the connection or the PC's screen list does; the draft stays.
+  useEffect(() => {
+    if (pickerId && !canPick) setPickerId(null);
+  }, [pickerId, canPick]);
   const canSave = canSaveScene(draft) && !saving;
 
   const toggle = (id: string) => {
     if (picked.includes(id)) {
       setError(null);
-      setPicked(picked.filter((existing) => existing !== id));
+      const rest = picked.filter((existing) => existing !== id);
+      setPicked(rest);
+      setPlacements(prunePlacements(placements, rest));
     } else if (picked.length >= MAX_SCENE_ITEMS) {
       setError(`A scene can open up to ${MAX_SCENE_ITEMS} tiles`);
     } else {
       setError(null);
       setPicked([...picked, id]);
     }
+  };
+
+  const choosePlacement = (screenId: string, layout: Parameters<typeof buildPlacement>[1]) => {
+    if (pickerId && pcId) {
+      const placement = buildPlacement(screenId, layout, screens, missing);
+      if (placement) setPlacements(withPlacement(placements, pcId, pickerId, placement));
+    }
+    setPickerId(null);
+  };
+
+  const dropPlacement = () => {
+    if (pickerId && pcId) setPlacements(withPlacement(placements, pcId, pickerId, null));
+    setPickerId(null);
   };
 
   const move = (from: number, to: number) =>
@@ -171,6 +261,9 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
         emptyHint={emptyStripHint}
         compact={landscape}
         onMove={move}
+        badges={badges}
+        canPick={canPick}
+        onPick={(item) => setPickerId(item.id)}
       />
     </>
   );
@@ -280,6 +373,21 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
     height - 2 * MODAL_PADDING_PX
   );
 
+  const picker = (
+    <ScreenPickerSheet
+      visible={pickerItem !== null && canPick}
+      appName={pickerItem?.name ?? ''}
+      screens={screens}
+      missing={missing}
+      current={pickerId ? placementFor(keptPlacements, pcId, pickerId) : undefined}
+      captions={captions}
+      moveEnabled={running.manage?.move === true}
+      onDone={choosePlacement}
+      onDontMove={dropPlacement}
+      onClose={() => setPickerId(null)}
+    />
+  );
+
   if (landscape) {
     return (
       <AnimatedModal visible={visible} onClose={onClose} variant="center">
@@ -316,6 +424,7 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
             </ScrollView>
           </View>
         </GestureHandlerRootView>
+        {picker}
       </AnimatedModal>
     );
   }
@@ -349,6 +458,7 @@ export const SceneEditorModal = ({ visible, items, scene, onClose, onSave, onDel
           {footer}
         </View>
       </GestureHandlerRootView>
+      {picker}
     </AnimatedModal>
   );
 };
