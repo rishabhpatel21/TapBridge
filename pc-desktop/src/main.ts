@@ -94,6 +94,7 @@ const buildFallbackState = (
     pairingEnabled: true,
     pairingTtlMs: 120_000,
     systemActions: { media: true, volume: true, power: false },
+    obs: { enabled: false, port: 4455, hasPassword: false },
     maxConnectionsPerDevice: 3,
     maxGlobalConnections: 24,
     secretStorageBackend: safeStorage.isEncryptionAvailable()

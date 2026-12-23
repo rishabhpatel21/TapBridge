@@ -1162,6 +1162,96 @@
         margin-top: 2px;
       }
 
+      .obs-fields {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 12px;
+        padding: 16px 0 4px;
+      }
+      .obs-field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+      .obs-field-port {
+        flex: 0 0 160px;
+      }
+      .obs-field-password {
+        flex: 1 1 200px;
+      }
+      .obs-label {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .obs-control {
+        box-sizing: border-box;
+        width: 100%;
+        height: 44px;
+      }
+      .obs-password {
+        position: relative;
+      }
+      .obs-password .obs-control {
+        padding-right: 64px;
+      }
+      .obs-reveal {
+        position: absolute;
+        top: 50%;
+        right: 8px;
+        transform: translateY(-50%);
+        padding: 6px 8px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .obs-reveal:hover {
+        color: var(--text);
+      }
+      .obs-reveal:focus-visible {
+        outline: 2px solid var(--accent-blue);
+        outline-offset: 2px;
+      }
+      .obs-test {
+        box-sizing: border-box;
+        flex: 0 0 168px;
+        height: 44px;
+        padding-top: 0;
+        padding-bottom: 0;
+      }
+      .obs-status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+        font-size: 12.5px;
+      }
+      .obs-status[hidden] {
+        display: none;
+      }
+      .obs-dot {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+      .obs-status.failed .obs-dot {
+        background: var(--danger);
+      }
+      .obs-help {
+        margin-top: 10px;
+      }
+
       .modal-backdrop {
         display: none;
         position: fixed;
@@ -1884,6 +1974,76 @@
                   </div>
                 </div>
                 <input type="checkbox" id="setting-actions-power" />
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom: 16px">
+              <div class="card-header">
+                <h2 class="card-title">OBS Studio</h2>
+              </div>
+
+              <div class="setting-row">
+                <div>
+                  <div class="setting-title" id="obs-enabled-title">Control OBS from phones</div>
+                  <div class="setting-desc">
+                    Lets paired phones go live, record, switch scenes and mute the mic. Off until
+                    you turn it on.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  id="setting-obs-enabled"
+                  aria-labelledby="obs-enabled-title"
+                />
+              </div>
+
+              <div class="obs-fields">
+                <div class="obs-field obs-field-port">
+                  <label class="obs-label" for="setting-obs-port">WebSocket port</label>
+                  <input
+                    class="input obs-control"
+                    id="setting-obs-port"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="5"
+                    autocomplete="off"
+                    spellcheck="false"
+                    value="4455"
+                  />
+                </div>
+                <div class="obs-field obs-field-password">
+                  <label class="obs-label" for="setting-obs-password">WebSocket password</label>
+                  <div class="obs-password">
+                    <input
+                      class="input obs-control"
+                      id="setting-obs-password"
+                      type="password"
+                      maxlength="256"
+                      autocomplete="off"
+                      spellcheck="false"
+                      placeholder="No password"
+                    />
+                    <button
+                      type="button"
+                      class="obs-reveal"
+                      id="btn-obs-reveal"
+                      aria-controls="setting-obs-password"
+                    >
+                      Show
+                    </button>
+                  </div>
+                </div>
+                <button type="button" class="btn obs-test" id="btn-obs-test">
+                  Test connection
+                </button>
+              </div>
+              <div class="obs-status" id="obs-status" role="status" hidden>
+                <span class="obs-dot" aria-hidden="true"></span>
+                <span id="obs-status-text"></span>
+              </div>
+              <div class="setting-desc obs-help">
+                In OBS open Tools &gt; WebSocket Server Settings and enable the server. The password
+                is stored encrypted on this PC and is never sent to phones.
               </div>
             </div>
 

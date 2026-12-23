@@ -371,3 +371,99 @@ test('media and volume handlers validate everything before reaching the server',
     ['media.list', 'volume.get']
   );
 });
+
+test('obs-configure sends only validated values and never echoes the password', async () => {
+  const { handlers, requests } = setup();
+  const res = await handlers['tapbridge:obs-configure']({
+    enabled: true,
+    port: 4455,
+    password: 'p@ss',
+    extra: 'ignored'
+  });
+  assert.deepEqual(requests.pop(), {
+    action: 'obs.configure',
+    enabled: true,
+    port: 4455,
+    password: 'p@ss'
+  });
+  assert.equal((res as { ok: boolean }).ok, true);
+
+  await handlers['tapbridge:obs-configure']({ enabled: false, port: 1024 });
+  assert.deepEqual(requests.pop(), {
+    action: 'obs.configure',
+    enabled: false,
+    port: 1024,
+    password: undefined
+  });
+  await handlers['tapbridge:obs-configure']({ enabled: true, port: 4455, password: '' });
+  assert.equal((requests.pop() as { password?: string }).password, '');
+});
+
+test('obs-configure rejects bad input before it reaches the server', async () => {
+  const { handlers, requests } = setup();
+  const secret = 'do-not-echo-this';
+  const bad: unknown[] = [
+    undefined,
+    null,
+    'x',
+    [],
+    { enabled: 'yes', port: 4455 },
+    { enabled: true, port: 80, password: secret },
+    { enabled: true, port: 65_536, password: secret },
+    { enabled: true, port: 4455.5, password: secret },
+    { enabled: true, port: '4455', password: secret },
+    { enabled: true, port: Number.NaN, password: secret },
+    { enabled: true, port: 4455, password: 123 },
+    { enabled: true, port: 4455, password: null },
+    { enabled: true, port: 4455, password: secret.repeat(40) }
+  ];
+  for (const input of bad) {
+    const res = (await handlers['tapbridge:obs-configure'](input)) as {
+      ok: boolean;
+      error?: string;
+    };
+    assert.equal(res.ok, false, JSON.stringify(input)?.slice(0, 60));
+    assert.ok(res.error && !JSON.stringify(res).includes(secret));
+  }
+  assert.equal(requests.length, 0);
+  const extra = (await handlers['tapbridge:obs-configure'](
+    { enabled: true, port: 4455 },
+    'another'
+  )) as { ok: boolean };
+  assert.equal(extra.ok, true);
+});
+
+test('obs-configure turns a server failure into a plain error without the password', async () => {
+  const { handlers } = setup({
+    sendControlRequest: async () => {
+      throw new Error('Control request timed out');
+    }
+  });
+  const res = (await handlers['tapbridge:obs-configure']({
+    enabled: true,
+    port: 4455,
+    password: 'secret-pass'
+  })) as { ok: boolean; error: string };
+  assert.equal(res.ok, false);
+  assert.ok(!res.error.includes('secret-pass'));
+});
+
+test('obs-test asks the server to test and returns its result', async () => {
+  const sent: Record<string, unknown>[] = [];
+  const { handlers } = setup({
+    sendControlRequest: async (payload) => {
+      sent.push(payload);
+      return { ok: true, data: { ok: true, message: 'Connected · 1 scene found' } };
+    }
+  });
+  const res = await handlers['tapbridge:obs-test']();
+  assert.deepEqual(sent, [{ action: 'obs.test' }]);
+  assert.deepEqual(res, { ok: true, message: 'Connected · 1 scene found' });
+});
+
+test('obs-test reports a failed control request as a failed test', async () => {
+  const { handlers } = setup({ sendControlRequest: async () => ({ ok: false, error: 'boom' }) });
+  const res = (await handlers['tapbridge:obs-test']()) as { ok: boolean; message: string };
+  assert.equal(res.ok, false);
+  assert.ok(res.message.length > 0);
+});

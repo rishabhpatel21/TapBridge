@@ -69,6 +69,7 @@ export type DesktopStatePayload = {
     pairingEnabled: boolean;
     pairingTtlMs: number;
     systemActions: { media: boolean; volume: boolean; power: boolean };
+    obs: { enabled: boolean; port: number; hasPassword: boolean };
     maxConnectionsPerDevice: number;
     maxGlobalConnections: number;
     secretStorageBackend: string;
