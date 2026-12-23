@@ -47,7 +47,7 @@ import {
 } from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
 import { useScreenLayout } from '../hooks/useScreenLayout';
-import { NAV_RAIL_WIDTH } from '../services/screenLayout';
+import { PHONE_MARGIN } from '../services/screenLayout';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { Ionicons } from '@expo/vector-icons';
@@ -112,7 +112,11 @@ const LauncherScreen = ({ navigation }: Props) => {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const { colors, scheme, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { landscape, columns, insetLeft, insetRight, insetTop } = useScreenLayout();
+  const { landscape, columns, insetLeft, insetRight, insetTop, tablet, railWidth, margin } =
+    useScreenLayout();
+  // Tablets widen the side margins as a whole, so the header, search, tabs, grid and Running card
+  // keep the same relation to each other as on a phone.
+  const extraMargin = tablet ? margin - PHONE_MARGIN : 0;
   const knownAppsRef = useRef<Set<string> | null>(null);
   const [knownLoaded, setKnownLoaded] = useState(false);
 
@@ -530,7 +534,11 @@ const LauncherScreen = ({ navigation }: Props) => {
         { paddingTop: Math.max(insetTop + spacing.xs, landscape ? spacing.md : spacing.xl) },
         landscape && {
           paddingLeft: insetLeft,
-          paddingRight: insetRight + NAV_RAIL_WIDTH
+          paddingRight: insetRight + railWidth
+        },
+        extraMargin > 0 && {
+          paddingLeft: (landscape ? insetLeft : 0) + extraMargin,
+          paddingRight: (landscape ? insetRight + railWidth : 0) + extraMargin
         }
       ]}
     >

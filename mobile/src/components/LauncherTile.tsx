@@ -9,8 +9,13 @@ import { typography } from '../theme/typography';
 import { neuShade } from '../theme/shadow';
 import { Ionicons } from '@expo/vector-icons';
 import { buildWebsiteIcon } from '../utils/website';
+import { useScreenLayout } from '../hooks/useScreenLayout';
+import { scaled } from '../services/tileScale';
 
 const TILE_RADIUS = 14; // px
+const ICON_SIZE_PX = 24;
+const ICON_WELL_PX = 40;
+const LABEL_FONT_PX = 11;
 const PRESS_RING_GAP = 4; // px between the tile edge and the ring
 const PRESS_RING_WIDTH = 2; // px
 const PRESS_RING_IN_MS = 120;
@@ -32,7 +37,8 @@ export const LauncherTile = ({ item, onPress, onLongPress, editing, onRemove }: 
   const scale = useSharedValue(1);
   const ringOpacity = useSharedValue(0);
   const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { tileScale } = useScreenLayout();
+  const styles = useMemo(() => createStyles(colors, tileScale), [colors, tileScale]);
   const displayIcon = useMemo(() => {
     if (item.kind !== 'website') return item.icon;
     if ('uri' in item.icon) return item.icon;
@@ -70,7 +76,7 @@ export const LauncherTile = ({ item, onPress, onLongPress, editing, onRemove }: 
     >
       <Animated.View pointerEvents="none" style={[styles.pressRing, ringStyle]} />
       <View style={styles.iconWrap}>
-        <Icon icon={displayIcon} size={24} />
+        <Icon icon={displayIcon} size={scaled(ICON_SIZE_PX, tileScale)} />
       </View>
       <Text numberOfLines={2} style={styles.label}>
         {item.name}
@@ -90,7 +96,7 @@ export const LauncherTile = ({ item, onPress, onLongPress, editing, onRemove }: 
   );
 };
 
-const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
+const createStyles = (colors: ReturnType<typeof useTheme>['colors'], tileScale: number) =>
   StyleSheet.create({
     tile: {
       flex: 1,
@@ -115,9 +121,9 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderColor: colors.accent
     },
     iconWrap: {
-      height: 40,
-      width: 40,
-      borderRadius: 12,
+      height: scaled(ICON_WELL_PX, tileScale),
+      width: scaled(ICON_WELL_PX, tileScale),
+      borderRadius: scaled(12, tileScale),
       backgroundColor: colors.bg,
       borderWidth: 1,
       borderColor: colors.neuShade,
@@ -127,6 +133,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     label: {
       ...typography.caption,
+      fontSize: scaled(LABEL_FONT_PX, tileScale),
       color: colors.textPrimary,
       textAlign: 'center'
     },
