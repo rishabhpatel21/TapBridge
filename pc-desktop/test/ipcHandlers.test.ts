@@ -467,3 +467,19 @@ test('obs-test reports a failed control request as a failed test', async () => {
   assert.equal(res.ok, false);
   assert.ok(res.message.length > 0);
 });
+
+test('settings-update forwards the Close apps switch and rejects a non-boolean one', async () => {
+  const { handlers, requests } = setup();
+  const ok = (await handlers['tapbridge:settings-update']({
+    systemActions: { apps: true }
+  })) as { ok: boolean };
+  assert.equal(ok.ok, true);
+  assert.deepEqual((requests[0].settings as { systemActions: unknown }).systemActions, {
+    apps: true
+  });
+  const bad = (await handlers['tapbridge:settings-update']({
+    systemActions: { apps: 'yes' }
+  })) as { ok: boolean };
+  assert.equal(bad.ok, false);
+  assert.equal(requests.length, 1);
+});
