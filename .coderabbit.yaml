@@ -1,0 +1,14 @@
+# CodeRabbit configuration.
+# Work branches merge into `development`; the owner merges `development`
+# into `main`. `main` is the default branch and is reviewed automatically.
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - "^development$"
+  path_filters:
+    - "!**/node_modules/**"
+    - "!**/dist/**"
+    - "!mobile/dist-test/**"

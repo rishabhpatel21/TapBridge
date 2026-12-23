@@ -92,9 +92,11 @@ export default function ConnectionScreen() {
           ? 'Security Error'
           : connectionPhase === 'reconnecting'
             ? 'Reconnecting'
-            : connectionPhase === 'verifying_identity' || connectionPhase === 'authenticating'
+            : connectionPhase === 'authenticating'
               ? 'Authenticating'
-              : status;
+              : connectionPhase === 'error'
+                ? 'Not connected'
+                : status;
 
   const isFirstRun = savedPcs.length === 0 && !activePc;
 
@@ -186,7 +188,9 @@ export default function ConnectionScreen() {
                     ? 'Device Access Revoked'
                     : tlsErrorCode === 'CERTIFICATE_PIN_MISMATCH'
                       ? 'PC Security Identity Changed'
-                      : 'Connection Security Notice'}
+                      : connectionPhase === 'error' || connectionPhase === 'reconnecting'
+                        ? "Can't Reach Your PC"
+                        : 'Connection Security Notice'}
                 </Text>
               </View>
               <Text style={styles.noticeBody}>
@@ -338,14 +342,24 @@ export default function ConnectionScreen() {
                               <Text style={styles.smallAccentBtnText}>Launcher</Text>
                             </Pressable>
                           </>
+                        ) : isPcConnecting ? (
+                          <>
+                            <Text style={styles.pcSub}>Connecting...</Text>
+                            <Pressable
+                              style={styles.smallGhostBtn}
+                              onPress={disconnect}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Stop connecting to ${pc.pcName}`}
+                            >
+                              <Text style={styles.smallGhostBtnText}>Cancel</Text>
+                            </Pressable>
+                          </>
                         ) : (
                           <Pressable
                             style={styles.smallAccentBtn}
                             onPress={() => void connectToPc(pc.pcId)}
                           >
-                            <Text style={styles.smallAccentBtnText}>
-                              {isPcConnecting ? 'Connecting...' : 'Connect'}
-                            </Text>
+                            <Text style={styles.smallAccentBtnText}>Connect</Text>
                           </Pressable>
                         )}
                       </View>
@@ -706,6 +720,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     pcActions: {
       flexDirection: 'row',
+      alignItems: 'center',
       gap: spacing.xs
     },
     smallAccentBtn: {
