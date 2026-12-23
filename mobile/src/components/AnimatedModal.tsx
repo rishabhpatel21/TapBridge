@@ -1,7 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Animated,
-  Easing,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -10,9 +8,19 @@ import {
   View,
   useWindowDimensions
 } from 'react-native';
+import Animated, {
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useScreenLayout } from '../hooks/useScreenLayout';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { EASE_IN, EASE_OUT, ENTER_MS, EXIT_MS, motionDuration } from '../theme/motion';
 
 export type AnimatedModalVariant = 'sheet' | 'center';
 
@@ -27,8 +35,6 @@ type Props = {
 };
 
 const BACKDROP_DEFAULT = 'rgba(0, 0, 0, 0.4)';
-const ENTER_MS = 260;
-const EXIT_MS = 200;
 const CENTER_SCALE_FROM = 0.94;
 const CENTER_PADDING_PX = 16;
 /** Widest a sheet grows, in dp, so it stays readable in landscape and on tablets. */
@@ -56,55 +62,39 @@ export const AnimatedModal = ({
   const { colors } = useTheme();
   const { tablet } = useScreenLayout();
   const insets = useSafeAreaInsets();
-  const progress = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReducedMotion();
+  const progress = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
 
   useEffect(() => {
     if (visible) {
       setMounted(true);
-      Animated.timing(progress, {
-        toValue: 1,
-        duration: ENTER_MS,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true
-      }).start();
+      progress.value = withTiming(1, {
+        duration: motionDuration(ENTER_MS, reduceMotion),
+        easing: Easing.bezier(...EASE_OUT)
+      });
       return;
     }
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: EXIT_MS,
-      easing: Easing.in(Easing.cubic),
-      useNativeDriver: true
-    }).start(({ finished }) => {
-      if (finished) setMounted(false);
-    });
-  }, [visible, progress]);
+    progress.value = withTiming(
+      0,
+      { duration: motionDuration(EXIT_MS, reduceMotion), easing: Easing.bezier(...EASE_IN) },
+      (finished) => {
+        if (finished) scheduleOnRN(setMounted, false);
+      }
+    );
+  }, [visible, progress, reduceMotion]);
+
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: interpolate(progress.value, [0, 1], [windowHeight, 0]) }]
+  }));
+  const centerStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ scale: interpolate(progress.value, [0, 1], [CENTER_SCALE_FROM, 1]) }]
+  }));
+  const contentStyle = variant === 'sheet' ? sheetStyle : centerStyle;
 
   if (!mounted) return null;
-
-  const contentStyle =
-    variant === 'sheet'
-      ? {
-          transform: [
-            {
-              translateY: progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [windowHeight, 0]
-              })
-            }
-          ]
-        }
-      : {
-          opacity: progress,
-          transform: [
-            {
-              scale: progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [CENTER_SCALE_FROM, 1]
-              })
-            }
-          ]
-        };
 
   return (
     <Modal
@@ -116,7 +106,7 @@ export const AnimatedModal = ({
       onRequestClose={onClose}
     >
       <Animated.View
-        style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor, opacity: progress }]}
+        style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor }, backdropStyle]}
       >
         <Pressable
           style={StyleSheet.absoluteFill}
