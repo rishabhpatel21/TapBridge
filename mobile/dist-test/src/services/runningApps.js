@@ -259,8 +259,10 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, 
 /**
  * Where the pop-over goes. Portrait: right edge on the row's right edge, 9 under the button, or
  * above it when there is no room below. Landscape: beside the row, to the right for a row in the
- * left half and to the left for a row in the right half. Always 16 inside the window; when it does
- * not fit, it gets the room there is (maxHeight) and scrolls.
+ * left half and to the left for a row in the right half, or to the other side when only that side
+ * has room. When neither side of the row has room (a narrow or centred dialog in a wide window, or
+ * a single column), it is placed like portrait instead of covering the row. Always 16 inside the
+ * window; when it does not fit, it gets the room there is (maxHeight) and scrolls.
  */
 const menuPlacement = (input) => {
     const { button, row, window, insets, itemCount, landscape } = input;
@@ -270,9 +272,14 @@ const menuPlacement = (input) => {
     const maxBottom = window.height - insets.bottom - exports.MENU_EDGE_PX;
     const wanted = (0, exports.menuHeight)(itemCount);
     const available = Math.max(0, maxBottom - minTop);
-    if (landscape) {
-        const inLeftColumn = row.x + row.width / 2 < window.width / 2;
-        const left = clamp(inLeftColumn
+    const roomRight = maxLeft + exports.MENU_WIDTH_PX - (row.x + row.width + exports.MENU_ANCHOR_GAP_PX);
+    const roomLeft = row.x - exports.MENU_ANCHOR_GAP_PX - minLeft;
+    const fitsRight = roomRight >= exports.MENU_WIDTH_PX;
+    const fitsLeft = roomLeft >= exports.MENU_WIDTH_PX;
+    if (landscape && (fitsRight || fitsLeft)) {
+        const preferRight = row.x + row.width / 2 < window.width / 2;
+        const toTheRight = preferRight ? fitsRight : !fitsLeft;
+        const left = clamp(toTheRight
             ? row.x + row.width + exports.MENU_ANCHOR_GAP_PX
             : row.x - exports.MENU_ANCHOR_GAP_PX - exports.MENU_WIDTH_PX, minLeft, maxLeft);
         const height = Math.min(wanted, available);

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
+import { dialogLandscape } from '../services/screenLayout';
 import { fontFamily, typography } from '../theme/typography';
 import { neuRaisedStyle } from '../theme/shadow';
 import type { Screen } from '../types/ws';
@@ -64,7 +65,7 @@ export const MoveToMenu = ({ target, screens, onPick, onClose }: Props) => {
   );
   const fade = useRef(new Animated.Value(0)).current;
   const [reduceMotion, setReduceMotion] = useState(false);
-  const landscape = window.width > window.height;
+  const landscape = dialogLandscape(window.width, window.height);
 
   useEffect(() => {
     let active = true;

@@ -265,3 +265,19 @@ test('the picker map takes what is left in a short landscape dialog, at least 60
   assert.equal(pickerMapHeight(true, 150), 60);
   assert.equal(pickerMapHeight(false, 100), 160);
 });
+
+test('on tablets the picker map is taller, and still shrinks to fit a short dialog', () => {
+  assert.equal(pickerMapHeight(false, 1000, true), 240);
+  assert.equal(pickerMapHeight(true, 770, true), 200);
+  assert.equal(pickerMapHeight(true, 360, true), 148);
+  assert.equal(pickerMapHeight(true, 150, true), 60);
+  // Phones are unchanged by the new argument.
+  assert.equal(pickerMapHeight(false, 100), 160);
+  assert.equal(pickerMapHeight(true, 358), 120);
+  assert.equal(pickerMapHeight(true, 358, false), 120);
+});
+
+test('a bad dialog height gives the design height instead of NaN', () => {
+  assert.equal(pickerMapHeight(true, Number.NaN, true), 200);
+  assert.equal(pickerMapHeight(true, Number.NaN), 120);
+});

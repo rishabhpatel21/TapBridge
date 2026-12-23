@@ -540,15 +540,22 @@ const PICKER_LANDSCAPE_FIXED_PX = 212;
 export const PICKER_MAP_MIN_PX = 60;
 export const PICKER_MAP_PORTRAIT_PX = 160;
 export const PICKER_MAP_LANDSCAPE_PX = 120;
+/** Tablets have the room for a bigger map: the sheet is 640 wide and the dialog is tall. */
+export const PICKER_MAP_TABLET_PORTRAIT_PX = 240;
+export const PICKER_MAP_TABLET_LANDSCAPE_PX = 200;
 
 /**
  * The map gets what is left of the dialog after the header, label, chips and buttons, so a short
  * landscape window needs no scrolling; never less than 60 and never more than the design's height.
+ * Tablets get a taller design height in both orientations.
  */
-export const pickerMapHeight = (landscape: boolean, dialogHeight: number): number =>
-  landscape
-    ? Math.max(
-        PICKER_MAP_MIN_PX,
-        Math.min(PICKER_MAP_LANDSCAPE_PX, dialogHeight - PICKER_LANDSCAPE_FIXED_PX)
-      )
-    : PICKER_MAP_PORTRAIT_PX;
+export const pickerMapHeight = (
+  landscape: boolean,
+  dialogHeight: number,
+  tablet: boolean = false
+): number => {
+  if (!landscape) return tablet ? PICKER_MAP_TABLET_PORTRAIT_PX : PICKER_MAP_PORTRAIT_PX;
+  const design = tablet ? PICKER_MAP_TABLET_LANDSCAPE_PX : PICKER_MAP_LANDSCAPE_PX;
+  const room = Number.isFinite(dialogHeight) ? dialogHeight - PICKER_LANDSCAPE_FIXED_PX : design;
+  return Math.max(PICKER_MAP_MIN_PX, Math.min(design, room));
+};

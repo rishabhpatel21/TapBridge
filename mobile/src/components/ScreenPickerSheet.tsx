@@ -21,6 +21,8 @@ import {
   type ScenePlacement
 } from '../services/placements';
 import { useTheme } from '../theme/ThemeContext';
+import { useScreenLayout } from '../hooks/useScreenLayout';
+import { dialogLandscape } from '../services/screenLayout';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
 import { neuRaisedStyle } from '../theme/shadow';
@@ -71,7 +73,8 @@ export const ScreenPickerSheet = ({
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width, height } = useWindowDimensions();
-  const landscape = width > height;
+  const { tablet } = useScreenLayout();
+  const landscape = dialogLandscape(width, height);
   const [screenId, setScreenId] = useState<string | null>(null);
   const [layout, setLayout] = useState<PlacementLayout>('keep');
 
@@ -90,7 +93,7 @@ export const ScreenPickerSheet = ({
     Math.round(height * DIALOG_HEIGHT_RATIO),
     height - 2 * MODAL_PADDING_PX
   );
-  const mapHeight = pickerMapHeight(landscape, dialogHeight);
+  const mapHeight = pickerMapHeight(landscape, dialogHeight, tablet);
   // Landscape has no note: the subtitle already says what the note would. Moving off, in red,
   // takes the place of the subtitle there and of the note in portrait.
   const subtitle = landscape
@@ -218,7 +221,13 @@ export const ScreenPickerSheet = ({
     >
       {landscape ? (
         <View
-          style={[styles.panel, styles.panelDialog, { height: dialogHeight }]}
+          style={[
+            styles.panel,
+            styles.panelDialog,
+            // Phones dock the dialog on the right; on a tablet it is centred like the others.
+            tablet && styles.panelDialogCentred,
+            { height: dialogHeight }
+          ]}
           accessibilityViewIsModal
         >
           {body}
@@ -249,6 +258,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       alignSelf: 'flex-end',
       borderRadius: radius.xl
     },
+    panelDialogCentred: { alignSelf: 'center' },
     handle: {
       alignSelf: 'center',
       width: 48,

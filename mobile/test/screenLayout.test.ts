@@ -13,6 +13,7 @@ import {
   TABLET_PORTRAIT_COLUMNS,
   TABLET_TILE_SCALE,
   gridColumns,
+  dialogLandscape,
   isLandscape,
   screenLayout,
   sizeClassOf
@@ -115,6 +116,16 @@ test('single-column screens are capped at 720dp on tablets in both orientations'
   assert.equal(screenLayout(1180, 820).columnMaxWidth, TABLET_CONTENT_MAX_WIDTH);
   assert.equal(screenLayout(844, 390).columnMaxWidth, LANDSCAPE_CONTENT_MAX_WIDTH);
   assert.equal(screenLayout(0, 0).columnMaxWidth, Infinity);
+});
+
+test('dialogs keep the plain width test on phones and the aspect rule on tablets', () => {
+  assert.equal(dialogLandscape(600, 560), true);
+  assert.equal(dialogLandscape(390, 844), false);
+  assert.equal(dialogLandscape(844, 390), true);
+  assert.equal(dialogLandscape(820, 760), false);
+  assert.equal(dialogLandscape(1024, 768), true);
+  assert.equal(dialogLandscape(820, 1180), false);
+  assert.equal(dialogLandscape(0, 0), false);
 });
 
 test('tablet layout scales tiles, widens margins and the rail', () => {

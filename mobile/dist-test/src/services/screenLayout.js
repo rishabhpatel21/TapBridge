@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.screenLayout = exports.columnMaxWidth = exports.contentMaxWidth = exports.gridColumns = exports.railWidth = exports.isLandscape = exports.isTablet = exports.sizeClassOf = exports.PHONE_MARGIN = exports.TABLET_LANDSCAPE_CONTENT_MAX_WIDTH = exports.TABLET_CONTENT_MAX_WIDTH = exports.TABLET_MIN_TILE_WIDTH = exports.TABLET_NAV_RAIL_WIDTH = exports.TABLET_MARGIN = exports.TABLET_TILE_SCALE = exports.TABLET_LANDSCAPE_COLUMNS = exports.TABLET_PORTRAIT_COLUMNS = exports.TABLET_MIN_SHORT_SIDE = exports.MIN_TILE_WIDTH = exports.LANDSCAPE_CONTENT_MAX_WIDTH = exports.NAV_RAIL_WIDTH = exports.LANDSCAPE_COLUMNS = exports.PORTRAIT_COLUMNS = exports.LANDSCAPE_MIN_ASPECT = void 0;
+exports.screenLayout = exports.dialogLandscape = exports.columnMaxWidth = exports.contentMaxWidth = exports.gridColumns = exports.railWidth = exports.isLandscape = exports.isTablet = exports.sizeClassOf = exports.PHONE_MARGIN = exports.TABLET_LANDSCAPE_CONTENT_MAX_WIDTH = exports.TABLET_CONTENT_MAX_WIDTH = exports.TABLET_MIN_TILE_WIDTH = exports.TABLET_NAV_RAIL_WIDTH = exports.TABLET_MARGIN = exports.TABLET_TILE_SCALE = exports.TABLET_LANDSCAPE_COLUMNS = exports.TABLET_PORTRAIT_COLUMNS = exports.TABLET_MIN_SHORT_SIDE = exports.MIN_TILE_WIDTH = exports.LANDSCAPE_CONTENT_MAX_WIDTH = exports.NAV_RAIL_WIDTH = exports.LANDSCAPE_COLUMNS = exports.PORTRAIT_COLUMNS = exports.LANDSCAPE_MIN_ASPECT = void 0;
 /** Width in px at or above which a screen counts as wide (a phone turned sideways). */
 exports.LANDSCAPE_MIN_ASPECT = 1.2;
 exports.PORTRAIT_COLUMNS = 4;
@@ -82,6 +82,13 @@ const columnMaxWidth = (width, height) => {
     return (0, exports.isLandscape)(width, height) ? exports.LANDSCAPE_CONTENT_MAX_WIDTH : Infinity;
 };
 exports.columnMaxWidth = columnMaxWidth;
+/**
+ * Whether a sheet or dialog uses its wide (landscape) layout. Phones keep the plain width test;
+ * tablets use the shared aspect rule, so a near-square tablet window gets the portrait layout in
+ * every dialog and in the pop-ups placed over it.
+ */
+const dialogLandscape = (width, height) => (0, exports.isTablet)(width, height) ? (0, exports.isLandscape)(width, height) : width > height;
+exports.dialogLandscape = dialogLandscape;
 const screenLayout = (width, height) => {
     const tablet = (0, exports.isTablet)(width, height);
     return {

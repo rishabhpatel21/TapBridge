@@ -102,6 +102,14 @@ export const columnMaxWidth = (width: number, height: number): number => {
   return isLandscape(width, height) ? LANDSCAPE_CONTENT_MAX_WIDTH : Infinity;
 };
 
+/**
+ * Whether a sheet or dialog uses its wide (landscape) layout. Phones keep the plain width test;
+ * tablets use the shared aspect rule, so a near-square tablet window gets the portrait layout in
+ * every dialog and in the pop-ups placed over it.
+ */
+export const dialogLandscape = (width: number, height: number): boolean =>
+  isTablet(width, height) ? isLandscape(width, height) : width > height;
+
 export const screenLayout = (width: number, height: number): ScreenLayout => {
   const tablet = isTablet(width, height);
   return {

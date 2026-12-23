@@ -206,3 +206,17 @@ const screen = (id, number, extra = {}) => ({
     strict_1.default.equal((0, placements_1.pickerMapHeight)(true, 150), 60);
     strict_1.default.equal((0, placements_1.pickerMapHeight)(false, 100), 160);
 });
+(0, node_test_1.default)('on tablets the picker map is taller, and still shrinks to fit a short dialog', () => {
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(false, 1000, true), 240);
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, 770, true), 200);
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, 360, true), 148);
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, 150, true), 60);
+    // Phones are unchanged by the new argument.
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(false, 100), 160);
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, 358), 120);
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, 358, false), 120);
+});
+(0, node_test_1.default)('a bad dialog height gives the design height instead of NaN', () => {
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, Number.NaN, true), 200);
+    strict_1.default.equal((0, placements_1.pickerMapHeight)(true, Number.NaN), 120);
+});

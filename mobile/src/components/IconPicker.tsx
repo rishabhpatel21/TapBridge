@@ -5,6 +5,7 @@ import { FlatList } from 'react-native-gesture-handler';
 import { Icon } from './Icon';
 import { IconSpec, VectorIconSpec } from '../types/launcher';
 import { useTheme } from '../theme/ThemeContext';
+import { useScreenLayout } from '../hooks/useScreenLayout';
 import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 
@@ -36,14 +37,17 @@ type Props = {
   onSelect: (icon: IconSpec) => void;
 };
 
+const SHEET_MAX_WIDTH_TABLET = 640;
+
 export const IconPicker = ({ visible, onClose, onSelect }: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const { tablet } = useScreenLayout();
 
   return (
     <Modal visible={visible} transparent animationType="fade">
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, tablet && styles.sheetTablet]}>
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>Pick an Icon</Text>
@@ -83,6 +87,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: 'rgba(0,0,0,0.5)',
       justifyContent: 'flex-end'
     },
+    sheetTablet: { width: '100%', maxWidth: SHEET_MAX_WIDTH_TABLET, alignSelf: 'center' },
     sheet: {
       backgroundColor: colors.panel,
       borderTopLeftRadius: radius.xl,

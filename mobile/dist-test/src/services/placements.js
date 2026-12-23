@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MIN_BOX_HEIGHT_FOR_CAPTION_PX = exports.placeRunEntries = exports.appNamesOnMissing = exports.missingRowDetail = exports.missingRowTitle = exports.missingNotice = exports.missingSubtitle = exports.otherAppsByScreen = exports.buildPlacement = exports.pickerStart = exports.mapCaption = exports.screenButtonLabel = exports.stripLabel = exports.stripHint = exports.pickerTitle = exports.MAP_CAPTION_MAX_CHARS = exports.HINT_DRAG = exports.HINT_PICK = exports.NOT_FOUND_TEXT = exports.PICKER_FILL_LABEL = exports.PICKER_MOVE_OFF_NOTE = exports.PICKER_NOTE_SHORT = exports.PICKER_NOTE = exports.PICKER_SUBTITLE = exports.placeResultsOpen = exports.placeNotice = exports.placeNoticeParts = exports.nameList = exports.acceptPlaceResult = exports.startPlaceRun = exports.PLACE_RESULT_WINDOW_MS = exports.launchPlace = exports.canOfferPlacing = exports.parsePlaceResult = exports.MAX_PLACE_MESSAGE_LENGTH = exports.layoutLabel = exports.screenNumberOf = exports.missingScreens = exports.refreshPlacements = exports.withPlacement = exports.placementFor = exports.prunePlacements = exports.parsePlacements = exports.parsePlacement = exports.isPlacementLayout = exports.MAX_PLACEMENT_SIZE = exports.MAX_PLACEMENT_NUMBER = exports.MAX_PLACEMENT_KEY_LENGTH = exports.MAX_PLACEMENT_PCS = exports.PLACEMENT_LAYOUTS = void 0;
-exports.pickerMapHeight = exports.PICKER_MAP_LANDSCAPE_PX = exports.PICKER_MAP_PORTRAIT_PX = exports.PICKER_MAP_MIN_PX = exports.STRIP_HINT_WIDTH_PX = exports.captionFits = exports.MIN_BOX_WIDTH_CAPTION_PX = exports.MIN_BOX_WIDTH_NOT_FOUND_PX = void 0;
+exports.pickerMapHeight = exports.PICKER_MAP_TABLET_LANDSCAPE_PX = exports.PICKER_MAP_TABLET_PORTRAIT_PX = exports.PICKER_MAP_LANDSCAPE_PX = exports.PICKER_MAP_PORTRAIT_PX = exports.PICKER_MAP_MIN_PX = exports.STRIP_HINT_WIDTH_PX = exports.captionFits = exports.MIN_BOX_WIDTH_CAPTION_PX = exports.MIN_BOX_WIDTH_NOT_FOUND_PX = void 0;
 /**
  * Where each app of a scene opens. Tiles and scenes are shared by every PC, but a screen id
  * belongs to one PC, so the choices are kept per PC. Pure helpers only, free of React Native.
@@ -424,11 +424,19 @@ const PICKER_LANDSCAPE_FIXED_PX = 212;
 exports.PICKER_MAP_MIN_PX = 60;
 exports.PICKER_MAP_PORTRAIT_PX = 160;
 exports.PICKER_MAP_LANDSCAPE_PX = 120;
+/** Tablets have the room for a bigger map: the sheet is 640 wide and the dialog is tall. */
+exports.PICKER_MAP_TABLET_PORTRAIT_PX = 240;
+exports.PICKER_MAP_TABLET_LANDSCAPE_PX = 200;
 /**
  * The map gets what is left of the dialog after the header, label, chips and buttons, so a short
  * landscape window needs no scrolling; never less than 60 and never more than the design's height.
+ * Tablets get a taller design height in both orientations.
  */
-const pickerMapHeight = (landscape, dialogHeight) => landscape
-    ? Math.max(exports.PICKER_MAP_MIN_PX, Math.min(exports.PICKER_MAP_LANDSCAPE_PX, dialogHeight - PICKER_LANDSCAPE_FIXED_PX))
-    : exports.PICKER_MAP_PORTRAIT_PX;
+const pickerMapHeight = (landscape, dialogHeight, tablet = false) => {
+    if (!landscape)
+        return tablet ? exports.PICKER_MAP_TABLET_PORTRAIT_PX : exports.PICKER_MAP_PORTRAIT_PX;
+    const design = tablet ? exports.PICKER_MAP_TABLET_LANDSCAPE_PX : exports.PICKER_MAP_LANDSCAPE_PX;
+    const room = Number.isFinite(dialogHeight) ? dialogHeight - PICKER_LANDSCAPE_FIXED_PX : design;
+    return Math.max(exports.PICKER_MAP_MIN_PX, Math.min(design, room));
+};
 exports.pickerMapHeight = pickerMapHeight;

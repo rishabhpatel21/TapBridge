@@ -91,6 +91,15 @@ const screenLayout_1 = require("../src/services/screenLayout");
     strict_1.default.equal((0, screenLayout_1.screenLayout)(844, 390).columnMaxWidth, screenLayout_1.LANDSCAPE_CONTENT_MAX_WIDTH);
     strict_1.default.equal((0, screenLayout_1.screenLayout)(0, 0).columnMaxWidth, Infinity);
 });
+(0, node_test_1.default)('dialogs keep the plain width test on phones and the aspect rule on tablets', () => {
+    strict_1.default.equal((0, screenLayout_1.dialogLandscape)(600, 560), true);
+    strict_1.default.equal((0, screenLayout_1.dialogLandscape)(390, 844), false);
+    strict_1.default.equal((0, screenLayout_1.dialogLandscape)(844, 390), true);
+    strict_1.default.equal((0, screenLayout_1.dialogLandscape)(820, 760), false);
+    strict_1.default.equal((0, screenLayout_1.dialogLandscape)(1024, 768), true);
+    strict_1.default.equal((0, screenLayout_1.dialogLandscape)(820, 1180), false);
+    strict_1.default.equal((0, screenLayout_1.dialogLandscape)(0, 0), false);
+});
 (0, node_test_1.default)('tablet layout scales tiles, widens margins and the rail', () => {
     const portrait = (0, screenLayout_1.screenLayout)(820, 1180);
     strict_1.default.equal(portrait.tablet, true);
