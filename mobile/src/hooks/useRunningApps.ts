@@ -10,6 +10,7 @@ import {
   resultNotice,
   runningActionMessage,
   runningListMessage,
+  runningMoveMessage,
   shouldPollRunning,
   UNREACHABLE_NOTICE
 } from '../services/runningApps';
@@ -35,6 +36,9 @@ export const useRunningApps = (open: boolean) => {
   manageRef.current = manage;
   const sendRef = useRef(send);
   sendRef.current = send;
+
+  const screensRef = useRef<Screen[]>(controls.runningScreens ?? NO_SCREENS);
+  screensRef.current = controls.runningScreens ?? NO_SCREENS;
 
   const [stillOpen, setStillOpen] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -116,7 +120,19 @@ export const useRunningApps = (open: boolean) => {
     return false;
   }, []);
 
+  const move = useCallback((id: string, screenId: string): boolean => {
+    const message = runningMoveMessage(manageRef.current, screensRef.current, id, screenId);
+    if (!message) return false;
+    setNotice(null);
+    setBusyId(id);
+    if (sendRef.current(message)) return true;
+    setBusyId(null);
+    setNotice(UNREACHABLE_NOTICE);
+    return false;
+  }, []);
+
   return {
+    connected,
     manage,
     /** The PC's screens. Empty until it has listed them, and on a PC that cannot. */
     screens: controls.runningScreens ?? NO_SCREENS,
@@ -126,6 +142,7 @@ export const useRunningApps = (open: boolean) => {
     notice,
     busyId,
     error: controls.runningError,
-    act
+    act,
+    move
   };
 };
