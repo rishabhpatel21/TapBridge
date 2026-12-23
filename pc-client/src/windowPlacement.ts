@@ -109,7 +109,21 @@ export type WindowPlacement = {
   dispose(): void;
 };
 
-type Target = { exePath: string | null; names: string[] };
+type Target = { exePath: string | null; names: string[]; packageRe: RegExp | null };
+
+const APPS_FOLDER_PREFIX = 'shell:AppsFolder\\';
+
+/** A Store app is launched by its family name. Its program lives in that package's folder. */
+export const storePackagePattern = (command: string): RegExp | null => {
+  if (!command.startsWith(APPS_FOLDER_PREFIX)) return null;
+  const family = /^([\w.-]+)_([a-z0-9]+)!/i.exec(command.slice(APPS_FOLDER_PREFIX.length));
+  if (!family) return null;
+  const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(
+    `\\\\windowsapps\\\\${escape(family[1])}_[^\\\\]*__${escape(family[2])}\\\\`,
+    'i'
+  );
+};
 
 const baseName = (exePath: string): string => path.win32.basename(exePath);
 const sameExe = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -120,19 +134,28 @@ const isAbsoluteExe = (command: string): boolean =>
 const targetOf = (launcher: ResolvedLauncher, browserPath: string | null): Target => {
   if (launcher.kind === 'website') {
     return browserPath
-      ? { exePath: browserPath, names: [normalizeProcessName(baseName(browserPath))] }
-      : { exePath: null, names: [] };
+      ? {
+          exePath: browserPath,
+          names: [normalizeProcessName(baseName(browserPath))],
+          packageRe: null
+        }
+      : { exePath: null, names: [], packageRe: null };
   }
   const names = candidateNames({
     id: launcher.id,
     name: launcher.name,
     target: launcher.command
   });
-  return { exePath: isAbsoluteExe(launcher.command) ? launcher.command : null, names };
+  return {
+    exePath: isAbsoluteExe(launcher.command) ? launcher.command : null,
+    names,
+    packageRe: storePackagePattern(launcher.command)
+  };
 };
 
 const matches = (window: HelperWindow, target: Target): boolean =>
   (target.exePath !== null && sameExe(window.exe, target.exePath)) ||
+  (target.packageRe !== null && target.packageRe.test(window.exe)) ||
   target.names.includes(normalizeProcessName(baseName(window.exe)));
 
 const isWindowRow = (value: unknown): value is HelperWindow => {

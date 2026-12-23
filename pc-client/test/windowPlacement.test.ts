@@ -7,6 +7,7 @@ import {
   PLACE_MESSAGES,
   chooseScreen,
   createWindowPlacement,
+  storePackagePattern,
   type HelperWindow,
   type MoveAnswer,
   type MoveCommand,
@@ -507,4 +508,23 @@ test('a helper that exits before it is ready fails ready()', async () => {
   const ready = helper.ready();
   fake.child.emit('exit');
   await assert.rejects(ready);
+});
+
+test('a Store app launched by its family name is found in its package folder', async () => {
+  const exe =
+    'C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_11.2607.0.0_x64__8wekyb3d8bbwe\\CalculatorApp.exe';
+  const pattern = storePackagePattern(
+    'shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'
+  );
+  assert.ok(pattern?.test(exe));
+  assert.equal(pattern?.test(exe.replace('WindowsCalculator', 'WindowsCalendar')), false);
+  assert.equal(pattern?.test(exe.replace('8wekyb3d8bbwe\\', 'other\\')), false);
+  assert.equal(storePackagePattern('C:\\Apps\\foo.exe'), null);
+  const env = setup({ scheduled: [{ ...win(4, exe, { started: 1 }), at: 300 }] });
+  const run = env.go(
+    app('shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App', 'Calculator'),
+    LEFT
+  );
+  assert.equal((await run.placed)?.ok, true);
+  assert.equal(env.moves[0].window, 4);
 });
