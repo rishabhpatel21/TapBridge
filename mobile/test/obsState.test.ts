@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { INITIAL_CONTROLS_STATE, reduceControlsMessage } from '../src/services/controlsState';
-import { ObsState, parseObsState } from '../src/services/obsState';
+import {
+  ObsState,
+  errorEndsAppsLoading,
+  isObsErrorCode,
+  parseObsState
+} from '../src/services/obsState';
 
 const live: ObsState = {
   available: true,
@@ -52,4 +57,24 @@ test('OBS errors stay apart from the media and volume notice', () => {
   });
   assert.equal(next.obsError, 'Please wait a moment and try again');
   assert.equal(next.error, null);
+});
+
+test('a confirmed OBS action is stored as the last action and clears the OBS error', () => {
+  assert.equal(INITIAL_CONTROLS_STATE.obsLastAction, null);
+  const next = reduceControlsMessage(
+    { ...INITIAL_CONTROLS_STATE, obsError: 'old' },
+    { type: 'obs.result', payload: { action: 'replay.save', ok: true } }
+  );
+  assert.deepEqual(next.obsLastAction, { action: 'replay.save', ok: true });
+  assert.equal(next.obsError, null);
+});
+
+test('OBS errors are told apart from errors that belong to the app list', () => {
+  assert.equal(isObsErrorCode('obs_unknown_target'), true);
+  assert.equal(isObsErrorCode('obs_failed'), true);
+  assert.equal(isObsErrorCode('launch_failed'), false);
+  assert.equal(isObsErrorCode(undefined), false);
+  assert.equal(errorEndsAppsLoading('obs_not_running'), false);
+  assert.equal(errorEndsAppsLoading('launch_failed'), true);
+  assert.equal(errorEndsAppsLoading(undefined), true);
 });

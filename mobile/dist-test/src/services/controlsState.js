@@ -10,7 +10,8 @@ exports.INITIAL_CONTROLS_STATE = {
     players: null,
     error: null,
     obs: null,
-    obsError: null
+    obsError: null,
+    obsLastAction: null
 };
 const CONTROL_ERROR_CODES = [
     'action_disabled',
@@ -19,7 +20,6 @@ const CONTROL_ERROR_CODES = [
     'unsupported_platform',
     'player_not_found'
 ];
-const OBS_ERROR_PREFIX = 'obs_';
 const clampLevel = (level) => Math.min(100, Math.max(0, Math.round(level)));
 const parseReading = (payload) => ({
     level: typeof payload.level === 'number' && Number.isFinite(payload.level)
@@ -41,7 +41,14 @@ const reduceControlsMessage = (state, msg) => {
     if (msg.type === 'obs.state') {
         return { ...state, obs: (0, obsState_1.parseObsState)(msg.payload), obsError: null };
     }
-    if (msg.type === 'error' && msg.payload.code?.startsWith(OBS_ERROR_PREFIX)) {
+    if (msg.type === 'obs.result') {
+        return {
+            ...state,
+            obsLastAction: { action: msg.payload.action, ok: true },
+            obsError: null
+        };
+    }
+    if (msg.type === 'error' && (0, obsState_1.isObsErrorCode)(msg.payload.code)) {
         return { ...state, obsError: msg.payload.message };
     }
     if (msg.type === 'error' && msg.payload.code && CONTROL_ERROR_CODES.includes(msg.payload.code)) {

@@ -48,3 +48,18 @@ const live = {
     strict_1.default.equal(next.obsError, 'Please wait a moment and try again');
     strict_1.default.equal(next.error, null);
 });
+(0, node_test_1.default)('a confirmed OBS action is stored as the last action and clears the OBS error', () => {
+    strict_1.default.equal(controlsState_1.INITIAL_CONTROLS_STATE.obsLastAction, null);
+    const next = (0, controlsState_1.reduceControlsMessage)({ ...controlsState_1.INITIAL_CONTROLS_STATE, obsError: 'old' }, { type: 'obs.result', payload: { action: 'replay.save', ok: true } });
+    strict_1.default.deepEqual(next.obsLastAction, { action: 'replay.save', ok: true });
+    strict_1.default.equal(next.obsError, null);
+});
+(0, node_test_1.default)('OBS errors are told apart from errors that belong to the app list', () => {
+    strict_1.default.equal((0, obsState_1.isObsErrorCode)('obs_unknown_target'), true);
+    strict_1.default.equal((0, obsState_1.isObsErrorCode)('obs_failed'), true);
+    strict_1.default.equal((0, obsState_1.isObsErrorCode)('launch_failed'), false);
+    strict_1.default.equal((0, obsState_1.isObsErrorCode)(undefined), false);
+    strict_1.default.equal((0, obsState_1.errorEndsAppsLoading)('obs_not_running'), false);
+    strict_1.default.equal((0, obsState_1.errorEndsAppsLoading)('launch_failed'), true);
+    strict_1.default.equal((0, obsState_1.errorEndsAppsLoading)(undefined), true);
+});

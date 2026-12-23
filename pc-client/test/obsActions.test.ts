@@ -217,6 +217,104 @@ test('losing OBS halfway through a state read gives not_running', async () => {
   assert.equal((await controller.state()).reason, 'not_running');
 });
 
+test('a phone revoked while its action waits sends nothing and starts no cooldown', async () => {
+  const { controller, actionsSent } = setup();
+  const refused = await controller.run('stream.toggle', undefined, () => false);
+  assert.equal(refused.ok, false);
+  if (!refused.ok) {
+    assert.equal(refused.code, 'not_allowed');
+    assert.equal(refused.message, 'This phone is no longer allowed to control the PC');
+  }
+  assert.deepEqual(actionsSent(), []);
+  const next = await controller.run('stream.toggle', undefined, () => true);
+  assert.equal(next.ok, true);
+  assert.equal(actionsSent().length, 1);
+});
+
+test('the permission check runs after the target is validated, right before sending', async () => {
+  const order: string[] = [];
+  const { controller, sent } = setup();
+  const result = await controller.run('scene.set', 'Break', () => {
+    order.push(sent.map((entry) => entry.type).join(','));
+    return true;
+  });
+  assert.equal(result.ok, true);
+  assert.equal(order.length, 1);
+  assert.ok(order[0].includes('GetSceneList'));
+  assert.equal(order[0].includes('SetCurrentProgramScene'), false);
+});
+
+test('losing OBS while reading inputs gives not_running, not a state without inputs', async () => {
+  const holder: { clients: Array<{ connected: boolean }> } = { clients: [] };
+  const { controller, clients } = setup({
+    reply: (type, data) => {
+      if (type === 'GetInputMute') {
+        holder.clients[holder.clients.length - 1].connected = false;
+        throw new Error('OBS connection closed');
+      }
+      return obsReply(type, data);
+    }
+  });
+  holder.clients = clients;
+  const state = await controller.state();
+  assert.equal(state.available, false);
+  assert.equal(state.reason, 'not_running');
+  const run = await controller.run('mic.toggle', 'Mic');
+  assert.equal(run.ok, false);
+  if (!run.ok) assert.equal(run.code, 'not_running');
+});
+
+const bigReply =
+  (inputCount: number, hasAudio: (index: number) => boolean) =>
+  (type: string, data?: unknown): unknown => {
+    switch (type) {
+      case 'GetSceneList':
+        return {
+          currentProgramSceneName: 'Scene 0',
+          scenes: Array.from({ length: 150 }, (_, i) => ({ sceneName: `Scene ${i}` }))
+        };
+      case 'GetInputList':
+        return {
+          inputs: Array.from({ length: inputCount }, (_, i) => ({ inputName: `Input ${i}` }))
+        };
+      case 'GetInputMute': {
+        const index = Number((data as { inputName: string }).inputName.split(' ')[1]);
+        if (!hasAudio(index)) throw new Error('The specified input does not support audio.');
+        return { inputMuted: false };
+      }
+      default:
+        return obsReply(type, data);
+    }
+  };
+
+test('targets are checked against the full OBS lists, not the capped ones', async () => {
+  const { controller, actionsSent, sent } = setup({ reply: bigReply(80, () => true) });
+  assert.equal((await controller.run('scene.set', 'Scene 149')).ok, true);
+  const mic = await controller.run('mic.toggle', 'Input 79');
+  assert.equal(mic.ok, true);
+  assert.equal(sent.filter((entry) => entry.type === 'GetInputMute').length, 1);
+  assert.equal(actionsSent().length, 2);
+  const unknown = await controller.run('mic.toggle', 'Input 80');
+  assert.equal(unknown.ok, false);
+});
+
+test('state caps what it returns after leaving out inputs without audio', async () => {
+  const { controller, sent } = setup({ reply: bigReply(120, (i) => i >= 70) });
+  const state = await controller.state();
+  assert.equal(state.scenes.length, 100);
+  assert.equal(state.inputs.length, 50);
+  assert.equal(state.inputs[0].name, 'Input 70');
+  assert.ok(sent.filter((entry) => entry.type === 'GetInputMute').length <= 200);
+});
+
+test('state never queries more than 200 inputs for mute state', async () => {
+  const { controller, sent } = setup({ reply: bigReply(500, () => false) });
+  const state = await controller.state();
+  assert.equal(state.available, true);
+  assert.deepEqual(state.inputs, []);
+  assert.equal(sent.filter((entry) => entry.type === 'GetInputMute').length, 200);
+});
+
 test('the password never appears in results or failure reports', async () => {
   const { controller, failures } = setup({
     connectError: () => new ObsAuthError('OBS authentication failed')
@@ -388,4 +486,196 @@ test('a paired phone controls OBS end to end, and other settings keep the OBS ch
     await server.close();
     await obs.close();
   }
+});
+
+type Gate = { promise: Promise<void>; open: () => void };
+const makeGate = (): Gate => {
+  let open = () => {};
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+};
+
+const idleObsState = {
+  available: true,
+  streaming: false,
+  recording: false,
+  currentScene: 'Game',
+  scenes: ['Game'],
+  inputs: []
+};
+
+/** A server with a stand-in OBS controller and one paired, authenticated phone. */
+const withPairedPhone = async (
+  obsController: NonNullable<Parameters<typeof createTapBridgeServer>[0]>['obsController'],
+  body: (ws: WebSocket, received: ServerMessage[]) => Promise<void>
+) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-obs-'));
+  const server = createTapBridgeServer({
+    config,
+    dataDir,
+    host: '127.0.0.1',
+    port: 0,
+    disableAutoRefresh: true,
+    quiet: true,
+    obsController,
+    masterKeyProvider: { name: 'test', loadOrCreateMasterKey: () => Buffer.alloc(32, 7) }
+  });
+  try {
+    if (!server.wss.address()) {
+      await new Promise<void>((resolve) => server.wss.once('listening', () => resolve()));
+    }
+    const address = server.wss.address();
+    assert.ok(address && typeof address === 'object');
+    const { device, credential } = server.registry.createDevice({
+      name: 'OBS Phone',
+      platform: 'android',
+      deviceFingerprint: 'obs-fp'
+    });
+    const ws = new WebSocket(`ws://127.0.0.1:${address.port}`);
+    const received: ServerMessage[] = [];
+    ws.on('message', (raw) => received.push(JSON.parse(raw.toString()) as ServerMessage));
+    const challenge = await nextMessage(ws, ['auth.challenge']);
+    assert.ok(challenge.type === 'auth.challenge');
+    const proof = crypto
+      .createHmac('sha256', credential)
+      .update(`${challenge.payload.nonce}|${device.deviceId}|${challenge.payload.spkiPin}`)
+      .digest('hex');
+    const authed = nextMessage(ws, ['auth.success']);
+    ws.send(
+      JSON.stringify({
+        type: 'auth.response',
+        payload: { deviceId: device.deviceId, nonce: challenge.payload.nonce, proof }
+      })
+    );
+    await authed;
+    received.length = 0;
+    await body(ws, received);
+    ws.close();
+  } finally {
+    await server.close();
+  }
+};
+
+const waitFor = async (condition: () => boolean, label: string) => {
+  const deadline = Date.now() + 3_000;
+  while (!condition()) {
+    if (Date.now() > deadline) assert.fail(`Timed out waiting for ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+};
+
+const obsTypes = (received: ServerMessage[]) =>
+  received.filter((m) => m.type.startsWith('obs.') || m.type === 'error').map((m) => m.type);
+
+test('overlapping OBS messages on one connection are handled and answered in order', async () => {
+  const gate = makeGate();
+  const calls: string[] = [];
+  let stateCalls = 0;
+  const controller = {
+    state: async () => {
+      stateCalls += 1;
+      calls.push(`state${stateCalls}`);
+      if (stateCalls === 1) await gate.promise;
+      return idleObsState;
+    },
+    run: async (action: string) => {
+      calls.push(`run:${action}`);
+      return { ok: true as const, message: 'Done' };
+    },
+    reset: () => {},
+    close: () => {}
+  };
+  await withPairedPhone(controller, async (ws, received) => {
+    ws.send(JSON.stringify({ type: 'obs.state' }));
+    ws.send(JSON.stringify({ type: 'obs.action', payload: { action: 'replay.save' } }));
+    await waitFor(() => calls.length >= 1, 'the first request to start');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(calls, ['state1']);
+    gate.open();
+    await waitFor(() => obsTypes(received).length >= 3, 'three replies');
+    assert.deepEqual(obsTypes(received), ['obs.state', 'obs.result', 'obs.state']);
+    assert.deepEqual(calls, ['state1', 'run:replay.save', 'state2']);
+  });
+});
+
+test('a failing OBS step does not block the ones after it', async () => {
+  let stateCalls = 0;
+  const controller = {
+    state: async () => {
+      stateCalls += 1;
+      if (stateCalls === 1) throw new Error('boom');
+      return idleObsState;
+    },
+    run: async () => ({ ok: true as const, message: 'Done' }),
+    reset: () => {},
+    close: () => {}
+  };
+  await withPairedPhone(controller, async (ws, received) => {
+    ws.send(JSON.stringify({ type: 'obs.state' }));
+    ws.send(JSON.stringify({ type: 'obs.state' }));
+    await waitFor(() => obsTypes(received).length >= 2, 'two replies');
+    assert.deepEqual(obsTypes(received), ['error', 'obs.state']);
+    const failure = received.find((m) => m.type === 'error');
+    assert.ok(failure && failure.type === 'error');
+    assert.equal(failure.payload.code, 'obs_failed');
+  });
+});
+
+test('a successful action is confirmed with obs.result before the new state', async () => {
+  const controller = {
+    state: async () => idleObsState,
+    run: async () => ({ ok: true as const, message: 'Done' }),
+    reset: () => {},
+    close: () => {}
+  };
+  await withPairedPhone(controller, async (ws, received) => {
+    ws.send(JSON.stringify({ type: 'obs.action', payload: { action: 'replay.save' } }));
+    await waitFor(() => obsTypes(received).length >= 2, 'result and state');
+    assert.deepEqual(received[0], {
+      type: 'obs.result',
+      payload: { action: 'replay.save', ok: true }
+    });
+    assert.equal(received[1].type, 'obs.state');
+  });
+});
+
+test('a failed action sends an obs_ error and no obs.result', async () => {
+  const controller = {
+    state: async () => idleObsState,
+    run: async () => ({ ok: false as const, code: 'failed' as const, message: 'nope' }),
+    reset: () => {},
+    close: () => {}
+  };
+  await withPairedPhone(controller, async (ws, received) => {
+    ws.send(JSON.stringify({ type: 'obs.action', payload: { action: 'replay.save' } }));
+    await waitFor(() => received.length >= 1, 'an error');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(obsTypes(received), ['error']);
+  });
+});
+
+test('the permission check given to OBS turns false once the phone has gone', async () => {
+  const gate = makeGate();
+  const verdicts: boolean[] = [];
+  const controller = {
+    state: async () => idleObsState,
+    run: async (_action: string, _target?: string, isAllowed?: () => boolean) => {
+      await gate.promise;
+      verdicts.push(isAllowed ? isAllowed() : true);
+      return { ok: false as const, code: 'not_allowed' as const, message: 'gone' };
+    },
+    reset: () => {},
+    close: () => {}
+  };
+  await withPairedPhone(controller, async (ws) => {
+    ws.send(JSON.stringify({ type: 'obs.action', payload: { action: 'replay.save' } }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    ws.close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    gate.open();
+    await waitFor(() => verdicts.length === 1, 'the permission check');
+    assert.deepEqual(verdicts, [false]);
+  });
 });

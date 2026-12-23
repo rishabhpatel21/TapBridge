@@ -7,6 +7,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import qrcode from 'qrcode-terminal';
 import {
   ActivityEntry,
+  ClientMessage,
   ControlRequest,
   DesktopSettingsSnapshot,
   DesktopStateSnapshot,
@@ -500,6 +501,54 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       onFailure: (failure) => logger.warn('obs', 'OBS request failed', failure)
     });
 
+  const isSocketAllowed = (socket: WebSocket) =>
+    socket.readyState === WebSocket.OPEN && authMiddleware.isAuthenticated(socket);
+
+  type ObsClientMessage = Extract<ClientMessage, { type: 'obs.state' | 'obs.action' }>;
+
+  const handleObsMessage = async (
+    socket: WebSocket,
+    message: ObsClientMessage,
+    deviceId: string | undefined
+  ) => {
+    try {
+      if (message.type === 'obs.action') {
+        const { action, target } = message.payload;
+        const result = await obsController.run(action, target, () => isSocketAllowed(socket));
+        pushActivity('launch', `${result.ok ? 'Ran' : 'Failed to run'} OBS ${action}`, {
+          deviceId,
+          outcome: result.ok ? 'ok' : 'failed'
+        });
+        emitDesktopState();
+        if (!isSocketAllowed(socket)) return;
+        if (!result.ok) {
+          sendError(socket, result.message, `obs_${result.code}`);
+          return;
+        }
+        sendMessage(socket, { type: 'obs.result', payload: { action, ok: true } });
+      }
+      const obsState = await obsController.state();
+      if (!isSocketAllowed(socket)) return;
+      sendMessage(socket, { type: 'obs.state', payload: obsState });
+    } catch (error) {
+      if (!quiet) log('OBS request failed', error);
+      if (isSocketAllowed(socket)) sendError(socket, 'OBS request failed', 'obs_failed');
+    }
+  };
+
+  /** One OBS message at a time per connection, so replies come back in the order asked. */
+  const obsQueues = new WeakMap<WebSocket, Promise<void>>();
+  const enqueueObsMessage = (
+    socket: WebSocket,
+    message: ObsClientMessage,
+    deviceId: string | undefined
+  ): Promise<void> => {
+    const run = () => handleObsMessage(socket, message, deviceId);
+    const step = (obsQueues.get(socket) ?? Promise.resolve()).then(run, run);
+    obsQueues.set(socket, step);
+    return step;
+  };
+
   const APP_CACHE_TTL_MS = 60_000;
   const APP_REFRESH_MS = 60_000;
   let cachedApps: DiscoveredAppInternal[] | null = null;
@@ -948,25 +997,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       }
 
       if (message.type === 'obs.state' || message.type === 'obs.action') {
-        if (message.type === 'obs.action') {
-          const { action, target } = message.payload;
-          const result = await obsController.run(action, target);
-          pushActivity('launch', `${result.ok ? 'Ran' : 'Failed to run'} OBS ${action}`, {
-            deviceId: authCtx?.deviceId,
-            outcome: result.ok ? 'ok' : 'failed'
-          });
-          emitDesktopState();
-          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
-            return;
-          }
-          if (!result.ok) {
-            sendError(socket, result.message, `obs_${result.code}`);
-            return;
-          }
-        }
-        const obsState = await obsController.state();
-        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
-        sendMessage(socket, { type: 'obs.state', payload: obsState });
+        await enqueueObsMessage(socket, message, authCtx?.deviceId);
         return;
       }
 

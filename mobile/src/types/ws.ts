@@ -222,6 +222,7 @@ export type ServerMessage =
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
   | { type: 'media.players'; payload: { players: MediaPlayer[] } }
+  | { type: 'obs.result'; payload: { action: ObsAction; ok: true } }
   | { type: 'obs.state'; payload: ObsState }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };

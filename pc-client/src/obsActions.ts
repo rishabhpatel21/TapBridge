@@ -24,6 +24,8 @@ const OBS_RETRY_BASE_MS = 1_000;
 const OBS_RETRY_MAX_MS = 30_000;
 const MAX_LISTED_SCENES = 100;
 const MAX_LISTED_INPUTS = 50;
+/** Bounds how many inputs are asked for a mute state in one read. */
+const MAX_MUTE_QUERIES = 200;
 const MIN_OBS_PORT = 1024;
 const MAX_OBS_PORT = 65_535;
 
@@ -47,14 +49,18 @@ export type ObsResult =
   | { ok: true; message: string }
   | {
       ok: false;
-      code: ObsUnavailableReason | 'unknown_target' | 'cooldown' | 'failed';
+      code: ObsUnavailableReason | 'unknown_target' | 'cooldown' | 'failed' | 'not_allowed';
       message: string;
     };
 
 export type ObsController = {
   /** Never rejects. When OBS can't be reached, `available` is false and `reason` says why. */
   state(): Promise<ObsState>;
-  run(action: ObsAction, target?: string): Promise<ObsResult>;
+  /**
+   * `isAllowed` is checked right before the mutating request goes out, so a phone revoked while
+   * the connection or target was being checked changes nothing in OBS.
+   */
+  run(action: ObsAction, target?: string, isAllowed?: () => boolean): Promise<ObsResult>;
   /** Drops the connection so a changed port, password or on/off choice takes effect. */
   reset(): void;
   close(): void;
@@ -116,7 +122,7 @@ const refused = (reason: ObsUnavailableReason): ObsResult => ({
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : 'Unknown error';
 
-const readNames = (list: unknown, key: string, max: number): string[] =>
+const readNames = (list: unknown, key: string, max = Number.POSITIVE_INFINITY): string[] =>
   (Array.isArray(list) ? list : [])
     .map((entry) => (entry as Record<string, unknown> | null)?.[key])
     .filter((name): name is string => typeof name === 'string' && name.length > 0)
@@ -128,27 +134,39 @@ const listScenes = async (client: ObsClientLike) => {
   );
   return {
     current: typeof data.currentProgramSceneName === 'string' ? data.currentProgramSceneName : '',
-    names: readNames(data.scenes, 'sceneName', MAX_LISTED_SCENES)
+    names: readNames(data.scenes, 'sceneName')
   };
 };
 
-/** OBS has no "audio inputs" list: asking a source without audio for its mute state fails. */
-const listMutableInputs = async (client: ObsClientLike): Promise<ObsState['inputs']> => {
+const listInputNames = async (client: ObsClientLike): Promise<string[]> => {
   const data = await client.request<{ inputs?: unknown }>('GetInputList');
-  const names = readNames(data.inputs, 'inputName', MAX_LISTED_INPUTS);
+  return readNames(data.inputs, 'inputName');
+};
+
+/**
+ * OBS has no "audio inputs" list: asking a source without audio for its mute state fails. That
+ * failure means "no audio" only while OBS is still connected; a lost connection is rethrown.
+ */
+const readMuted = async (client: ObsClientLike, name: string): Promise<boolean | null> => {
+  try {
+    const reply = await client.request<{ inputMuted?: unknown }>('GetInputMute', {
+      inputName: name
+    });
+    return reply.inputMuted === true;
+  } catch (error) {
+    if (!client.connected) throw error;
+    return null;
+  }
+};
+
+const listMutableInputs = async (client: ObsClientLike): Promise<ObsState['inputs']> => {
+  const names = (await listInputNames(client)).slice(0, MAX_MUTE_QUERIES);
   const inputs = await Promise.all(
-    names.map(async (name) => {
-      try {
-        const reply = await client.request<{ inputMuted?: unknown }>('GetInputMute', {
-          inputName: name
-        });
-        return { name, muted: reply.inputMuted === true };
-      } catch {
-        return null;
-      }
-    })
+    names.map(async (name) => ({ name, muted: await readMuted(client, name) }))
   );
-  return inputs.filter((input): input is { name: string; muted: boolean } => input !== null);
+  return inputs
+    .filter((input): input is { name: string; muted: boolean } => input.muted !== null)
+    .slice(0, MAX_LISTED_INPUTS);
 };
 
 const sendAction = (client: ObsClientLike, action: ObsAction, target: string): Promise<unknown> => {
@@ -245,7 +263,7 @@ export const createObsController = (deps: ObsControllerDeps): ObsController => {
         streaming: stream.outputActive === true,
         recording: record.outputActive === true,
         currentScene: scenes.current,
-        scenes: scenes.names,
+        scenes: scenes.names.slice(0, MAX_LISTED_SCENES),
         inputs
       };
     } catch (error) {
@@ -254,12 +272,17 @@ export const createObsController = (deps: ObsControllerDeps): ObsController => {
     }
   };
 
-  const targetExists = async (active: ObsClientLike, action: ObsAction, target: string) =>
-    action === 'scene.set'
-      ? (await listScenes(active)).names.includes(target)
-      : (await listMutableInputs(active)).some((input) => input.name === target);
+  const targetExists = async (active: ObsClientLike, action: ObsAction, target: string) => {
+    if (action === 'scene.set') return (await listScenes(active)).names.includes(target);
+    if (!(await listInputNames(active)).includes(target)) return false;
+    return (await readMuted(active, target)) !== null;
+  };
 
-  const run = async (action: ObsAction, target?: string): Promise<ObsResult> => {
+  const run = async (
+    action: ObsAction,
+    target?: string,
+    isAllowed?: () => boolean
+  ): Promise<ObsResult> => {
     const connection = await connect(true);
     if (!connection.ok) return refused(connection.reason);
     const active = connection.client;
@@ -272,6 +295,13 @@ export const createObsController = (deps: ObsControllerDeps): ObsController => {
           ok: false,
           code: 'unknown_target',
           message: 'OBS no longer has that scene or input'
+        };
+      }
+      if (isAllowed && !isAllowed()) {
+        return {
+          ok: false,
+          code: 'not_allowed',
+          message: 'This phone is no longer allowed to control the PC'
         };
       }
       if (action === 'stream.toggle') {

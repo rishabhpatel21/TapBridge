@@ -26,7 +26,7 @@ import {
   INITIAL_CONTROLS_STATE,
   reduceControlsMessage
 } from '../services/controlsState';
-import type { ObsAction } from '../services/obsState';
+import { type ObsAction, errorEndsAppsLoading } from '../services/obsState';
 import type { SystemAction } from '../services/systemActions';
 
 type ConnectionContextValue = {
@@ -263,7 +263,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       }
 
       if (msg.type === 'error') {
-        if (appsLoading) {
+        if (appsLoading && errorEndsAppsLoading(msg.payload.code)) {
           setAppsLoading(false);
           setAppsError(msg.payload.message);
         }

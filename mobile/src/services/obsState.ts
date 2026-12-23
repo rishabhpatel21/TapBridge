@@ -44,3 +44,12 @@ export const parseObsState = (payload: unknown): ObsState | null => {
     inputs
   };
 };
+
+const OBS_ERROR_PREFIX = 'obs_';
+
+/** Errors from OBS requests carry an `obs_` code. */
+export const isObsErrorCode = (code: string | undefined): boolean =>
+  typeof code === 'string' && code.startsWith(OBS_ERROR_PREFIX);
+
+/** An OBS error must not end the app list loading or become the app list's error. */
+export const errorEndsAppsLoading = (code: string | undefined): boolean => !isObsErrorCode(code);

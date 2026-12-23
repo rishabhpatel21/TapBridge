@@ -2,7 +2,7 @@ import type { ServerMessage } from '../types/ws';
 import { SystemAction, parseEnabledActions } from './systemActions';
 import type { MediaPlayer } from '../types/ws';
 import { parsePlayers } from './mediaPlayers';
-import { ObsState, parseObsState } from './obsState';
+import { ObsAction, ObsState, isObsErrorCode, parseObsState } from './obsState';
 
 export type VolumeReading = { level: number | null; muted: boolean | null };
 
@@ -18,6 +18,8 @@ export type ControlsState = {
   obs: ObsState | null;
   /** Last OBS error from the PC. Cleared by the next OBS state. */
   obsError: string | null;
+  /** The last OBS action the PC confirmed, or null until one is. */
+  obsLastAction: { action: ObsAction; ok: true } | null;
 };
 
 export const INITIAL_CONTROLS_STATE: ControlsState = {
@@ -26,7 +28,8 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
   players: null,
   error: null,
   obs: null,
-  obsError: null
+  obsError: null,
+  obsLastAction: null
 };
 
 export type ControlGroup = 'media' | 'volume' | 'power';
@@ -38,8 +41,6 @@ const CONTROL_ERROR_CODES = [
   'unsupported_platform',
   'player_not_found'
 ];
-
-const OBS_ERROR_PREFIX = 'obs_';
 
 const clampLevel = (level: number): number => Math.min(100, Math.max(0, Math.round(level)));
 
@@ -65,7 +66,14 @@ export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage):
   if (msg.type === 'obs.state') {
     return { ...state, obs: parseObsState(msg.payload), obsError: null };
   }
-  if (msg.type === 'error' && msg.payload.code?.startsWith(OBS_ERROR_PREFIX)) {
+  if (msg.type === 'obs.result') {
+    return {
+      ...state,
+      obsLastAction: { action: msg.payload.action, ok: true },
+      obsError: null
+    };
+  }
+  if (msg.type === 'error' && isObsErrorCode(msg.payload.code)) {
     return { ...state, obsError: msg.payload.message };
   }
   if (msg.type === 'error' && msg.payload.code && CONTROL_ERROR_CODES.includes(msg.payload.code)) {

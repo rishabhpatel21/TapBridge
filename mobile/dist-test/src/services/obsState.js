@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.parseObsState = void 0;
+exports.errorEndsAppsLoading = exports.isObsErrorCode = exports.parseObsState = void 0;
 const REASONS = ['disabled', 'not_running', 'auth_failed'];
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isName = (value) => typeof value === 'string' && value.length > 0;
@@ -23,3 +23,10 @@ const parseObsState = (payload) => {
     };
 };
 exports.parseObsState = parseObsState;
+const OBS_ERROR_PREFIX = 'obs_';
+/** Errors from OBS requests carry an `obs_` code. */
+const isObsErrorCode = (code) => typeof code === 'string' && code.startsWith(OBS_ERROR_PREFIX);
+exports.isObsErrorCode = isObsErrorCode;
+/** An OBS error must not end the app list loading or become the app list's error. */
+const errorEndsAppsLoading = (code) => !(0, exports.isObsErrorCode)(code);
+exports.errorEndsAppsLoading = errorEndsAppsLoading;
