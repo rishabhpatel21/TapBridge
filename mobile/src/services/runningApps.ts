@@ -24,20 +24,27 @@ const MAX_NAME_LENGTH = 60;
 export const UPDATE_PC_NOTICE =
   'Switching and closing apps needs the latest TapBridge on a Windows PC.';
 export const UNREACHABLE_NOTICE = "Couldn't reach your PC. Try again.";
+export const MOVING_OFF_NOTICE =
+  'Moving windows is off. To use it, turn on "Move windows" in TapBridge Settings on your PC.';
+export const BOTH_OFF_NOTICE =
+  'Closing apps and moving windows are off. To use them, turn on "Close apps" and "Move windows" in TapBridge Settings on your PC.';
 export const CLOSING_OFF_NOTICE =
   'Closing apps is off. To use it, turn on "Close apps" in TapBridge Settings on your PC.';
 export const STILL_OPEN_TEXT = 'Still open. Check your PC.';
 export const SEE_WHATS_OPEN = "See what's open";
 
 const STATES: readonly RunningAppState[] = ['front', 'open', 'minimised'];
-const ACTIONS: readonly RunningAppAction[] = ['focus', 'close', 'force_close'];
+const ACTIONS: readonly RunningAppAction[] = ['focus', 'close', 'force_close', 'move'];
 const CODES: readonly RunningResultCode[] = [
   'closing_off',
   'not_running',
   'still_open',
   'blocked',
   'cooldown',
-  'failed'
+  'failed',
+  'moving_off',
+  'fullscreen',
+  'screen_missing'
 ];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -119,8 +126,34 @@ export const runningActionMessage = (
   id: string
 ): ClientMessage | null => {
   if (!manage) return null;
+  // A move has its own message: it needs a screen.
+  if (action === 'move') return null;
   if (action !== 'focus' && !manage.close) return null;
   return { type: 'running.action', payload: { action, id } };
+};
+
+/** Whether the PC offers moving open apps and has at least two screens to choose from. */
+export const moveOffered = (manage: RunningManage, screens: Screen[]): boolean =>
+  manage?.move === true && manage.screens === true && screens.length >= 2;
+
+/** The move request, or null unless moving is offered and the screen is one the PC listed. */
+export const runningMoveMessage = (
+  manage: RunningManage,
+  screens: Screen[],
+  id: string,
+  screenId: string
+): ClientMessage | null => {
+  if (!moveOffered(manage, screens)) return null;
+  if (!screens.some((screen) => screen.id === screenId)) return null;
+  return { type: 'running.action', payload: { action: 'move', id, screenId } };
+};
+
+/** The first of the app's screens that the PC lists, or null. */
+export const currentScreenId = (app: RunningApp, screens: Screen[]): string | null => {
+  for (const id of app.screenIds ?? []) {
+    if (screens.some((screen) => screen.id === id)) return id;
+  }
+  return null;
 };
 
 export const shouldPollRunning = (input: {
@@ -191,9 +224,12 @@ export const closeSheetCopy = (app: RunningApp): { title: string; body: string }
 };
 
 /** The line under the list: why buttons are missing. Null when everything is on. */
-export const modalNotice = (manage: RunningManage): string | null => {
+export const modalNotice = (manage: RunningManage, screens: Screen[] = []): string | null => {
   if (!manage) return UPDATE_PC_NOTICE;
-  return manage.close ? null : CLOSING_OFF_NOTICE;
+  // Moving is only talked about when it could be used: two screens and a PC that has the switch.
+  const movingOff = manage.move === false && manage.screens === true && screens.length >= 2;
+  if (manage.close) return movingOff ? MOVING_OFF_NOTICE : null;
+  return movingOff ? BOTH_OFF_NOTICE : CLOSING_OFF_NOTICE;
 };
 
 /** A failed action is told in the pop-up. A close that left the app open is shown on its row. */
@@ -220,6 +256,8 @@ export type RunningRow = {
   canFocus: boolean;
   showClose: boolean;
   showForceClose: boolean;
+  /** The move button: moving is offered and the row is not in the Force close state. */
+  showMove: boolean;
   label: string;
 };
 
@@ -243,6 +281,7 @@ export const buildRunningRows = (
       canFocus: manage !== null,
       showClose: canClose && !flagged,
       showForceClose: canClose && flagged,
+      showMove: moveOffered(manage, screens) && !flagged,
       label: `${app.name}, ${stateText}`
     };
   });
@@ -256,3 +295,101 @@ export const fallbackApps = (items: { id: string; name: string }[]): RunningApp[
     state: 'open',
     windows: 1
   }));
+
+// -------------------------------------------------------------------------- move menu
+
+export type Rect = { x: number; y: number; width: number; height: number };
+
+export const MENU_WIDTH_PX = 256;
+export const MENU_TITLE_HEIGHT_PX = 36;
+export const MENU_ITEM_HEIGHT_PX = 42;
+export const MENU_ITEM_GAP_PX = 4;
+export const MENU_PADDING_PX = 8;
+export const MENU_EDGE_PX = 16;
+export const MENU_ANCHOR_GAP_PX = 9;
+
+/** The menu's own height for a number of screens, before any limit by the window. */
+export const menuHeight = (itemCount: number): number =>
+  MENU_TITLE_HEIGHT_PX +
+  itemCount * MENU_ITEM_HEIGHT_PX +
+  Math.max(0, itemCount - 1) * MENU_ITEM_GAP_PX +
+  MENU_PADDING_PX;
+
+export type MenuPlacementInput = {
+  /** The round move button, in window coordinates. */
+  button: Rect;
+  /** The whole row. */
+  row: Rect;
+  window: { width: number; height: number };
+  insets: { top: number; bottom: number; left: number; right: number };
+  itemCount: number;
+  landscape: boolean;
+};
+
+export type MenuPlacement = { left: number; top: number; maxHeight: number; width: number };
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(Math.max(value, min), Math.max(min, max));
+
+/**
+ * Where the pop-over goes. Portrait: right edge on the row's right edge, 9 under the button, or
+ * above it when there is no room below. Landscape: beside the row, to the right for a row in the
+ * left half and to the left for a row in the right half. Always 16 inside the window; when it does
+ * not fit, it gets the room there is (maxHeight) and scrolls.
+ */
+export const menuPlacement = (input: MenuPlacementInput): MenuPlacement => {
+  const { button, row, window, insets, itemCount, landscape } = input;
+  const minLeft = insets.left + MENU_EDGE_PX;
+  const maxLeft = window.width - insets.right - MENU_EDGE_PX - MENU_WIDTH_PX;
+  const minTop = insets.top + MENU_EDGE_PX;
+  const maxBottom = window.height - insets.bottom - MENU_EDGE_PX;
+  const wanted = menuHeight(itemCount);
+  const available = Math.max(0, maxBottom - minTop);
+
+  if (landscape) {
+    const inLeftColumn = row.x + row.width / 2 < window.width / 2;
+    const left = clamp(
+      inLeftColumn
+        ? row.x + row.width + MENU_ANCHOR_GAP_PX
+        : row.x - MENU_ANCHOR_GAP_PX - MENU_WIDTH_PX,
+      minLeft,
+      maxLeft
+    );
+    const height = Math.min(wanted, available);
+    const top = clamp(row.y, minTop, maxBottom - height);
+    return { left, top, maxHeight: height, width: MENU_WIDTH_PX };
+  }
+
+  const left = clamp(row.x + row.width - MENU_WIDTH_PX, minLeft, maxLeft);
+  const below = button.y + button.height + MENU_ANCHOR_GAP_PX;
+  const roomBelow = maxBottom - below;
+  const roomAbove = button.y - MENU_ANCHOR_GAP_PX - minTop;
+  if (wanted <= roomBelow) return { left, top: below, maxHeight: wanted, width: MENU_WIDTH_PX };
+  if (wanted <= roomAbove) {
+    return {
+      left,
+      top: button.y - MENU_ANCHOR_GAP_PX - wanted,
+      maxHeight: wanted,
+      width: MENU_WIDTH_PX
+    };
+  }
+  // Neither side has room for all of it: take the larger side and scroll.
+  if (roomBelow >= roomAbove) {
+    return { left, top: below, maxHeight: Math.max(0, roomBelow), width: MENU_WIDTH_PX };
+  }
+  return {
+    left,
+    top: minTop,
+    maxHeight: Math.max(0, roomAbove),
+    width: MENU_WIDTH_PX
+  };
+};
+
+/** The menu's title: "MOVE DISCORD TO". The view cuts it to one line. */
+export const menuTitle = (name: string): string => `MOVE ${name.toUpperCase()} TO`;
+
+export const moveButtonLabel = (name: string): string => `Move ${name} to another screen`;
+
+/** "Screen 2, here now" / "Screen 1, main". */
+export const menuItemLabel = (screen: Screen, here: boolean): string =>
+  `Screen ${screen.number}${here ? ', here now' : screen.main ? ', main' : ''}`;
