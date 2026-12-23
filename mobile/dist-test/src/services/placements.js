@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.placeResultsOpen = exports.placeNotice = exports.placeNoticeParts = exports.nameList = exports.acceptPlaceResult = exports.startPlaceRun = exports.PLACE_RESULT_WINDOW_MS = exports.launchPlace = exports.canOfferPlacing = exports.parsePlaceResult = exports.MAX_PLACE_MESSAGE_LENGTH = exports.layoutLabel = exports.screenNumberOf = exports.missingScreens = exports.refreshPlacements = exports.withPlacement = exports.placementFor = exports.prunePlacements = exports.parsePlacements = exports.parsePlacement = exports.isPlacementLayout = exports.MAX_PLACEMENT_SIZE = exports.MAX_PLACEMENT_NUMBER = exports.MAX_PLACEMENT_KEY_LENGTH = exports.MAX_PLACEMENT_PCS = exports.PLACEMENT_LAYOUTS = void 0;
+exports.appNamesOnMissing = exports.missingRowDetail = exports.missingRowTitle = exports.missingNotice = exports.missingSubtitle = exports.otherAppsByScreen = exports.buildPlacement = exports.pickerStart = exports.mapCaption = exports.screenButtonLabel = exports.stripLabel = exports.stripHint = exports.pickerTitle = exports.MAP_CAPTION_MAX_CHARS = exports.HINT_DRAG = exports.HINT_PICK = exports.NOT_FOUND_TEXT = exports.PICKER_FILL_LABEL = exports.PICKER_MOVE_OFF_NOTE = exports.PICKER_NOTE_SHORT = exports.PICKER_NOTE = exports.PICKER_SUBTITLE = exports.placeResultsOpen = exports.placeNotice = exports.placeNoticeParts = exports.nameList = exports.acceptPlaceResult = exports.startPlaceRun = exports.PLACE_RESULT_WINDOW_MS = exports.launchPlace = exports.canOfferPlacing = exports.parsePlaceResult = exports.MAX_PLACE_MESSAGE_LENGTH = exports.layoutLabel = exports.screenNumberOf = exports.missingScreens = exports.refreshPlacements = exports.withPlacement = exports.placementFor = exports.prunePlacements = exports.parsePlacements = exports.parsePlacement = exports.isPlacementLayout = exports.MAX_PLACEMENT_SIZE = exports.MAX_PLACEMENT_NUMBER = exports.MAX_PLACEMENT_KEY_LENGTH = exports.MAX_PLACEMENT_PCS = exports.PLACEMENT_LAYOUTS = void 0;
 /**
  * Where each app of a scene opens. Tiles and scenes are shared by every PC, but a screen id
  * belongs to one PC, so the choices are kept per PC. Pure helpers only, free of React Native.
@@ -274,3 +274,119 @@ exports.placeNotice = placeNotice;
 /** Whether place results may still be added: within the window, and not after a new run. */
 const placeResultsOpen = (lastLaunchAt, now) => now - lastLaunchAt <= exports.PLACE_RESULT_WINDOW_MS;
 exports.placeResultsOpen = placeResultsOpen;
+// ------------------------------------------------------------------------- picker and strip
+exports.PICKER_SUBTITLE = 'The number on each app in the strip is its screen.';
+exports.PICKER_NOTE = 'TapBridge moves the window after the app opens. Full-screen games are left where they are.';
+exports.PICKER_NOTE_SHORT = 'Full-screen games stay where they are.';
+exports.PICKER_MOVE_OFF_NOTE = 'Moving windows is off. Turn on Move windows in TapBridge on your PC.';
+exports.PICKER_FILL_LABEL = 'HOW IT FILLS THE SCREEN';
+exports.NOT_FOUND_TEXT = 'Not found';
+exports.HINT_PICK = 'Tap to pick\na screen';
+exports.HINT_DRAG = 'Drag to\nreorder';
+exports.MAP_CAPTION_MAX_CHARS = 10;
+const pickerTitle = (name) => `${name} opens on`;
+exports.pickerTitle = pickerTitle;
+/** The strip's hint: how to pick a screen until one app has a screen, then how to reorder. */
+const stripHint = (canPlace, anyChosen) => canPlace && !anyChosen ? exports.HINT_PICK : exports.HINT_DRAG;
+exports.stripHint = stripHint;
+const stripLabel = (name, index, count, screenNumber) => `${name}, step ${index + 1} of ${count}${screenNumber ? `, opens on Screen ${screenNumber}` : ''}`;
+exports.stripLabel = stripLabel;
+const screenButtonLabel = (screen) => `Screen ${screen.number}, ${screen.width} \u00d7 ${screen.height}${screen.main ? ', main screen' : ''}`;
+exports.screenButtonLabel = screenButtonLabel;
+/** The caption under a screen's number: MAIN, else the first other app set to it, else nothing. */
+const mapCaption = (screen, otherNames, maxChars = exports.MAP_CAPTION_MAX_CHARS) => {
+    if (screen.main)
+        return 'MAIN';
+    const first = otherNames[0];
+    if (!first)
+        return '';
+    return (first.length > maxChars ? `${first.slice(0, maxChars - 1)}\u2026` : first).toUpperCase();
+};
+exports.mapCaption = mapCaption;
+/** Where a picker starts: the app's own choice, or the main screen with its size kept. */
+const pickerStart = (current, screens) => {
+    if (current)
+        return { screenId: current.screenId, layout: current.layout };
+    const main = screens.find((screen) => screen.main) ?? screens[0];
+    return main ? { screenId: main.id, layout: 'keep' } : null;
+};
+exports.pickerStart = pickerStart;
+/** The placement to save for a choice, with the screen's number and size as they are now. */
+const buildPlacement = (screenId, layout, connected, missing) => {
+    const screen = connected.find((candidate) => candidate.id === screenId);
+    const gone = missing.find((candidate) => candidate.id === screenId);
+    const source = screen ?? gone;
+    if (!source)
+        return null;
+    return (0, exports.parsePlacement)({
+        screenId,
+        layout,
+        number: Math.min(source.number, exports.MAX_PLACEMENT_NUMBER),
+        width: screen ? screen.width : gone.width,
+        height: screen ? screen.height : gone.height
+    });
+};
+exports.buildPlacement = buildPlacement;
+/** The names of the other apps of this scene set to each screen, in strip order. */
+const otherAppsByScreen = (placements, pcId, order, exceptId) => {
+    const result = new Map();
+    for (const item of order) {
+        if (item.id === exceptId)
+            continue;
+        const placement = (0, exports.placementFor)(placements, pcId, item.id);
+        if (!placement)
+            continue;
+        result.set(placement.screenId, [...(result.get(placement.screenId) ?? []), item.name]);
+    }
+    return result;
+};
+exports.otherAppsByScreen = otherAppsByScreen;
+// ---------------------------------------------------------------------- missing screens
+const missingSubtitle = (connected, total) => `${connected} of ${total} screens connected`;
+exports.missingSubtitle = missingSubtitle;
+/** The notice for screens that are chosen in a scene but not connected. */
+const missingNotice = (missing, appNamesByScreen, mainNumber) => {
+    if (missing.length === 0)
+        return null;
+    if (missing.length === 1) {
+        const names = appNamesByScreen.get(missing[0].id) ?? [];
+        const who = (0, exports.nameList)(names.map((name) => ({ name, missingNumber: null })));
+        return {
+            title: `Screen ${missing[0].number} isn't connected`,
+            text: who
+                ? `${who} will open on Screen ${mainNumber} until it is back.`
+                : `Its apps will open on Screen ${mainNumber} until it is back.`
+        };
+    }
+    const numbers = missing.map((entry) => entry.number).sort((a, b) => a - b);
+    return {
+        title: numbersText(numbers),
+        text: `Their apps will open on Screen ${mainNumber} until they are back.`
+    };
+};
+exports.missingNotice = missingNotice;
+const missingRowTitle = (missing) => `Screen ${missing.number}`;
+exports.missingRowTitle = missingRowTitle;
+const missingRowDetail = (missing) => `Not connected \u00b7 last seen ${missing.width} \u00d7 ${missing.height}`;
+exports.missingRowDetail = missingRowDetail;
+/** Names of the apps (in any scene of this PC) set to each missing screen, without repeats. */
+const appNamesOnMissing = (scenes, pcId, missing, nameOf) => {
+    const result = new Map();
+    if (!pcId)
+        return result;
+    const ids = new Set(missing.map((entry) => entry.id));
+    for (const scene of scenes) {
+        for (const [tileId, placement] of Object.entries(scene.placements?.[pcId] ?? {})) {
+            if (!ids.has(placement.screenId))
+                continue;
+            const name = nameOf(tileId);
+            if (!name)
+                continue;
+            const names = result.get(placement.screenId) ?? [];
+            if (!names.includes(name))
+                result.set(placement.screenId, [...names, name]);
+        }
+    }
+    return result;
+};
+exports.appNamesOnMissing = appNamesOnMissing;
