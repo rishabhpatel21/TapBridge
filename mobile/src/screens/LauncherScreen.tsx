@@ -10,7 +10,10 @@ import { AddEditModal } from '../components/AddEditModal';
 import { AppPickerModal } from '../components/AppPickerModal';
 import { SkeletonGrid } from '../components/SkeletonGrid';
 import { StateView } from '../components/StateView';
+import Animated from 'react-native-reanimated';
 import { StatusDot } from '../components/StatusDot';
+import { TabLabel } from '../components/TabLabel';
+import { useSlidingPill } from '../hooks/useSlidingPill';
 import { formatRelativeTime } from '../services/relativeTime';
 import { ControlsPanel, type ControlsRequest } from '../components/ControlsPanel';
 import type { ControlsSection } from '../components/SectionSwitch';
@@ -61,6 +64,9 @@ const AUTO_ADD_APPS = true;
 const defaultAutoIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5ff' };
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Launcher'>;
+
+/** Key of the Controls tab in the sliding pill; group ids never start with this. */
+const CONTROLS_TAB_KEY = '\u0000controls';
 
 const LauncherScreen = ({ navigation }: Props) => {
   const {
@@ -479,6 +485,10 @@ const LauncherScreen = ({ navigation }: Props) => {
       />
     ) : null;
 
+  const { onTabLayout, pillStyle } = useSlidingPill(
+    controlsOpen ? CONTROLS_TAB_KEY : activeCategory
+  );
+
   const topControls = searchOpen ? (
     <View style={[styles.searchField, landscape && styles.inHeader]}>
       <Ionicons name="search" size={16} color={colors.textSecondary} />
@@ -500,6 +510,7 @@ const LauncherScreen = ({ navigation }: Props) => {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.tabsContent}
       >
+        <Animated.View pointerEvents="none" style={[styles.tabPill, pillStyle]} />
         {groups.map(({ id, name: label }) => {
           const active = !controlsOpen && id === activeCategory;
           return (
@@ -510,21 +521,37 @@ const LauncherScreen = ({ navigation }: Props) => {
                 setControlsOpen(false);
                 setActiveCategory(id);
               }}
-              style={[styles.tab, active && styles.tabActive]}
+              style={styles.tab}
+              onLayout={onTabLayout(id)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
             >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+              <TabLabel
+                active={active}
+                inactiveColor={colors.textSecondary}
+                activeColor={colors.onAccent}
+                style={styles.tabText}
+              >
+                {label}
+              </TabLabel>
             </Pressable>
           );
         })}
         <Pressable
           onPress={openControls}
-          style={[styles.tab, controlsOpen && styles.tabActive]}
+          style={styles.tab}
+          onLayout={onTabLayout(CONTROLS_TAB_KEY)}
           accessibilityRole="tab"
           accessibilityState={{ selected: controlsOpen }}
         >
-          <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>Controls</Text>
+          <TabLabel
+            active={controlsOpen}
+            inactiveColor={colors.textSecondary}
+            activeColor={colors.onAccent}
+            style={styles.tabText}
+          >
+            Controls
+          </TabLabel>
         </Pressable>
       </ScrollView>
       <Pressable
@@ -983,15 +1010,16 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingVertical: spacing.xs,
       borderRadius: radius.pill
     },
-    tabActive: {
+    tabPill: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radius.pill,
       backgroundColor: colors.accent
     },
     tabText: {
-      ...typography.label,
-      color: colors.textSecondary
-    },
-    tabTextActive: {
-      color: colors.onAccent
+      ...typography.label
     },
     pcPill: {
       flex: 1,
