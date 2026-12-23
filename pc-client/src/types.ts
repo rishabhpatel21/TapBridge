@@ -116,7 +116,10 @@ export type ClientMessage =
   | { type: 'list_running' }
   | { type: 'running.list' }
   | { type: 'screens.identify' }
-  | { type: 'running.action'; payload: { action: RunningAppAction; id: string } }
+  | {
+      type: 'running.action';
+      payload: { action: RunningAppAction; id: string; screenId?: string };
+    }
   | { type: 'list_system_actions' }
   | { type: 'system_action'; payload: { action: SystemAction } }
   | { type: 'volume.get' }

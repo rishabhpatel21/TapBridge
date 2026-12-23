@@ -511,17 +511,19 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       onFailure: (failure) => logger.warn('media', 'Media command failed', failure)
     });
 
+  const windowPlacement =
+    options.windowPlacement ??
+    createWindowPlacement({ isMovingEnabled: () => isWindowsEnabled(systemActionsConfig) });
   // Apps with open windows: list, bring to front, close. Closing needs the owner's "Close apps" choice.
   const appWindows =
     options.appWindows ??
     createAppWindows({
       discoveredApps: async () =>
         (await getDiscoveredApps(false)).map(({ id, name, target }) => ({ id, name, target })),
-      isClosingEnabled: () => isAppsEnabled(systemActionsConfig)
+      isClosingEnabled: () => isAppsEnabled(systemActionsConfig),
+      moveWindow: (exePath, screenId, isAllowed) =>
+        windowPlacement.moveOpen({ exePath, screenId, isAllowed })
     });
-  const windowPlacement =
-    options.windowPlacement ??
-    createWindowPlacement({ isMovingEnabled: () => isWindowsEnabled(systemActionsConfig) });
   const canManageApps =
     options.canManageApps ?? (options.appWindows !== undefined || process.platform === 'win32');
 
@@ -1158,7 +1160,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           sendError(socket, 'This PC cannot manage open apps', 'unsupported_platform');
           return;
         }
-        const { action, id } = message.payload;
+        const { action, id, screenId } = message.payload;
         const result = await appWindows.run(
           action,
           id,
@@ -1166,9 +1168,10 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           (event) =>
             pushActivity(
               'launch',
-              `${event.action === 'close' ? 'Closed' : 'Force closed'} ${event.app}: ${event.ok ? 'done' : 'not done'}`,
+              `${event.action === 'close' ? 'Closed' : event.action === 'move' ? 'Moved' : 'Force closed'} ${event.app}: ${event.ok ? 'done' : 'not done'}`,
               { deviceId: authCtx?.deviceId, outcome: event.ok ? 'ok' : 'failed' }
-            )
+            ),
+          screenId
         );
         if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
         emitDesktopState();

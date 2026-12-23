@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Rect } from 'react-native-svg';
 import { AnimatedModal } from './AnimatedModal';
 import { AppIconTile } from './AppIconTile';
 import { CloseAppSheet } from './CloseAppSheet';
+import { MoveToMenu, type MoveMenuTarget } from './MoveToMenu';
 import { ScreensSheet } from './ScreensSheet';
 import type { IconSpec } from '../types/launcher';
 import type { RunningApp } from '../types/ws';
@@ -12,11 +14,21 @@ import { useScreenLayout } from '../hooks/useScreenLayout';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { useMissingScreens } from '../hooks/useMissingScreens';
 import { showScreensButtonOrMissing } from '../services/screens';
-import { RunningRow, buildRunningRows, fallbackApps, modalNotice } from '../services/runningApps';
+import {
+  RunningRow,
+  buildRunningRows,
+  currentScreenId,
+  fallbackApps,
+  modalNotice,
+  moveButtonLabel,
+  moveOffered
+} from '../services/runningApps';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
 import { neuRaisedStyle } from '../theme/shadow';
+
+type ViewHandle = React.ComponentRef<typeof View>;
 
 const ROW_HEIGHT = 58;
 const ROW_RADIUS = 18;
@@ -45,6 +57,14 @@ type Props = {
   iconFor: (id: string) => IconSpec | null;
 };
 
+/** Two screens, one in front of the other: the move button's icon. */
+const MoveIcon = ({ color }: { color: string }) => (
+  <Svg width={20} height={20} viewBox="0 0 20 20" fill="none">
+    <Rect x={1.5} y={3} width={8.5} height={7} rx={1.5} stroke={color} strokeWidth={1.5} />
+    <Rect x={10} y={10} width={8.5} height={7} rx={1.5} stroke={color} strokeWidth={1.5} />
+  </Svg>
+);
+
 /** The apps open on the PC. Tap one to bring it to the front, or use its X to close it. */
 export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }: Props) => {
   const { colors } = useTheme();
@@ -68,7 +88,7 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
     () => (apps ? buildRunningRows(apps, manage, running.stillOpen, screens) : []),
     [apps, manage, running.stillOpen, screens]
   );
-  const note = modalNotice(manage);
+  const note = modalNotice(manage, screens);
   const waiting = manage !== null && apps === null && !running.error;
 
   const closeSheet = (action: 'close' | 'force_close') => {
@@ -82,8 +102,50 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
     if (app) setClosing(app);
   };
 
+  // The move menu: which row it belongs to and where that row is. Each row's own button and row
+  // views are measured when the button is tapped.
+  const [menu, setMenu] = useState<(MoveMenuTarget & { appId: string }) | null>(null);
+  const buttonRefs = useRef<Record<string, ViewHandle | null>>({});
+  const rowRefs = useRef<Record<string, ViewHandle | null>>({});
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const canMove = moveOffered(manage, screens);
+  const menuAppListed = menu ? (apps?.some((app) => app.id === menu.appId) ?? false) : false;
+  // The menu goes away with everything it depends on: the pop-up, the connection, the app, the
+  // PC's permission and its screens.
+  useEffect(() => {
+    if (menu && (!visible || !running.connected || !menuAppListed || !canMove)) setMenu(null);
+  }, [menu, visible, running.connected, menuAppListed, canMove]);
+
+  const openMenu = (row: RunningRow) => {
+    const app = apps?.find((candidate) => candidate.id === row.id);
+    const button = buttonRefs.current[row.id];
+    const rowView = rowRefs.current[row.id];
+    if (!app || !button || !rowView) return;
+    button.measureInWindow((bx, by, bw, bh) => {
+      rowView.measureInWindow((rx, ry, rw, rh) => {
+        setMenu({
+          appId: app.id,
+          appName: app.name,
+          currentScreenId: currentScreenId(app, screens),
+          button: { x: bx, y: by, width: bw, height: bh },
+          row: { x: rx, y: ry, width: rw, height: rh }
+        });
+      });
+    });
+  };
+
+  const pickScreen = (screenId: string) => {
+    const target = menu;
+    setMenu(null);
+    if (target) running.move(target.appId, screenId);
+  };
+
   const renderRow = ({ item }: { item: RunningRow }) => (
     <View
+      ref={(view) => {
+        rowRefs.current[item.id] = view;
+      }}
+      collapsable={false}
       style={[
         styles.row,
         item.onTop && styles.rowOnTop,
@@ -119,6 +181,22 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
           </View>
         </View>
       </Pressable>
+      {item.showMove ? (
+        <Pressable
+          ref={(view) => {
+            buttonRefs.current[item.id] = view;
+          }}
+          collapsable={false}
+          style={[styles.xButton, menu?.appId === item.id && styles.moveOpen]}
+          hitSlop={HIT_SLOP}
+          onPress={() => openMenu(item)}
+          accessibilityRole="button"
+          accessibilityLabel={moveButtonLabel(item.name)}
+          accessibilityState={{ expanded: menu?.appId === item.id }}
+        >
+          <MoveIcon color={colors.textPrimary} />
+        </Pressable>
+      ) : null}
       {item.showForceClose ? (
         <Pressable
           style={styles.forcePill}
@@ -220,7 +298,7 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
             ]}
             contentContainerStyle={styles.list}
             showsVerticalScrollIndicator={false}
-            extraData={running.busyId}
+            extraData={[running.busyId, menu?.appId]}
           />
         )}
 
@@ -237,6 +315,8 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
         missing={missing}
         appNamesByScreen={appNamesByScreen}
       />
+
+      <MoveToMenu target={menu} screens={screens} onPick={pickScreen} onClose={closeMenu} />
 
       <CloseAppSheet
         app={closing}
@@ -327,6 +407,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'center',
       ...neuRaisedStyle(colors)
     },
+    moveOpen: { borderWidth: 2, borderColor: colors.accent },
     forcePill: {
       minHeight: ACTION_SIZE,
       paddingHorizontal: spacing.md,

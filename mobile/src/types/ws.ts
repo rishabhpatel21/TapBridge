@@ -62,10 +62,18 @@ export type RunningApp = {
   screenIds?: string[];
 };
 
-export type RunningAppAction = 'focus' | 'close' | 'force_close';
+export type RunningAppAction = 'focus' | 'close' | 'force_close' | 'move';
 
 export type RunningResultCode =
-  'closing_off' | 'not_running' | 'still_open' | 'blocked' | 'cooldown' | 'failed';
+  | 'closing_off'
+  | 'not_running'
+  | 'still_open'
+  | 'blocked'
+  | 'cooldown'
+  | 'failed'
+  | 'moving_off'
+  | 'fullscreen'
+  | 'screen_missing';
 
 export type RunningResult = {
   action: RunningAppAction;
@@ -89,7 +97,7 @@ export type ScreensIdentifyResult = { ok: boolean; message: string };
 
 export type RunningActionMessage = {
   type: 'running.action';
-  payload: { action: RunningAppAction; id: string };
+  payload: { action: RunningAppAction; id: string; screenId?: string };
 };
 
 export type ListSystemActionsMessage = {
