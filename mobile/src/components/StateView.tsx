@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
+import { FadeLift } from './FadeLift';
 import { IndeterminateBar } from './IndeterminateBar';
 import { useLogoEntrance } from '../hooks/useMotionStyles';
 import { useTheme } from '../theme/ThemeContext';
@@ -43,7 +44,7 @@ export const StateView = ({
   const { landscape, tablet, columnMaxWidth } = useScreenLayout();
 
   return (
-    <View
+    <FadeLift
       style={[
         styles.wrap,
         landscape && styles.wrapLandscape,
@@ -86,7 +87,7 @@ export const StateView = ({
           </Pressable>
         ) : null}
       </View>
-    </View>
+    </FadeLift>
   );
 };
 

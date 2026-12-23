@@ -27,6 +27,9 @@ import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { fontFamily, typography } from '../theme/typography';
 import { neuRaisedStyle } from '../theme/shadow';
+import { FadeLift } from './FadeLift';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { ITEM_IN_MS, ITEM_LIFT_PX, itemStaggerDelay } from '../theme/motion';
 
 type ViewHandle = React.ComponentRef<typeof View>;
 
@@ -70,6 +73,7 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { landscape, height } = useScreenLayout();
+  const reduceMotion = useReducedMotion();
   const running = useRunningApps(visible);
   const { activePc } = useConnectionContext();
   const [closing, setClosing] = useState<RunningApp | null>(null);
@@ -140,85 +144,91 @@ export const RunningAppsModal = ({ visible, onClose, launcherRunning, iconFor }:
     if (target) running.move(target.appId, screenId);
   };
 
-  const renderRow = ({ item }: { item: RunningRow }) => (
-    <View
-      ref={(view) => {
-        rowRefs.current[item.id] = view;
-      }}
-      collapsable={false}
-      style={[
-        styles.row,
-        item.onTop && styles.rowOnTop,
-        running.busyId === item.id && styles.rowBusy,
-        landscape && styles.rowHalf
-      ]}
+  const renderRow = ({ item, index }: { item: RunningRow; index: number }) => (
+    <FadeLift
+      style={landscape ? styles.rowSlot : undefined}
+      delayMs={itemStaggerDelay(index, reduceMotion)}
+      durationMs={ITEM_IN_MS}
+      lift={ITEM_LIFT_PX}
     >
-      <Pressable
-        style={styles.rowMain}
-        disabled={!item.canFocus}
-        onPress={() => running.act('focus', item.id)}
-        accessibilityRole={item.canFocus ? 'button' : 'text'}
-        accessibilityLabel={item.label}
-        accessibilityHint={item.canFocus ? 'Brings it to the front on your PC' : undefined}
+      <View
+        ref={(view) => {
+          rowRefs.current[item.id] = view;
+        }}
+        collapsable={false}
+        style={[
+          styles.row,
+          item.onTop && styles.rowOnTop,
+          running.busyId === item.id && styles.rowBusy
+        ]}
       >
-        <AppIconTile name={item.name} icon={iconFor(item.iconId)} size={ICON_SIZE} />
-        <View style={styles.rowText}>
-          <Text style={styles.name} numberOfLines={1}>
-            {item.name}
-          </Text>
-          <View style={styles.stateLine}>
-            {item.onTop ? <View style={styles.dot} /> : null}
-            <Text
-              style={[
-                styles.state,
-                item.onTop && styles.stateOnTop,
-                item.tone === 'danger' && styles.stateDanger
-              ]}
-              numberOfLines={1}
-            >
-              {item.stateText}
+        <Pressable
+          style={styles.rowMain}
+          disabled={!item.canFocus}
+          onPress={() => running.act('focus', item.id)}
+          accessibilityRole={item.canFocus ? 'button' : 'text'}
+          accessibilityLabel={item.label}
+          accessibilityHint={item.canFocus ? 'Brings it to the front on your PC' : undefined}
+        >
+          <AppIconTile name={item.name} icon={iconFor(item.iconId)} size={ICON_SIZE} />
+          <View style={styles.rowText}>
+            <Text style={styles.name} numberOfLines={1}>
+              {item.name}
             </Text>
+            <View style={styles.stateLine}>
+              {item.onTop ? <View style={styles.dot} /> : null}
+              <Text
+                style={[
+                  styles.state,
+                  item.onTop && styles.stateOnTop,
+                  item.tone === 'danger' && styles.stateDanger
+                ]}
+                numberOfLines={1}
+              >
+                {item.stateText}
+              </Text>
+            </View>
           </View>
-        </View>
-      </Pressable>
-      {item.showMove ? (
-        <Pressable
-          ref={(view) => {
-            buttonRefs.current[item.id] = view;
-          }}
-          collapsable={false}
-          style={[styles.xButton, menu?.appId === item.id && styles.moveOpen]}
-          hitSlop={HIT_SLOP}
-          onPress={() => openMenu(item)}
-          accessibilityRole="button"
-          accessibilityLabel={moveButtonLabel(item.name)}
-          accessibilityState={{ expanded: menu?.appId === item.id }}
-        >
-          <MoveIcon color={colors.textPrimary} />
         </Pressable>
-      ) : null}
-      {item.showForceClose ? (
-        <Pressable
-          style={styles.forcePill}
-          hitSlop={HIT_SLOP}
-          onPress={() => openCloseSheet(item)}
-          accessibilityRole="button"
-          accessibilityLabel={`Force close ${item.name}`}
-        >
-          <Text style={styles.forcePillText}>Force close</Text>
-        </Pressable>
-      ) : item.showClose ? (
-        <Pressable
-          style={styles.xButton}
-          hitSlop={HIT_SLOP}
-          onPress={() => openCloseSheet(item)}
-          accessibilityRole="button"
-          accessibilityLabel={`Close ${item.name}`}
-        >
-          <Ionicons name="close" size={20} color={colors.textPrimary} />
-        </Pressable>
-      ) : null}
-    </View>
+        {item.showMove ? (
+          <Pressable
+            ref={(view) => {
+              buttonRefs.current[item.id] = view;
+            }}
+            collapsable={false}
+            style={[styles.xButton, menu?.appId === item.id && styles.moveOpen]}
+            hitSlop={HIT_SLOP}
+            onPress={() => openMenu(item)}
+            accessibilityRole="button"
+            accessibilityLabel={moveButtonLabel(item.name)}
+            accessibilityState={{ expanded: menu?.appId === item.id }}
+          >
+            <MoveIcon color={colors.textPrimary} />
+          </Pressable>
+        ) : null}
+        {item.showForceClose ? (
+          <Pressable
+            style={styles.forcePill}
+            hitSlop={HIT_SLOP}
+            onPress={() => openCloseSheet(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`Force close ${item.name}`}
+          >
+            <Text style={styles.forcePillText}>Force close</Text>
+          </Pressable>
+        ) : item.showClose ? (
+          <Pressable
+            style={styles.xButton}
+            hitSlop={HIT_SLOP}
+            onPress={() => openCloseSheet(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`Close ${item.name}`}
+          >
+            <Ionicons name="close" size={20} color={colors.textPrimary} />
+          </Pressable>
+        ) : null}
+      </View>
+    </FadeLift>
   );
 
   const shownNotice = running.notice ?? running.error;
@@ -377,7 +387,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: ROW_RADIUS,
       ...neuRaisedStyle(colors)
     },
-    rowHalf: { flexGrow: 1, flexBasis: 0, maxWidth: '49.5%' },
+    rowSlot: { flexGrow: 1, flexBasis: 0, maxWidth: '49.5%' },
     rowOnTop: { borderWidth: 2, borderColor: colors.accent },
     rowBusy: { opacity: 0.6 },
     rowMain: {
