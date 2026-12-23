@@ -39,6 +39,7 @@ import { SecuritySettingsModal } from '../components/SecuritySettingsModal';
 import { useLauncherItemsContext } from '../state/LauncherItemsContext';
 import { useConnectionContext } from '../state/ConnectionContext';
 import { IconSpec, LauncherCategory, LauncherItem } from '../types/launcher';
+import { LaunchFeedback, launchFeedbackFor } from '../services/launchFeedback';
 import {
   DEFAULT_CATEGORY,
   filterByCategory,
@@ -240,6 +241,20 @@ const LauncherScreen = ({ navigation }: Props) => {
     });
   }, [apps, items, updateItem]);
 
+  // The PC's answer to a launch has no tile id: it belongs to the tile tapped last.
+  const pendingLaunchId = useRef<string | null>(null);
+  const [launchFeedback, setLaunchFeedback] = useState<{
+    id: string;
+    result: LaunchFeedback;
+  } | null>(null);
+  useEffect(() => {
+    if (!lastLaunchStatus) return;
+    const shown = launchFeedbackFor(pendingLaunchId.current, lastLaunchStatus.outcome);
+    pendingLaunchId.current = null;
+    if (shown) setLaunchFeedback(shown);
+  }, [lastLaunchStatus]);
+  const clearLaunchFeedback = useCallback(() => setLaunchFeedback(null), []);
+
   const handleLaunch = (item: LauncherItem) => {
     if (isRevoked) {
       setActionNotice('Access revoked by PC owner. Pair this device again to reconnect.');
@@ -250,6 +265,7 @@ const LauncherScreen = ({ navigation }: Props) => {
       return;
     }
     setActionNotice(null);
+    pendingLaunchId.current = item.id;
     send({
       type: 'launch',
       payload: {
@@ -691,6 +707,8 @@ const LauncherScreen = ({ navigation }: Props) => {
                         if (!searching) setEditing(true);
                       }}
                       onRemove={() => removeItem(item.id)}
+                      feedback={launchFeedback?.id === item.id ? launchFeedback.result : null}
+                      onFeedbackDone={clearLaunchFeedback}
                     />
                   )}
                 />
