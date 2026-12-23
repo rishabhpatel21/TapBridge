@@ -1,0 +1,293 @@
+import { OBS_DEFAULT_PORT, ObsAuthError, ObsClient } from './obsClient';
+
+/**
+ * OBS control for paired phones. The phone picks from a fixed list of actions; a scene or input
+ * name is only used after it is found in the list OBS itself just reported. The OBS WebSocket
+ * password stays in the encrypted vault and is never sent to a phone or written to a log.
+ */
+export const OBS_ACTIONS = [
+  'stream.toggle',
+  'record.toggle',
+  'replay.save',
+  'virtualcam.toggle',
+  'scene.set',
+  'mic.toggle'
+] as const;
+
+export type ObsAction = (typeof OBS_ACTIONS)[number];
+
+export const OBS_PASSWORD_KEY = 'obs.password';
+/** Stops a double tap from starting and then ending a stream. */
+export const OBS_STREAM_COOLDOWN_MS = 2_000;
+export const MAX_OBS_TARGET_LENGTH = 200;
+const OBS_RETRY_BASE_MS = 1_000;
+const OBS_RETRY_MAX_MS = 30_000;
+const MAX_LISTED_SCENES = 100;
+const MAX_LISTED_INPUTS = 50;
+const MIN_OBS_PORT = 1024;
+const MAX_OBS_PORT = 65_535;
+
+export type ObsSettings = { enabled: boolean; port: number };
+export const DEFAULT_OBS_SETTINGS: ObsSettings = { enabled: false, port: OBS_DEFAULT_PORT };
+
+export type ObsUnavailableReason = 'disabled' | 'not_running' | 'auth_failed';
+
+export type ObsState = {
+  available: boolean;
+  reason?: ObsUnavailableReason;
+  streaming: boolean;
+  recording: boolean;
+  currentScene: string;
+  scenes: string[];
+  /** Inputs that can be muted. Sources without audio are left out. */
+  inputs: { name: string; muted: boolean }[];
+};
+
+export type ObsResult =
+  | { ok: true; message: string }
+  | {
+      ok: false;
+      code: ObsUnavailableReason | 'unknown_target' | 'cooldown' | 'failed';
+      message: string;
+    };
+
+export type ObsController = {
+  /** Never rejects. When OBS can't be reached, `available` is false and `reason` says why. */
+  state(): Promise<ObsState>;
+  run(action: ObsAction, target?: string): Promise<ObsResult>;
+  /** Drops the connection so a changed port, password or on/off choice takes effect. */
+  reset(): void;
+  close(): void;
+};
+
+export type ObsClientLike = Pick<ObsClient, 'connected' | 'connect' | 'request' | 'close'>;
+
+export type ObsControllerDeps = {
+  getSettings: () => ObsSettings;
+  getPassword: () => string | undefined;
+  createClient?: (options: { port: number; password?: string }) => ObsClientLike;
+  now?: () => number;
+  onFailure?: (failure: { step: string; message: string }) => void;
+};
+
+export const isObsAction = (value: unknown): value is ObsAction =>
+  typeof value === 'string' && (OBS_ACTIONS as readonly string[]).includes(value);
+
+export const obsActionNeedsTarget = (action: ObsAction): boolean =>
+  action === 'scene.set' || action === 'mic.toggle';
+
+export const isValidObsPort = (value: unknown): value is number =>
+  typeof value === 'number' &&
+  Number.isInteger(value) &&
+  value >= MIN_OBS_PORT &&
+  value <= MAX_OBS_PORT;
+
+const REASON_MESSAGES: Record<ObsUnavailableReason, string> = {
+  disabled: 'OBS control is turned off on the PC',
+  not_running: "OBS isn't running or its WebSocket server is off",
+  auth_failed: 'OBS refused the WebSocket password saved on the PC'
+};
+
+const FAILURE_MESSAGES: Record<ObsAction, string> = {
+  'stream.toggle': 'OBS could not start or stop the stream',
+  'record.toggle': 'OBS could not start or stop recording',
+  'replay.save': 'OBS could not save the replay. Is the replay buffer running?',
+  'virtualcam.toggle': 'OBS could not start or stop the virtual camera',
+  'scene.set': 'OBS could not switch the scene',
+  'mic.toggle': 'OBS could not mute or unmute that input'
+};
+
+const unavailable = (reason: ObsUnavailableReason): ObsState => ({
+  available: false,
+  reason,
+  streaming: false,
+  recording: false,
+  currentScene: '',
+  scenes: [],
+  inputs: []
+});
+
+const refused = (reason: ObsUnavailableReason): ObsResult => ({
+  ok: false,
+  code: reason,
+  message: REASON_MESSAGES[reason]
+});
+
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : 'Unknown error';
+
+const readNames = (list: unknown, key: string, max: number): string[] =>
+  (Array.isArray(list) ? list : [])
+    .map((entry) => (entry as Record<string, unknown> | null)?.[key])
+    .filter((name): name is string => typeof name === 'string' && name.length > 0)
+    .slice(0, max);
+
+const listScenes = async (client: ObsClientLike) => {
+  const data = await client.request<{ currentProgramSceneName?: unknown; scenes?: unknown }>(
+    'GetSceneList'
+  );
+  return {
+    current: typeof data.currentProgramSceneName === 'string' ? data.currentProgramSceneName : '',
+    names: readNames(data.scenes, 'sceneName', MAX_LISTED_SCENES)
+  };
+};
+
+/** OBS has no "audio inputs" list: asking a source without audio for its mute state fails. */
+const listMutableInputs = async (client: ObsClientLike): Promise<ObsState['inputs']> => {
+  const data = await client.request<{ inputs?: unknown }>('GetInputList');
+  const names = readNames(data.inputs, 'inputName', MAX_LISTED_INPUTS);
+  const inputs = await Promise.all(
+    names.map(async (name) => {
+      try {
+        const reply = await client.request<{ inputMuted?: unknown }>('GetInputMute', {
+          inputName: name
+        });
+        return { name, muted: reply.inputMuted === true };
+      } catch {
+        return null;
+      }
+    })
+  );
+  return inputs.filter((input): input is { name: string; muted: boolean } => input !== null);
+};
+
+const sendAction = (client: ObsClientLike, action: ObsAction, target: string): Promise<unknown> => {
+  switch (action) {
+    case 'stream.toggle':
+      return client.request('ToggleStream');
+    case 'record.toggle':
+      return client.request('ToggleRecord');
+    case 'replay.save':
+      return client.request('SaveReplayBuffer');
+    case 'virtualcam.toggle':
+      return client.request('ToggleVirtualCam');
+    case 'scene.set':
+      return client.request('SetCurrentProgramScene', { sceneName: target });
+    case 'mic.toggle':
+      return client.request('ToggleInputMute', { inputName: target });
+  }
+};
+
+type Connection = { ok: true; client: ObsClientLike } | { ok: false; reason: ObsUnavailableReason };
+
+export const createObsController = (deps: ObsControllerDeps): ObsController => {
+  const now = deps.now ?? Date.now;
+  const createClient = deps.createClient ?? ((options) => new ObsClient(options));
+
+  let client: ObsClientLike | null = null;
+  let connecting: Promise<Connection> | null = null;
+  let failedAttempts = 0;
+  let retryAt = 0;
+  let lastReason: ObsUnavailableReason = 'not_running';
+  let lastStreamToggleAt = Number.NEGATIVE_INFINITY;
+
+  const reset = () => {
+    client?.close();
+    client = null;
+    connecting = null;
+    failedAttempts = 0;
+    retryAt = 0;
+  };
+
+  const openClient = async (): Promise<Connection> => {
+    client?.close();
+    const next = createClient({ port: deps.getSettings().port, password: deps.getPassword() });
+    client = next;
+    try {
+      await next.connect();
+      if (client !== next) {
+        next.close();
+        return { ok: false, reason: 'not_running' };
+      }
+      failedAttempts = 0;
+      retryAt = 0;
+      return { ok: true, client: next };
+    } catch (error) {
+      const reason = error instanceof ObsAuthError ? 'auth_failed' : 'not_running';
+      if (client === next) {
+        // Only the first failure in a row is reported: a phone polls every few seconds.
+        if (failedAttempts === 0) deps.onFailure?.({ step: 'connect', message: errorText(error) });
+        retryAt = now() + Math.min(OBS_RETRY_BASE_MS * 2 ** failedAttempts, OBS_RETRY_MAX_MS);
+        failedAttempts += 1;
+        lastReason = reason;
+      }
+      return { ok: false, reason };
+    }
+  };
+
+  /** `force` skips the retry wait, for a person's tap rather than a background poll. */
+  const connect = async (force: boolean): Promise<Connection> => {
+    if (!deps.getSettings().enabled) return { ok: false, reason: 'disabled' };
+    if (client?.connected) return { ok: true, client };
+    if (!connecting) {
+      if (!force && now() < retryAt) return { ok: false, reason: lastReason };
+      const attempt = openClient().finally(() => {
+        if (connecting === attempt) connecting = null;
+      });
+      connecting = attempt;
+    }
+    return connecting;
+  };
+
+  const state = async (): Promise<ObsState> => {
+    const connection = await connect(false);
+    if (!connection.ok) return unavailable(connection.reason);
+    const active = connection.client;
+    try {
+      const [stream, record, scenes, inputs] = await Promise.all([
+        active.request<{ outputActive?: unknown }>('GetStreamStatus'),
+        active.request<{ outputActive?: unknown }>('GetRecordStatus'),
+        listScenes(active),
+        listMutableInputs(active)
+      ]);
+      return {
+        available: true,
+        streaming: stream.outputActive === true,
+        recording: record.outputActive === true,
+        currentScene: scenes.current,
+        scenes: scenes.names,
+        inputs
+      };
+    } catch (error) {
+      deps.onFailure?.({ step: 'state', message: errorText(error) });
+      return unavailable('not_running');
+    }
+  };
+
+  const targetExists = async (active: ObsClientLike, action: ObsAction, target: string) =>
+    action === 'scene.set'
+      ? (await listScenes(active)).names.includes(target)
+      : (await listMutableInputs(active)).some((input) => input.name === target);
+
+  const run = async (action: ObsAction, target?: string): Promise<ObsResult> => {
+    const connection = await connect(true);
+    if (!connection.ok) return refused(connection.reason);
+    const active = connection.client;
+    try {
+      if (
+        obsActionNeedsTarget(action) &&
+        !(target && (await targetExists(active, action, target)))
+      ) {
+        return {
+          ok: false,
+          code: 'unknown_target',
+          message: 'OBS no longer has that scene or input'
+        };
+      }
+      if (action === 'stream.toggle') {
+        if (now() - lastStreamToggleAt < OBS_STREAM_COOLDOWN_MS) {
+          return { ok: false, code: 'cooldown', message: 'Please wait a moment and try again' };
+        }
+        lastStreamToggleAt = now();
+      }
+      await sendAction(active, action, target ?? '');
+      return { ok: true, message: 'Done' };
+    } catch (error) {
+      deps.onFailure?.({ step: action, message: errorText(error) });
+      if (!active.connected) return refused('not_running');
+      return { ok: false, code: 'failed', message: FAILURE_MESSAGES[action] };
+    }
+  };
+
+  return { state, run, reset, close: reset };
+};

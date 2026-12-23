@@ -26,6 +26,7 @@ import {
   INITIAL_CONTROLS_STATE,
   reduceControlsMessage
 } from '../services/controlsState';
+import type { ObsAction } from '../services/obsState';
 import type { SystemAction } from '../services/systemActions';
 
 type ConnectionContextValue = {
@@ -61,6 +62,8 @@ type ConnectionContextValue = {
   requestMediaPlayers: () => boolean;
   controlMediaPlayer: (playerId: string, command: MediaCommand) => boolean;
   seekMediaPlayer: (playerId: string, positionSec: number) => boolean;
+  requestObsState: () => boolean;
+  sendObsAction: (action: ObsAction, target?: string) => boolean;
   apps: AppEntry[];
   appsLoading: boolean;
   iconsLoading: boolean;
@@ -395,6 +398,14 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     [send]
   );
 
+  const requestObsState = useCallback(() => send({ type: 'obs.state' }), [send]);
+
+  const sendObsAction = useCallback(
+    (action: ObsAction, target?: string) =>
+      send({ type: 'obs.action', payload: { action, target } }),
+    [send]
+  );
+
   const connect = useCallback(() => {
     setIsRevoked(false);
     wsConnect();
@@ -535,6 +546,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       requestMediaPlayers,
       controlMediaPlayer,
       seekMediaPlayer,
+      requestObsState,
+      sendObsAction,
       apps,
       appsLoading,
       iconsLoading,
@@ -574,6 +587,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       requestMediaPlayers,
       controlMediaPlayer,
       seekMediaPlayer,
+      requestObsState,
+      sendObsAction,
       apps,
       appsLoading,
       iconsLoading,

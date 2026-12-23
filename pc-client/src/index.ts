@@ -51,6 +51,12 @@ import {
   parseSystemActionsUpdate,
   saveOwnerSettings
 } from './ownerSettings';
+import {
+  DEFAULT_OBS_SETTINGS,
+  OBS_PASSWORD_KEY,
+  ObsController,
+  createObsController
+} from './obsActions';
 import { createLoggerFromEnv } from './logger';
 import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
 import { VolumeController, VolumeResult, isValidVolumeLevel } from './volumeControl';
@@ -186,6 +192,7 @@ export type TapBridgeServerOptions = {
   runSystemActionFn?: (action: SystemAction) => Promise<SystemActionResult>;
   volumeControl?: { get(): Promise<VolumeResult>; set(level: number): Promise<VolumeResult> };
   mediaControl?: MediaControl;
+  obsController?: ObsController;
   host?: string;
   port?: number;
   disableAutoRefresh?: boolean;
@@ -257,10 +264,12 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 
   const ownerSettingsPath = path.join(dataDir, OWNER_SETTINGS_FILE_NAME);
   const persistOwnerSettings = !options.ephemeralSecrets;
+  const storedSettings = persistOwnerSettings ? loadOwnerSettings(ownerSettingsPath) : {};
   let systemActionsConfig: SystemActionsConfig = mergeSystemActions(
     config.systemActions,
-    persistOwnerSettings ? loadOwnerSettings(ownerSettingsPath).systemActions : undefined
+    storedSettings.systemActions
   );
+  const obsSettings = storedSettings.obs ?? DEFAULT_OBS_SETTINGS;
   let pairingEnabled = config.pairingEnabled ?? true;
   let pairingTtlMs = config.pairingTtlMs ?? 120_000;
   const activityStore = new ActivityStore(path.join(dataDir, ACTIVITY_FILE_NAME), (error) =>
@@ -472,6 +481,23 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     options.mediaControl ??
     createMediaControl({
       onFailure: (failure) => logger.warn('media', 'Media command failed', failure)
+    });
+
+  const readObsPassword = (): string | undefined => {
+    try {
+      return secretStore.getSecret(OBS_PASSWORD_KEY) ?? undefined;
+    } catch {
+      logger.warn('obs', 'Could not read the saved OBS password');
+      return undefined;
+    }
+  };
+
+  const obsController =
+    options.obsController ??
+    createObsController({
+      getSettings: () => obsSettings,
+      getPassword: readObsPassword,
+      onFailure: (failure) => logger.warn('obs', 'OBS request failed', failure)
     });
 
   const APP_CACHE_TTL_MS = 60_000;
@@ -921,6 +947,29 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         return;
       }
 
+      if (message.type === 'obs.state' || message.type === 'obs.action') {
+        if (message.type === 'obs.action') {
+          const { action, target } = message.payload;
+          const result = await obsController.run(action, target);
+          pushActivity('launch', `${result.ok ? 'Ran' : 'Failed to run'} OBS ${action}`, {
+            deviceId: authCtx?.deviceId,
+            outcome: result.ok ? 'ok' : 'failed'
+          });
+          emitDesktopState();
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
+            return;
+          }
+          if (!result.ok) {
+            sendError(socket, result.message, `obs_${result.code}`);
+            return;
+          }
+        }
+        const obsState = await obsController.state();
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+        sendMessage(socket, { type: 'obs.state', payload: obsState });
+        return;
+      }
+
       if (message.type === 'launch') {
         const discoveredApps = await getDiscoveredApps(false);
         if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
@@ -1188,7 +1237,10 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           systemActionsConfig = mergeSystemActions(systemActionsConfig, parsed.update);
           if (persistOwnerSettings) {
             try {
-              saveOwnerSettings(ownerSettingsPath, { systemActions: systemActionsConfig });
+              saveOwnerSettings(ownerSettingsPath, {
+                ...loadOwnerSettings(ownerSettingsPath),
+                systemActions: systemActionsConfig
+              });
             } catch (error) {
               log('Failed to save settings', error);
             }
@@ -1277,6 +1329,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
   const close = () =>
     new Promise<void>((resolve) => {
       pairingManager.dispose();
+      obsController.close();
       activityStore.flush();
       if (refreshTimer) {
         clearInterval(refreshTimer);

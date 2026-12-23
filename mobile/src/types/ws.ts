@@ -1,5 +1,6 @@
 import { LauncherKind } from './launcher';
 import { LaunchOutcome } from './pairing';
+import type { ObsAction, ObsState } from '../services/obsState';
 import type { SystemAction } from '../services/systemActions';
 
 export type AppEntry = {
@@ -76,6 +77,16 @@ export type MediaSeekMessage = {
   payload: { playerId: string; positionSec: number };
 };
 
+export type ObsStateMessage = {
+  type: 'obs.state';
+};
+
+/** `target` is a scene name for scene.set and an input name for mic.toggle. */
+export type ObsActionMessage = {
+  type: 'obs.action';
+  payload: { action: ObsAction; target?: string };
+};
+
 export type PingMessage = {
   type: 'ping';
 };
@@ -121,6 +132,8 @@ export type ClientMessage =
   | MediaListMessage
   | MediaControlMessage
   | MediaSeekMessage
+  | ObsStateMessage
+  | ObsActionMessage
   | PairingRequestMessage
   | AuthResponseMessage;
 
@@ -209,5 +222,6 @@ export type ServerMessage =
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
   | { type: 'media.players'; payload: { players: MediaPlayer[] } }
+  | { type: 'obs.state'; payload: ObsState }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };

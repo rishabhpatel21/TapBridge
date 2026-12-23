@@ -27,6 +27,9 @@ const sha256Base64 = (value: string): string =>
 export const computeObsAuth = (password: string, salt: string, challenge: string): string =>
   sha256Base64(sha256Base64(password + salt) + challenge);
 
+/** OBS wants a password and got none, or the wrong one. */
+export class ObsAuthError extends Error {}
+
 export type ObsClientOptions = {
   port: number;
   password?: string;
@@ -72,9 +75,13 @@ export class ObsClient {
 
       socket.on('error', (error) => fail(new Error(`OBS connection failed: ${error.message}`)));
       socket.on('close', (code) => {
-        this.identified = false;
-        this.failPending(new Error('OBS connection closed'));
-        if (code === OBS_AUTH_FAILED_CLOSE_CODE) fail(new Error('OBS authentication failed'));
+        // A socket replaced by a newer connect() must not disturb the new one.
+        if (this.socket === socket) {
+          this.identified = false;
+          this.failPending(new Error('OBS connection closed'));
+        }
+        if (code === OBS_AUTH_FAILED_CLOSE_CODE)
+          fail(new ObsAuthError('OBS authentication failed'));
         else fail(new Error('OBS closed the connection'));
       });
       socket.on('message', (raw) => {
@@ -136,7 +143,7 @@ export class ObsClient {
     const identify: Record<string, unknown> = { rpcVersion: OBS_RPC_VERSION };
     const auth = hello.authentication as { challenge?: unknown; salt?: unknown } | undefined;
     if (!auth) return identify;
-    if (!this.opts.password) return new Error('OBS needs a WebSocket password');
+    if (!this.opts.password) return new ObsAuthError('OBS needs a WebSocket password');
     if (typeof auth.challenge !== 'string' || typeof auth.salt !== 'string') {
       return new Error('OBS sent an invalid authentication challenge');
     }

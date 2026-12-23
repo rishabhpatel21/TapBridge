@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { ObsSettings, isValidObsPort } from './obsActions';
 import type { SystemActionGroup, SystemActionsConfig } from './systemActions';
 
 export const OWNER_SETTINGS_FILE_NAME = 'settings.json';
@@ -9,6 +10,8 @@ const ACTION_GROUPS: readonly SystemActionGroup[] = ['media', 'volume', 'power']
 /** Choices the PC owner makes in the desktop app. They win over config.json. */
 export type OwnerSettings = {
   systemActions?: SystemActionsConfig;
+  /** The OBS password is not here: it lives in the encrypted vault. */
+  obs?: ObsSettings;
 };
 
 const parseSystemActions = (value: unknown): SystemActionsConfig | undefined => {
@@ -21,12 +24,20 @@ const parseSystemActions = (value: unknown): SystemActionsConfig | undefined => 
   return result;
 };
 
+const parseObsSettings = (value: unknown): ObsSettings | undefined => {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { enabled, port } = value as Record<string, unknown>;
+  return typeof enabled === 'boolean' && isValidObsPort(port) ? { enabled, port } : undefined;
+};
+
 /** Parses stored JSON, ignoring anything unexpected. Never throws. */
 export const parseOwnerSettings = (raw: string): OwnerSettings => {
   try {
     const data: unknown = JSON.parse(raw);
     if (typeof data !== 'object' || data === null || Array.isArray(data)) return {};
-    return { systemActions: parseSystemActions((data as Record<string, unknown>).systemActions) };
+    const source = data as Record<string, unknown>;
+    const obs = parseObsSettings(source.obs);
+    return { systemActions: parseSystemActions(source.systemActions), ...(obs ? { obs } : {}) };
   } catch {
     return {};
   }
