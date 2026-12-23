@@ -3,12 +3,15 @@ import test from 'node:test';
 import {
   FADER_STEPS,
   MIXER_HOLD_MS,
+  MIXER_MIN_DB,
+  MIXER_SILENT_DB,
   type MixerHold,
   dbToFader,
   dbToSliderValue,
   faderToDb,
   formatDb,
   isHoldActive,
+  isSameLevel,
   shownDb,
   sliderValueToDb,
   stepDb
@@ -93,15 +96,38 @@ test('stepDb moves about 1 dB and stays within what the PC accepts', () => {
   assert.equal(stepDb(-99.5, 1), -95);
 });
 
-test('a sent level stays on screen until the PC answers after it, or 3 seconds pass', () => {
-  const hold: MixerHold = { db: -12, releasedAt: 1_000, answer: 'first' };
-  assert.equal(isHoldActive(null, 1_000, 'first'), false);
-  assert.equal(isHoldActive(hold, 1_500, 'first'), true);
-  assert.equal(isHoldActive(hold, 1_000 + MIXER_HOLD_MS - 1, 'first'), true);
-  assert.equal(isHoldActive(hold, 1_000 + MIXER_HOLD_MS, 'first'), false);
-  assert.equal(isHoldActive(hold, 1_500, 'second'), false);
-  assert.equal(shownDb({ pcDb: -3, hold, now: 1_500, answer: 'first' }), -12);
-  assert.equal(shownDb({ pcDb: -3, hold, now: 1_500, answer: 'second' }), -3);
-  assert.equal(shownDb({ pcDb: -3, hold, now: 5_000, answer: 'first' }), -3);
-  assert.equal(shownDb({ pcDb: null, hold: null, now: 0, answer: 'x' }), null);
+test('a sent level stays on screen until the PC shows about that level, or 3 seconds pass', () => {
+  const hold: MixerHold = { db: -12, releasedAt: 1_000 };
+  assert.equal(isHoldActive(null, 1_000, -3), false);
+  assert.equal(isHoldActive(hold, 1_500, -3), true);
+  assert.equal(isHoldActive(hold, 1_000 + MIXER_HOLD_MS - 1, -3), true);
+  assert.equal(isHoldActive(hold, 1_000 + MIXER_HOLD_MS, -3), false);
+  assert.equal(shownDb({ pcDb: -3, hold, now: 1_500 }), -12);
+  assert.equal(shownDb({ pcDb: -3, hold, now: 5_000 }), -3);
+  assert.equal(shownDb({ pcDb: null, hold: null, now: 0 }), null);
+});
+
+test('an answer about the sent level ends the hold, a different level does not', () => {
+  const hold: MixerHold = { db: -12, releasedAt: 1_000 };
+  assert.equal(isHoldActive(hold, 1_500, -12), false);
+  assert.equal(isHoldActive(hold, 1_500, -11.6), false);
+  assert.equal(isHoldActive(hold, 1_500, -12.5), false);
+  assert.equal(isHoldActive(hold, 1_500, -11.4), true);
+  assert.equal(isHoldActive(hold, 1_500, -20), true);
+  // The old level that was requested before the release arrives late: still held.
+  assert.equal(shownDb({ pcDb: -8, hold, now: 1_500 }), -12);
+  assert.equal(shownDb({ pcDb: -11.8, hold, now: 1_500 }), -11.8);
+});
+
+test('silence equals silence, and is not a level near zero', () => {
+  const silent: MixerHold = { db: MIXER_MIN_DB, releasedAt: 0 };
+  assert.equal(isHoldActive(silent, 100, null), false);
+  assert.equal(isHoldActive(silent, 100, MIXER_SILENT_DB), false);
+  assert.equal(isHoldActive(silent, 100, -100), false);
+  assert.equal(isHoldActive(silent, 100, -40), true);
+  const loud: MixerHold = { db: -6, releasedAt: 0 };
+  assert.equal(isHoldActive(loud, 100, null), true);
+  assert.equal(isHoldActive(loud, 100, undefined), true);
+  assert.equal(isSameLevel(-96, -97), true);
+  assert.equal(isSameLevel(-95, -96), false);
 });

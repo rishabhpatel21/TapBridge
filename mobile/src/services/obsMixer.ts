@@ -65,16 +65,36 @@ export const stepDb = (db: number | null | undefined, direction: 1 | -1): number
   return Math.min(MIXER_MAX_DB, Math.max(MIXER_MIN_DB, next));
 };
 
-/** A level the phone sent, kept on screen until the PC has answered after it or time runs out. */
+/** How close the PC's level must be to the sent one to count as its answer. */
+export const MIXER_HOLD_TOLERANCE_DB = 0.5;
+
+const isSilent = (db: number | null | undefined): boolean =>
+  typeof db !== 'number' || Number.isNaN(db) || db <= MIXER_SILENT_DB;
+
+/** Two levels are the same when both are silent, or both are audible and within 0.5 dB. */
+export const isSameLevel = (
+  a: number | null | undefined,
+  b: number | null | undefined
+): boolean => {
+  if (isSilent(a) || isSilent(b)) return isSilent(a) && isSilent(b);
+  return Math.abs((a as number) - (b as number)) <= MIXER_HOLD_TOLERANCE_DB;
+};
+
+/** A level the phone sent, kept on screen until the PC shows about that level or time runs out. */
 export type MixerHold = {
   db: number;
   releasedAt: number;
-  /** The PC answer that was current when the slider was released. Any other answer is newer. */
-  answer: unknown;
 };
 
-export const isHoldActive = (hold: MixerHold | null, now: number, answer: unknown): boolean =>
-  hold !== null && hold.answer === answer && now - hold.releasedAt < MIXER_HOLD_MS;
+/**
+ * An answer that was requested before the release can arrive after it and show the old level.
+ * Only an answer about the sent level ends the hold early; a different level does not.
+ */
+export const isHoldActive = (
+  hold: MixerHold | null,
+  now: number,
+  pcDb: number | null | undefined
+): boolean => hold !== null && now - hold.releasedAt < MIXER_HOLD_MS && !isSameLevel(hold.db, pcDb);
 
 /**
  * The level to draw while no finger is on the slider: the one just sent while it is held, the
@@ -84,9 +104,8 @@ export const shownDb = (input: {
   pcDb: number | null | undefined;
   hold: MixerHold | null;
   now: number;
-  answer: unknown;
 }): number | null | undefined =>
-  isHoldActive(input.hold, input.now, input.answer) && input.hold ? input.hold.db : input.pcDb;
+  isHoldActive(input.hold, input.now, input.pcDb) && input.hold ? input.hold.db : input.pcDb;
 
 export const OBS_MIXER_EMPTY_TEXT = 'OBS has no audio sources right now.';
 export const OBS_MIXER_SUBTITLE = 'Sets what your stream and recording hear.';

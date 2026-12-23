@@ -9,6 +9,7 @@ import {
   FADER_STEPS,
   MIXER_HOLD_MS,
   type MixerHold,
+  isSameLevel,
   OBS_MIXER_EMPTY_TEXT,
   OBS_MIXER_SUBTITLE,
   dbToSliderValue,
@@ -45,8 +46,6 @@ type Props = {
 
 type RowProps = {
   input: ObsInput;
-  /** The PC answer this row was drawn from. A newer one ends the hold on a sent level. */
-  answer: unknown;
   muteBusy: boolean;
   /** Two cards side by side, as in landscape. */
   half: boolean;
@@ -54,25 +53,33 @@ type RowProps = {
   onVolume: (input: string, db: number) => boolean;
 };
 
-const MixerRow = ({ input, answer, muteBusy, half, onMute, onVolume }: RowProps) => {
+const MixerRow = ({ input, muteBusy, half, onMute, onVolume }: RowProps) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [hold, setHold] = useState<MixerHold | null>(null);
 
-  // Time alone ends a hold the PC never answered after.
+  // An answer about the sent level ends the hold, or else time does.
   useEffect(() => {
     if (!hold) return undefined;
-    const timer = setTimeout(() => setHold(null), MIXER_HOLD_MS);
+    if (isSameLevel(hold.db, input.volumeDb)) {
+      setHold(null);
+      return undefined;
+    }
+    const timer = setTimeout(
+      () => setHold(null),
+      Math.max(0, MIXER_HOLD_MS - (Date.now() - hold.releasedAt))
+    );
     return () => clearTimeout(timer);
-  }, [hold]);
+  }, [hold, input.volumeDb]);
 
   const unreadable = input.volumeDb === null || input.volumeDb === undefined;
-  const shown = shownDb({ pcDb: input.volumeDb, hold, now: Date.now(), answer });
+  const shown = shownDb({ pcDb: input.volumeDb, hold, now: Date.now() });
   const level = formatDb(shown);
 
   const send = (db: number) => {
-    onVolume(input.name, db);
-    setHold({ db, releasedAt: Date.now(), answer });
+    // Only a level that really went out is held; otherwise the PC's own level shows at once.
+    const sent = onVolume(input.name, db);
+    setHold(sent ? { db, releasedAt: Date.now() } : null);
   };
 
   return (
@@ -182,7 +189,6 @@ export const ObsAudioSheet = ({
                 <MixerRow
                   key={input.name}
                   input={input}
-                  answer={shown}
                   muteBusy={muteBusy}
                   half={landscape}
                   onMute={onMute}

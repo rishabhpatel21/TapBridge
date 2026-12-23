@@ -77,15 +77,36 @@ const near = (actual, expected, tolerance = 1e-9) => strict_1.default.ok(Math.ab
     strict_1.default.equal((0, obsMixer_1.stepDb)(null, -1), -100);
     strict_1.default.equal((0, obsMixer_1.stepDb)(-99.5, 1), -95);
 });
-(0, node_test_1.default)('a sent level stays on screen until the PC answers after it, or 3 seconds pass', () => {
-    const hold = { db: -12, releasedAt: 1_000, answer: 'first' };
-    strict_1.default.equal((0, obsMixer_1.isHoldActive)(null, 1_000, 'first'), false);
-    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_500, 'first'), true);
-    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_000 + obsMixer_1.MIXER_HOLD_MS - 1, 'first'), true);
-    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_000 + obsMixer_1.MIXER_HOLD_MS, 'first'), false);
-    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_500, 'second'), false);
-    strict_1.default.equal((0, obsMixer_1.shownDb)({ pcDb: -3, hold, now: 1_500, answer: 'first' }), -12);
-    strict_1.default.equal((0, obsMixer_1.shownDb)({ pcDb: -3, hold, now: 1_500, answer: 'second' }), -3);
-    strict_1.default.equal((0, obsMixer_1.shownDb)({ pcDb: -3, hold, now: 5_000, answer: 'first' }), -3);
-    strict_1.default.equal((0, obsMixer_1.shownDb)({ pcDb: null, hold: null, now: 0, answer: 'x' }), null);
+(0, node_test_1.default)('a sent level stays on screen until the PC shows about that level, or 3 seconds pass', () => {
+    const hold = { db: -12, releasedAt: 1_000 };
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(null, 1_000, -3), false);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_500, -3), true);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_000 + obsMixer_1.MIXER_HOLD_MS - 1, -3), true);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_000 + obsMixer_1.MIXER_HOLD_MS, -3), false);
+    strict_1.default.equal((0, obsMixer_1.shownDb)({ pcDb: -3, hold, now: 1_500 }), -12);
+    strict_1.default.equal((0, obsMixer_1.shownDb)({ pcDb: -3, hold, now: 5_000 }), -3);
+    strict_1.default.equal((0, obsMixer_1.shownDb)({ pcDb: null, hold: null, now: 0 }), null);
+});
+(0, node_test_1.default)('an answer about the sent level ends the hold, a different level does not', () => {
+    const hold = { db: -12, releasedAt: 1_000 };
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_500, -12), false);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_500, -11.6), false);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_500, -12.5), false);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_500, -11.4), true);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(hold, 1_500, -20), true);
+    // The old level that was requested before the release arrives late: still held.
+    strict_1.default.equal((0, obsMixer_1.shownDb)({ pcDb: -8, hold, now: 1_500 }), -12);
+    strict_1.default.equal((0, obsMixer_1.shownDb)({ pcDb: -11.8, hold, now: 1_500 }), -11.8);
+});
+(0, node_test_1.default)('silence equals silence, and is not a level near zero', () => {
+    const silent = { db: obsMixer_1.MIXER_MIN_DB, releasedAt: 0 };
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(silent, 100, null), false);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(silent, 100, obsMixer_1.MIXER_SILENT_DB), false);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(silent, 100, -100), false);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(silent, 100, -40), true);
+    const loud = { db: -6, releasedAt: 0 };
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(loud, 100, null), true);
+    strict_1.default.equal((0, obsMixer_1.isHoldActive)(loud, 100, undefined), true);
+    strict_1.default.equal((0, obsMixer_1.isSameLevel)(-96, -97), true);
+    strict_1.default.equal((0, obsMixer_1.isSameLevel)(-95, -96), false);
 });
