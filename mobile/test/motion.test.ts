@@ -45,3 +45,40 @@ test('stagger delays step by item and are all 0 under reduced motion', () => {
   assert.equal(staggerDelay(-1, false), 0);
   assert.equal(staggerDelay(Number.NaN, false), 0);
 });
+
+import {
+  DOT_PULSE_MS,
+  ITEM_STAGGER_CAP,
+  ITEM_STAGGER_MS,
+  dotModeFor,
+  itemStaggerDelay,
+  toggleTarget
+} from '../src/theme/motion';
+
+test('tiles stagger 30 ms apart and the delay stops growing at the 12th tile', () => {
+  assert.equal(ITEM_STAGGER_MS, 30);
+  assert.equal(itemStaggerDelay(0, false), 0);
+  assert.equal(itemStaggerDelay(1, false), 30);
+  assert.equal(itemStaggerDelay(ITEM_STAGGER_CAP - 1, false), 330);
+  assert.equal(itemStaggerDelay(ITEM_STAGGER_CAP, false), 330);
+  assert.equal(itemStaggerDelay(500, false), 330);
+});
+
+test('no stagger under reduced motion or for a bad index', () => {
+  assert.equal(itemStaggerDelay(5, true), 0);
+  assert.equal(itemStaggerDelay(-1, false), 0);
+  assert.equal(itemStaggerDelay(Number.NaN, false), 0);
+});
+
+test('the connection dot pulses while connecting, is solid when connected, and fades to lost', () => {
+  assert.equal(dotModeFor('connecting'), 'pulse');
+  assert.equal(dotModeFor('connected'), 'solid');
+  assert.equal(dotModeFor('disconnected'), 'lost');
+  assert.equal(dotModeFor('error'), 'lost');
+  assert.ok(DOT_PULSE_MS > 0);
+});
+
+test('toggleTarget maps on and off to 1 and 0', () => {
+  assert.equal(toggleTarget(true), 1);
+  assert.equal(toggleTarget(false), 0);
+});
