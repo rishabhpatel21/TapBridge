@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState } from 'react-native';
+import { AccessibilityInfo } from 'react-native';
 import { useConnectionContext } from '../state/ConnectionContext';
+import { useAppActive } from './useAppActive';
 import type { ObsAction } from '../services/obsState';
 import {
   INITIAL_OBS_UI,
@@ -14,17 +15,6 @@ import {
 } from '../services/obsPanel';
 
 const TICK_MS = 1_000;
-
-const useAppActive = (): boolean => {
-  const [active, setActive] = useState(AppState.currentState === 'active');
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (next) =>
-      setActive(next === 'active')
-    );
-    return () => subscription.remove();
-  }, []);
-  return active;
-};
 
 /**
  * Everything the OBS panel does besides drawing: asks the PC for the state when the panel opens,
