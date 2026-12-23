@@ -2,9 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { execFile } from 'child_process';
 import {
-  COMMAND_ENV,
   MAX_PLAYERS,
-  PLAYER_ID_ENV,
   buildControlCommand,
   buildListCommand,
   buildSeekCommand,
@@ -22,9 +20,42 @@ import {
   parsePlayersJson,
   pickCurrentPlayer
 } from '../src/mediaSessions';
+import { MEDIA_HELPER_SCRIPT, type MediaHelper, type MediaHelperAnswer } from '../src/mediaHelper';
 import { parseClientMessage } from '../src/protocol';
 
 type Call = { file: string; args: string[]; env?: NodeJS.ProcessEnv };
+
+type HelperCall = { op: 'list' | 'control' | 'seek'; playerId?: string; value?: string | number };
+
+/** A stand-in for the Windows helper: records what it was asked and answers from a script. */
+const fakeHelper = (
+  calls: HelperCall[],
+  answers: {
+    rows?: unknown[];
+    answer?: MediaHelperAnswer;
+    fail?: boolean;
+  } = {}
+): MediaHelper => {
+  const settle = async <T>(value: T): Promise<T> => {
+    if (answers.fail) throw new Error('Helper did not answer');
+    return value;
+  };
+  return {
+    list: () => {
+      calls.push({ op: 'list' });
+      return settle(answers.rows ?? []);
+    },
+    control: (playerId, command) => {
+      calls.push({ op: 'control', playerId, value: command });
+      return settle(answers.answer ?? { status: 'ok', rows: answers.rows ?? null });
+    },
+    seek: (playerId, seconds) => {
+      calls.push({ op: 'seek', playerId, value: seconds });
+      return settle(answers.answer ?? { status: 'ok', rows: answers.rows ?? null });
+    },
+    dispose: () => undefined
+  };
+};
 
 const fakeExec = (calls: Call[], respond: (call: Call) => string | Error) =>
   ((
@@ -110,14 +141,10 @@ test('only known commands and sane ids are accepted', () => {
   assert.equal(isValidPlayerId(7), false);
 });
 
-test('the player id never appears in the Windows script text', () => {
-  const evil = "x'; Remove-Item C:\\ -Recurse; '";
-  const spec = buildControlCommand('win32', evil, 'next');
-  assert.ok(spec);
-  const script = Buffer.from(spec.args[spec.args.length - 1], 'base64').toString('utf16le');
-  assert.equal(script.includes('Remove-Item'), false);
-  assert.equal(spec.env?.[PLAYER_ID_ENV], evil);
-  assert.equal(spec.env?.[COMMAND_ENV], 'next');
+test('Windows no longer has a one-shot command: its control goes through the helper', () => {
+  assert.equal(buildListCommand('win32'), null);
+  assert.equal(buildControlCommand('win32', 'Spotify.exe', 'next'), null);
+  assert.equal(buildSeekCommand('win32', 'Spotify.exe', 30), null);
 });
 
 test('Linux control passes the player as a separate argument', () => {
@@ -130,15 +157,16 @@ test('Linux control passes the player as a separate argument', () => {
   assert.equal(buildControlCommand('linux', '', 'next'), null);
 });
 
-test('listing returns players from the Windows command', async () => {
-  const calls: Call[] = [];
+test('listing returns players from the Windows helper', async () => {
+  const calls: HelperCall[] = [];
   const result = await listPlayers({
     platform: 'win32',
-    execFileFn: fakeExec(calls, () => JSON.stringify([SPOTIFY, CHROME]))
+    windowsHelper: fakeHelper(calls, { rows: [SPOTIFY, CHROME] })
   });
   assert.ok(result.ok);
   assert.equal(result.ok && result.value.length, 2);
-  assert.equal(calls[0].file, 'powershell.exe');
+  assert.equal(result.ok && result.value[0].app, 'Spotify');
+  assert.deepEqual(calls, [{ op: 'list' }]);
 });
 
 test('listing is unsupported on other systems and reports failures', async () => {
@@ -147,10 +175,11 @@ test('listing is unsupported on other systems and reports failures', async () =>
   const failures: string[] = [];
   const failed = await listPlayers({
     platform: 'win32',
-    execFileFn: fakeExec([], () => new Error('boom')),
+    windowsHelper: fakeHelper([], { fail: true }),
     onFailure: (f) => failures.push(f.operation)
   });
   assert.equal(failed.ok, false);
+  assert.equal(!failed.ok && failed.message, 'The PC could not read media players');
   assert.deepEqual(failures, ['list']);
 });
 
@@ -162,34 +191,44 @@ test('playerctl with no players is an empty list, not an error', async () => {
   assert.deepEqual(result, { ok: true, value: [] });
 });
 
-test('control starts one process and returns the refreshed list on Windows', async () => {
-  const calls: Call[] = [];
+test('control makes one helper call and returns the refreshed list on Windows', async () => {
+  const calls: HelperCall[] = [];
   const result = await controlPlayer('Spotify.exe', 'pause', {
     platform: 'win32',
-    execFileFn: fakeExec(calls, () => `ok\n${JSON.stringify([SPOTIFY])}`)
+    windowsHelper: fakeHelper(calls, { rows: [SPOTIFY] })
   });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].env?.[PLAYER_ID_ENV], 'Spotify.exe');
-  assert.equal(calls[0].env?.[COMMAND_ENV], 'pause');
+  assert.deepEqual(calls, [{ op: 'control', playerId: 'Spotify.exe', value: 'pause' }]);
   assert.equal(result.ok, true);
   assert.equal(result.ok && result.value?.[0].app, 'Spotify');
 });
 
-test('control maps the Windows script outcomes to errors', async () => {
-  const run = (answer: string) =>
+test('control maps the Windows helper outcomes to errors', async () => {
+  const run = (answer: MediaHelperAnswer, fail = false) =>
     controlPlayer('Spotify.exe', 'next', {
       platform: 'win32',
-      execFileFn: fakeExec([], () => answer)
+      windowsHelper: fakeHelper([], { answer, fail })
     });
-  const gone = await run('not_found');
+  const gone = await run({ status: 'not_found', rows: null });
   assert.equal(!gone.ok && gone.code, 'player_not_found');
-  const refused = await run('failed\n[]');
+  assert.equal(!gone.ok && gone.message, 'That player is no longer running');
+  const refused = await run({ status: 'failed', rows: null });
   assert.equal(!refused.ok && refused.code, 'action_failed');
-  const crashed = await controlPlayer('Spotify.exe', 'next', {
-    platform: 'win32',
-    execFileFn: fakeExec([], () => new Error('boom'))
-  });
+  assert.equal(!refused.ok && refused.message, 'That player did not accept the command');
+  const crashed = await run({ status: 'ok', rows: null }, true);
   assert.equal(!crashed.ok && crashed.code, 'action_failed');
+  assert.equal(!crashed.ok && crashed.message, 'The PC could not control that player');
+  const noList = await run({ status: 'ok', rows: null });
+  assert.deepEqual(noList, { ok: true, value: null });
+});
+
+test('an invalid player id never reaches the Windows helper', async () => {
+  const calls: HelperCall[] = [];
+  const windowsHelper = fakeHelper(calls);
+  for (const bad of ['', 'x'.repeat(201)]) {
+    const result = await controlPlayer(bad, 'next', { platform: 'win32', windowsHelper });
+    assert.equal(!result.ok && result.code, 'player_not_found');
+  }
+  assert.deepEqual(calls, []);
 });
 
 test('control on Linux runs playerctl for plain names and refuses option-like ids', async () => {
@@ -278,11 +317,8 @@ test('artwork keeps only https URLs and small base64 images', () => {
   assert.equal(player.artwork, 'https://i.scdn.co/image/abc');
 });
 
-test('the Windows list script reads the timeline and cover art and keeps both optional', () => {
-  const spec = buildListCommand('win32');
-  assert.ok(spec);
-  const encoded = spec.args[spec.args.indexOf('-EncodedCommand') + 1];
-  const script = Buffer.from(encoded, 'base64').toString('utf16le');
+test('the Windows script reads the timeline and cover art and keeps both optional', () => {
+  const script = MEDIA_HELPER_SCRIPT;
   for (const needle of ['GetTimelineProperties', 'Thumbnail.OpenReadAsync', 'DataReader']) {
     assert.ok(script.includes(needle), needle);
   }
@@ -290,7 +326,7 @@ test('the Windows list script reads the timeline and cover art and keeps both op
   assert.match(script, /durationSec = \$dur/);
   assert.match(script, /artwork = \$art/);
   // Each optional read sits in its own try so a player without them still lists.
-  assert.ok((script.match(/\btry \{/g) ?? []).length >= 2);
+  assert.ok((script.match(/\btry \{/g) ?? []).length >= 4);
 });
 
 test('a Windows list with position and artwork reaches the phone fields', async () => {
@@ -302,7 +338,7 @@ test('a Windows list with position and artwork reaches the phone fields', async 
   };
   const result = await listPlayers({
     platform: 'win32',
-    execFileFn: fakeExec([], () => JSON.stringify([row]))
+    windowsHelper: fakeHelper([], { rows: [row] })
   });
   assert.equal(result.ok, true);
   const first = result.ok ? result.value[0] : null;
@@ -310,11 +346,6 @@ test('a Windows list with position and artwork reaches the phone fields', async 
   assert.equal(first?.durationSec, 200);
   assert.equal(first?.artwork, 'data:image/jpeg;base64,AAAA');
 });
-
-const scriptOf = (spec: { args: string[] }): string => {
-  const encoded = spec.args[spec.args.indexOf('-EncodedCommand') + 1];
-  return Buffer.from(encoded, 'base64').toString('utf16le');
-};
 
 test('macOS lists only Spotify and Music with fixed script text', () => {
   const spec = buildListCommand('darwin');
@@ -375,21 +406,16 @@ test('seek positions must be whole seconds from 0 to 86400', () => {
   }
 });
 
-test('seek sends the position through the environment on Windows, not script text', () => {
-  const spec = buildSeekCommand('win32', 'Spotify.exe', 30);
-  assert.ok(spec);
-  assert.equal(spec.file, 'powershell.exe');
-  assert.equal(spec.env?.[PLAYER_ID_ENV], 'Spotify.exe');
-  assert.equal(spec.env?.TAPBRIDGE_SEEK_SEC, '30');
-  const script = scriptOf(spec);
-  assert.ok(script.includes('TryChangePlaybackPositionAsync'));
-  assert.ok(script.includes('$env:TAPBRIDGE_SEEK_SEC'));
-  // The target is read from the environment, so it is not typed into the script.
-  assert.equal(
-    buildSeekCommand('win32', 'Spotify.exe', 4321)?.args.join(' ').includes('4321'),
-    false
-  );
-  assert.equal(scriptOf(buildSeekCommand('win32', 'Spotify.exe', 4321)!).includes('4321'), false);
+test('seek sends the position to the Windows helper as a number, not script text', async () => {
+  const calls: HelperCall[] = [];
+  const result = await seekPlayer('Spotify.exe', 4321, {
+    platform: 'win32',
+    windowsHelper: fakeHelper(calls)
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, [{ op: 'seek', playerId: 'Spotify.exe', value: 4321 }]);
+  assert.ok(MEDIA_HELPER_SCRIPT.includes('TryChangePlaybackPositionAsync'));
+  assert.equal(MEDIA_HELPER_SCRIPT.includes('4321'), false);
 });
 
 test('seek uses playerctl on Linux and osascript arguments on macOS', () => {
@@ -406,37 +432,50 @@ test('seek uses playerctl on Linux and osascript arguments on macOS', () => {
 });
 
 test('seek refuses bad positions and unsupported systems', async () => {
-  assert.equal(buildSeekCommand('win32', 'x', -1), null);
-  assert.equal(buildSeekCommand('win32', 'x', 1.5), null);
-  assert.equal(buildSeekCommand('win32', '', 5), null);
+  assert.equal(buildSeekCommand('linux', 'x', -1), null);
+  assert.equal(buildSeekCommand('linux', 'x', 1.5), null);
+  assert.equal(buildSeekCommand('linux', '', 5), null);
   const result = await seekPlayer('x', 5, { platform: 'freebsd' });
   assert.equal(result.ok, false);
   assert.equal(!result.ok && result.code, 'unsupported_platform');
-  const bad = await seekPlayer('x', -4, {
-    platform: 'win32',
-    execFileFn: fakeExec([], () => 'ok')
-  });
-  assert.equal(!bad.ok && bad.code, 'player_not_found');
+  const calls: HelperCall[] = [];
+  for (const [id, position] of [
+    ['x', -4],
+    ['x', 1.5],
+    ['', 5]
+  ] as const) {
+    const bad = await seekPlayer(id, position, {
+      platform: 'win32',
+      windowsHelper: fakeHelper(calls)
+    });
+    assert.equal(!bad.ok && bad.code, 'player_not_found');
+  }
+  assert.deepEqual(calls, []);
 });
 
 test('a Windows seek returns the refreshed list and maps not_found', async () => {
-  const calls: Call[] = [];
+  const calls: HelperCall[] = [];
   const ok = await seekPlayer('Spotify.exe', 30, {
     platform: 'win32',
-    execFileFn: fakeExec(calls, () => `ok\n${JSON.stringify([SPOTIFY])}`)
+    windowsHelper: fakeHelper(calls, { rows: [SPOTIFY] })
   });
   assert.equal(ok.ok && ok.value?.length, 1);
   assert.equal(calls.length, 1);
   const gone = await seekPlayer('Spotify.exe', 30, {
     platform: 'win32',
-    execFileFn: fakeExec([], () => 'not_found')
+    windowsHelper: fakeHelper([], { answer: { status: 'not_found', rows: null } })
   });
   assert.equal(!gone.ok && gone.code, 'player_not_found');
   const refused = await seekPlayer('Spotify.exe', 30, {
     platform: 'win32',
-    execFileFn: fakeExec([], () => 'failed')
+    windowsHelper: fakeHelper([], { answer: { status: 'failed', rows: null } })
   });
   assert.equal(!refused.ok && refused.code, 'action_failed');
+  const crashed = await seekPlayer('Spotify.exe', 30, {
+    platform: 'win32',
+    windowsHelper: fakeHelper([], { fail: true })
+  });
+  assert.equal(!crashed.ok && crashed.message, 'The PC could not seek that player');
 });
 
 test('media.seek is parsed and validated', () => {

@@ -1705,6 +1705,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       pairingManager.dispose();
       obsController.close();
       windowPlacement.dispose();
+      mediaControl.dispose?.();
       activityStore.flush();
       if (refreshTimer) {
         clearInterval(refreshTimer);
