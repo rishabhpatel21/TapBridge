@@ -2,6 +2,8 @@ import type { ServerMessage } from '../types/ws';
 import { SystemAction, parseEnabledActions } from './systemActions';
 import type { MediaPlayer } from '../types/ws';
 import { parsePlayers } from './mediaPlayers';
+import type { RunningApp, RunningResult } from '../types/ws';
+import { RunningManage, parseManage, parseRunningApps, parseRunningResult } from './runningApps';
 import { ObsAction, ObsState, isObsErrorCode, parseObsState } from './obsState';
 
 export type VolumeReading = { level: number | null; muted: boolean | null };
@@ -22,6 +24,14 @@ export type ControlsState = {
   obsErrorInfo: { code: string; message: string } | null;
   /** The last OBS action the PC confirmed, or null until one is. */
   obsLastAction: { action: ObsAction; ok: true } | null;
+  /** What the PC can do with open apps, or null when it did not say (an older PC app). */
+  runningManage: RunningManage;
+  /** Apps with windows open on the PC, or null until it has answered. */
+  runningApps: RunningApp[] | null;
+  /** The PC's answer to the last bring to front, close or force close. A new object each time. */
+  runningResult: RunningResult | null;
+  /** The last time the PC could not read its open apps. Cleared by the next list. */
+  runningError: string | null;
 };
 
 export const INITIAL_CONTROLS_STATE: ControlsState = {
@@ -32,8 +42,21 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
   obs: null,
   obsError: null,
   obsErrorInfo: null,
-  obsLastAction: null
+  obsLastAction: null,
+  runningManage: null,
+  runningApps: null,
+  runningResult: null,
+  runningError: null
 };
+
+/** What a PC said about open apps belongs to that connection: forget it when it ends. */
+export const dropRunningState = (state: ControlsState): ControlsState =>
+  state.runningManage === null &&
+  state.runningApps === null &&
+  state.runningResult === null &&
+  state.runningError === null
+    ? state
+    : { ...state, runningManage: null, runningApps: null, runningResult: null, runningError: null };
 
 /** Forgets what the last connection said about OBS. The next connection asks again. */
 export const dropObsState = (state: ControlsState): ControlsState =>
@@ -66,6 +89,28 @@ const parseReading = (payload: { level: unknown; muted: unknown }): VolumeReadin
 
 /** Applies one server message to the controls state; other messages leave it unchanged. */
 export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage): ControlsState => {
+  if (msg.type === 'running') {
+    const manage = parseManage(msg.payload.manage);
+    return manage?.close === state.runningManage?.close &&
+      (manage === null) === (state.runningManage === null)
+      ? state
+      : { ...state, runningManage: manage };
+  }
+  if (msg.type === 'running.apps') {
+    return {
+      ...state,
+      runningApps: parseRunningApps(msg.payload.apps),
+      runningManage: { close: msg.payload.close === true },
+      runningError: null
+    };
+  }
+  if (msg.type === 'running.result') {
+    const result = parseRunningResult(msg.payload);
+    return result ? { ...state, runningResult: result } : state;
+  }
+  if (msg.type === 'error' && msg.payload.code === 'running_failed') {
+    return { ...state, runningError: msg.payload.message };
+  }
   if (msg.type === 'system_actions') {
     return { ...state, enabled: parseEnabledActions(msg.payload.actions), error: null };
   }

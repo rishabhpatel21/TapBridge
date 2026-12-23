@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isGroupEnabled = exports.reduceControlsMessage = exports.dropObsState = exports.INITIAL_CONTROLS_STATE = void 0;
+exports.isGroupEnabled = exports.reduceControlsMessage = exports.dropObsState = exports.dropRunningState = exports.INITIAL_CONTROLS_STATE = void 0;
 const systemActions_1 = require("./systemActions");
 const mediaPlayers_1 = require("./mediaPlayers");
+const runningApps_1 = require("./runningApps");
 const obsState_1 = require("./obsState");
 exports.INITIAL_CONTROLS_STATE = {
     enabled: null,
@@ -12,8 +13,20 @@ exports.INITIAL_CONTROLS_STATE = {
     obs: null,
     obsError: null,
     obsErrorInfo: null,
-    obsLastAction: null
+    obsLastAction: null,
+    runningManage: null,
+    runningApps: null,
+    runningResult: null,
+    runningError: null
 };
+/** What a PC said about open apps belongs to that connection: forget it when it ends. */
+const dropRunningState = (state) => state.runningManage === null &&
+    state.runningApps === null &&
+    state.runningResult === null &&
+    state.runningError === null
+    ? state
+    : { ...state, runningManage: null, runningApps: null, runningResult: null, runningError: null };
+exports.dropRunningState = dropRunningState;
 /** Forgets what the last connection said about OBS. The next connection asks again. */
 const dropObsState = (state) => state.obs === null &&
     state.obsError === null &&
@@ -38,6 +51,28 @@ const parseReading = (payload) => ({
 });
 /** Applies one server message to the controls state; other messages leave it unchanged. */
 const reduceControlsMessage = (state, msg) => {
+    if (msg.type === 'running') {
+        const manage = (0, runningApps_1.parseManage)(msg.payload.manage);
+        return manage?.close === state.runningManage?.close &&
+            (manage === null) === (state.runningManage === null)
+            ? state
+            : { ...state, runningManage: manage };
+    }
+    if (msg.type === 'running.apps') {
+        return {
+            ...state,
+            runningApps: (0, runningApps_1.parseRunningApps)(msg.payload.apps),
+            runningManage: { close: msg.payload.close === true },
+            runningError: null
+        };
+    }
+    if (msg.type === 'running.result') {
+        const result = (0, runningApps_1.parseRunningResult)(msg.payload);
+        return result ? { ...state, runningResult: result } : state;
+    }
+    if (msg.type === 'error' && msg.payload.code === 'running_failed') {
+        return { ...state, runningError: msg.payload.message };
+    }
     if (msg.type === 'system_actions') {
         return { ...state, enabled: (0, systemActions_1.parseEnabledActions)(msg.payload.actions), error: null };
     }
