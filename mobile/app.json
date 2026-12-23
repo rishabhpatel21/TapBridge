@@ -38,6 +38,11 @@
       "expo-dev-client",
       "expo-status-bar",
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "23fd03f4-14d8-4225-9707-f921930e245b"
+      }
+    }
   }
 }
