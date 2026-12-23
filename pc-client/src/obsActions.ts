@@ -26,6 +26,9 @@ const MAX_LISTED_SCENES = 100;
 const MAX_LISTED_INPUTS = 50;
 /** Bounds how many inputs are asked for a mute state in one read. */
 const MAX_MUTE_QUERIES = 200;
+/** The quietest level a phone can set, and what OBS's "-inf" is reported as. */
+export const OBS_MIN_VOLUME_DB = -100;
+export const OBS_MAX_VOLUME_DB = 0;
 const MIN_OBS_PORT = 1024;
 const MAX_OBS_PORT = 65_535;
 
@@ -33,6 +36,9 @@ export type ObsSettings = { enabled: boolean; port: number };
 export const DEFAULT_OBS_SETTINGS: ObsSettings = { enabled: false, port: OBS_DEFAULT_PORT };
 
 export type ObsUnavailableReason = 'disabled' | 'not_running' | 'auth_failed';
+
+/** `volumeDb` is null when OBS could not say for this one input. It is never infinite. */
+export type ObsInput = { name: string; muted: boolean; volumeDb: number | null };
 
 export type ObsState = {
   available: boolean;
@@ -42,7 +48,7 @@ export type ObsState = {
   currentScene: string;
   scenes: string[];
   /** Inputs that can be muted. Sources without audio are left out. */
-  inputs: { name: string; muted: boolean }[];
+  inputs: ObsInput[];
   /** How long the stream has run, in ms, while it is on. Null otherwise. */
   streamMs: number | null;
   /** How long the recording has run, in ms, while it is on. Null otherwise. */
@@ -83,6 +89,12 @@ export type ObsController = {
    */
   run(action: ObsAction, target?: string, isAllowed?: () => boolean): Promise<ObsResult>;
   /**
+   * Sets one input's volume in dB. The input must be in the list OBS just reported, OBS control
+   * must still be on, and `isAllowed` must still be true right before the request goes out.
+   * Unlike `run`, it never forces a reconnect, so a drag against a closed OBS stays cheap.
+   */
+  setVolume(input: string, db: number, isAllowed?: () => boolean): Promise<ObsResult>;
+  /**
    * Checks the saved port and password with a short-lived client of its own, even while OBS
    * control is off. It never touches the shared connection and never rejects. The message is
    * plain text for the owner and never contains the password or a raw error.
@@ -111,6 +123,12 @@ export const isObsAction = (value: unknown): value is ObsAction =>
 export const obsActionNeedsTarget = (action: ObsAction): boolean =>
   action === 'scene.set' || action === 'mic.toggle';
 
+export const isValidVolumeDb = (value: unknown): value is number =>
+  typeof value === 'number' &&
+  Number.isFinite(value) &&
+  value >= OBS_MIN_VOLUME_DB &&
+  value <= OBS_MAX_VOLUME_DB;
+
 export const isValidObsPort = (value: unknown): value is number =>
   typeof value === 'number' &&
   Number.isInteger(value) &&
@@ -132,6 +150,7 @@ const FAILURE_MESSAGES: Record<ObsAction, string> = {
   'mic.toggle': 'OBS could not mute or unmute that input'
 };
 
+const VOLUME_FAILURE_MESSAGE = 'OBS could not change the volume of that input';
 const UNCONFIRMED_MESSAGE = "OBS didn't confirm that. Check OBS before you try again.";
 const MIC_SLOTS = ['mic1', 'mic2', 'mic3', 'mic4'] as const;
 
@@ -197,12 +216,36 @@ const readMuted = async (client: ObsClientLike, name: string): Promise<boolean |
   }
 };
 
-const listMutableInputs = async (client: ObsClientLike): Promise<ObsState['inputs']> => {
+/**
+ * An input's level in dB. OBS reports silence as -inf, which JSON cannot carry, so a number that
+ * is not usable becomes the quietest level. Null means OBS gave no number at all.
+ */
+const toVolumeDb = (value: unknown): number | null => {
+  if (typeof value !== 'number') return null;
+  if (!Number.isFinite(value)) return OBS_MIN_VOLUME_DB;
+  return Math.max(OBS_MIN_VOLUME_DB, value);
+};
+
+/** Null when OBS fails for this one input. A lost connection is rethrown. */
+const readVolumeDb = (client: ObsClientLike, name: string): Promise<number | null> =>
+  readOptional(client, async () => {
+    const reply = await client.request<{ inputVolumeDb?: unknown }>('GetInputVolume', {
+      inputName: name
+    });
+    return toVolumeDb(reply.inputVolumeDb);
+  });
+
+/** Null for a source without audio. */
+const readInput = async (client: ObsClientLike, name: string): Promise<ObsInput | null> => {
+  const muted = await readMuted(client, name);
+  if (muted === null) return null;
+  return { name, muted, volumeDb: await readVolumeDb(client, name) };
+};
+
+const listMutableInputs = async (client: ObsClientLike): Promise<ObsInput[]> => {
   const names = (await listInputNames(client)).slice(0, MAX_MUTE_QUERIES);
-  const inputs = await Promise.all(
-    names.map(async (name) => ({ name, muted: await readMuted(client, name) }))
-  );
-  return inputs.filter((input): input is { name: string; muted: boolean } => input.muted !== null);
+  const inputs = await Promise.all(names.map((name) => readInput(client, name)));
+  return inputs.filter((input): input is ObsInput => input !== null);
 };
 
 type OutputStatus = { outputActive?: unknown; outputDuration?: unknown; outputPaused?: unknown };
@@ -239,7 +282,7 @@ const readOutputActive = (client: ObsClientLike, type: string): Promise<boolean 
   });
 
 /** The first of OBS's four mic slots that is a real input with audio, and its mute state. */
-const findMic = async (client: ObsClientLike): Promise<{ name: string; muted: boolean } | null> => {
+const findMic = async (client: ObsClientLike): Promise<ObsInput | null> => {
   const special = await readOptional(client, () =>
     client.request<Record<string, unknown>>('GetSpecialInputs')
   );
@@ -247,17 +290,14 @@ const findMic = async (client: ObsClientLike): Promise<{ name: string; muted: bo
   for (const slot of MIC_SLOTS) {
     const name = special[slot];
     if (typeof name !== 'string' || name.length === 0) continue;
-    const muted = await readMuted(client, name);
-    if (muted !== null) return { name, muted };
+    const input = await readInput(client, name);
+    if (input) return input;
   }
   return null;
 };
 
 /** Caps the list but keeps the mic in it, so its mute state is never missing. */
-const withMic = (
-  inputs: ObsState['inputs'],
-  mic: { name: string; muted: boolean } | null
-): ObsState['inputs'] => {
+const withMic = (inputs: ObsInput[], mic: ObsInput | null): ObsInput[] => {
   const capped = inputs.slice(0, MAX_LISTED_INPUTS);
   if (!mic || capped.some((input) => input.name === mic.name)) return capped;
   return [...capped.slice(0, MAX_LISTED_INPUTS - 1), mic];
@@ -447,6 +487,41 @@ export const createObsController = (deps: ObsControllerDeps): ObsController => {
     }
   };
 
+  const setVolume = async (
+    input: string,
+    db: number,
+    isAllowed?: () => boolean
+  ): Promise<ObsResult> => {
+    if (!isValidVolumeDb(db) || input.length === 0 || input.length > MAX_OBS_TARGET_LENGTH) {
+      return { ok: false, code: 'failed', message: 'That volume is not valid' };
+    }
+    const connection = await connect(false);
+    if (!connection.ok) return refused(connection.reason);
+    const active = connection.client;
+    try {
+      if (!(await targetExists(active, 'mic.toggle', input))) {
+        return { ok: false, code: 'unknown_target', message: 'OBS no longer has that input' };
+      }
+      if (isAllowed && !isAllowed()) {
+        return {
+          ok: false,
+          code: 'not_allowed',
+          message: 'This phone is no longer allowed to control the PC'
+        };
+      }
+      if (!deps.getSettings().enabled) return refused('disabled');
+      await active.request('SetInputVolume', { inputName: input, inputVolumeDb: db });
+      return { ok: true, message: 'Done' };
+    } catch (error) {
+      deps.onFailure?.({ step: 'volume', message: errorText(error) });
+      if (error instanceof ObsUnconfirmedError) {
+        return { ok: false, code: 'unconfirmed', message: UNCONFIRMED_MESSAGE };
+      }
+      if (!active.connected) return refused('not_running');
+      return { ok: false, code: 'failed', message: VOLUME_FAILURE_MESSAGE };
+    }
+  };
+
   const test = async (): Promise<ObsTestResult> => {
     const port = deps.getSettings().port;
     let probe: ObsClientLike | null = null;
@@ -464,7 +539,7 @@ export const createObsController = (deps: ObsControllerDeps): ObsController => {
     }
   };
 
-  return { state, run, test, reset, close: reset };
+  return { state, run, setVolume, test, reset, close: reset };
 };
 
 export const MAX_OBS_PASSWORD_LENGTH = 256;

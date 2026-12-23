@@ -105,7 +105,8 @@ export type ClientMessage =
   | { type: 'media.control'; payload: { playerId: string; command: MediaCommand } }
   | { type: 'media.seek'; payload: { playerId: string; positionSec: number } }
   | { type: 'obs.state'; payload?: { retry: true } }
-  | { type: 'obs.action'; payload: { action: ObsAction; target?: string } };
+  | { type: 'obs.action'; payload: { action: ObsAction; target?: string } }
+  | { type: 'obs.volume'; payload: { input: string; db: number } };
 
 export type LaunchOutcome = 'accepted' | 'failed' | 'unknown';
 

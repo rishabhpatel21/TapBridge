@@ -62,6 +62,7 @@ import {
 } from './obsActions';
 import { createLoggerFromEnv } from './logger';
 import { ACTIVITY_FILE_NAME, ActivityStore } from './activityStore';
+import { createVolumeQueue, VolumeQueue } from './obsVolumeQueue';
 import { VolumeController, VolumeResult, isValidVolumeLevel } from './volumeControl';
 import {
   MediaControl,
@@ -620,6 +621,33 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     return step;
   };
 
+  /**
+   * Volume changes skip the OBS queue above, so a drag never delays a state or action request.
+   * Each phone has its own pacing; the newest value per input is the one that is sent.
+   */
+  const obsVolumeQueues = new WeakMap<WebSocket, VolumeQueue>();
+  const submitObsVolume = (socket: WebSocket, input: string, db: number) => {
+    let queue = obsVolumeQueues.get(socket);
+    if (!queue) {
+      queue = createVolumeQueue({
+        send: async (name, level) => {
+          try {
+            const result = await obsController.setVolume(name, level, () =>
+              isSocketAllowed(socket)
+            );
+            if (result.ok || !isSocketAllowed(socket)) return;
+            sendError(socket, result.message, `obs_${result.code}`);
+          } catch (error) {
+            if (!quiet) log('OBS volume change failed', error);
+            if (isSocketAllowed(socket)) sendError(socket, 'OBS request failed', 'obs_failed');
+          }
+        }
+      });
+      obsVolumeQueues.set(socket, queue);
+    }
+    queue.submit(input, db);
+  };
+
   const APP_CACHE_TTL_MS = 60_000;
   const APP_REFRESH_MS = 60_000;
   let cachedApps: DiscoveredAppInternal[] | null = null;
@@ -1072,6 +1100,11 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         return;
       }
 
+      if (message.type === 'obs.volume') {
+        submitObsVolume(socket, message.payload.input, message.payload.db);
+        return;
+      }
+
       if (message.type === 'launch') {
         const discoveredApps = await getDiscoveredApps(false);
         if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) {
@@ -1135,6 +1168,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     });
 
     socket.on('close', () => {
+      obsVolumeQueues.get(socket)?.dispose();
       pairingManager.handleSocketClosed(socket);
       const oldCtx = authMiddleware.getContext(socket);
       authMiddleware.unregisterConnection(socket);
