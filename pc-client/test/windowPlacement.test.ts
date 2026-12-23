@@ -741,19 +741,20 @@ test('a window that is not where it should be after the move is moved once more,
 });
 
 test('a placement that is still watching lets go of a window moveOpen has taken', async () => {
-  let env!: ReturnType<typeof setup>;
+  const holder: { env?: ReturnType<typeof setup> } = {};
   let interjected = false;
-  env = setup({
+  const env = setup({
     scheduled: [{ ...win(5, FOO), at: 100 }],
     // Every check says "not there", so the placement would keep moving the window back.
     moveAnswer: () => ({ status: 'ok', aligned: false }),
     onMove: async (command) => {
       if (command.dry && !interjected) {
         interjected = true;
-        await env.placement.moveOpen(OPEN(FOO, MAIN_ID));
+        await holder.env?.placement.moveOpen(OPEN(FOO, MAIN_ID));
       }
     }
   });
+  holder.env = env;
   assert.equal((await env.go(app(FOO), LEFT).placed)?.ok, true);
   assert.deepEqual(
     env.moves.map((move) => move.layout),
