@@ -5,6 +5,7 @@ import { candidateNames, normalizeProcessName } from './runningApps';
 import { runPowerShell, type ScriptRequest } from './windowsScript';
 import { buildScreens, screenIdsOf, type ScreenList } from './screens';
 import type { Screen } from './types';
+import type { MoveOpenResult } from './placementTypes';
 
 export {
   WINDOWS_SCRIPT,
@@ -22,7 +23,7 @@ export type { ScriptRequest, PowerShellCommand } from './windowsScript';
  * (they can hold document names), paths and process ids stay inside this file: none of them is
  * sent to the phone or written to a log.
  */
-export const RUNNING_APP_ACTIONS = ['focus', 'close', 'force_close'] as const;
+export const RUNNING_APP_ACTIONS = ['focus', 'close', 'force_close', 'move'] as const;
 export type RunningAppAction = (typeof RUNNING_APP_ACTIONS)[number];
 
 export type RunningAppState = 'front' | 'open' | 'minimised';
@@ -40,7 +41,15 @@ export type RunningApp = {
 };
 
 export type RunningAppResultCode =
-  'closing_off' | 'not_running' | 'still_open' | 'blocked' | 'cooldown' | 'failed';
+  | 'closing_off'
+  | 'not_running'
+  | 'still_open'
+  | 'blocked'
+  | 'cooldown'
+  | 'failed'
+  | 'moving_off'
+  | 'fullscreen'
+  | 'screen_missing';
 
 export type RunningAppResult = {
   ok: boolean;
@@ -76,6 +85,12 @@ export const MESSAGE_STILL_OPEN = 'Still open. Check your PC.';
 export const MESSAGE_FOCUS_BLOCKED =
   "Windows kept it in the background. Click it on your PC's taskbar.";
 export const MESSAGE_ACCESS_DENIED = "Windows doesn't let TapBridge control this app.";
+const MESSAGE_MOVED = 'Moved.';
+const MESSAGE_MOVING_OFF = 'Moving windows is off on your PC.';
+const MESSAGE_FULLSCREEN = 'Full-screen apps are left where they are.';
+const MESSAGE_SCREEN_MISSING = "That screen isn't connected any more.";
+const MESSAGE_MOVE_BLOCKED = "Windows doesn't let TapBridge move this app.";
+const MESSAGE_MOVE_FAILED = "TapBridge couldn't move it.";
 const MESSAGE_CLOSING_OFF = 'Closing apps is off on your PC.';
 const MESSAGE_NOT_RUNNING = 'That app is no longer open.';
 const MESSAGE_COOLDOWN = 'Please wait a moment before closing another app.';
@@ -123,7 +138,11 @@ const EXCLUDED_PROCESSES: ReadonlySet<string> = new Set(
 
 // ------------------------------------------------------------------------------- the module
 
-export type AppWindowsEvent = { action: 'close' | 'force_close'; app: string; ok: boolean };
+export type AppWindowsEvent = {
+  action: 'close' | 'force_close' | 'move';
+  app: string;
+  ok: boolean;
+};
 
 export type AppWindowsDeps = {
   runScript?: (request: ScriptRequest) => Promise<string>;
@@ -133,6 +152,12 @@ export type AppWindowsDeps = {
   self?: { execPath: string; pid: number; parentPid: number };
   isClosingEnabled?: () => boolean;
   platform?: NodeJS.Platform;
+  /** Moves the front-most window of a program to a screen. Absent when moving is not built in. */
+  moveWindow?: (
+    exePath: string,
+    screenId: string,
+    isAllowed: () => boolean
+  ) => Promise<MoveOpenResult>;
   /** Called after each close and force close, with the app name and outcome only. */
   onEvent?: (event: AppWindowsEvent) => void;
 };
@@ -145,7 +170,8 @@ export type AppWindows = {
     action: RunningAppAction,
     id: string,
     isAllowed: () => boolean,
-    onEvent?: (event: AppWindowsEvent) => void
+    onEvent?: (event: AppWindowsEvent) => void,
+    screenId?: string
   ): Promise<RunningAppResult>;
 };
 
@@ -384,9 +410,11 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     action: RunningAppAction,
     id: string,
     isAllowed: () => boolean,
-    onEvent: ((event: AppWindowsEvent) => void) | undefined
+    onEvent: ((event: AppWindowsEvent) => void) | undefined,
+    screenId: string | undefined
   ): Promise<RunningAppResult> => {
     if (platform !== 'win32') return outcome('failed', MESSAGE_UNAVAILABLE);
+    if (action === 'move') return executeMove(id, screenId, isAllowed, onEvent);
     const destructive = action !== 'focus';
     if (destructive && !isClosingEnabled()) return outcome('closing_off', MESSAGE_CLOSING_OFF);
     if (destructive && lastCloseEndedAt !== null && now() - lastCloseEndedAt < CLOSE_COOLDOWN_MS) {
@@ -415,8 +443,57 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     // Nothing happened when the app was already gone, so no cooldown and no event.
     if (destructive && result.code !== 'not_running') {
       lastCloseEndedAt = now();
-      onEvent?.({ action, app: program.name, ok: result.ok });
+      onEvent?.({ action: action as 'close' | 'force_close', app: program.name, ok: result.ok });
     }
+    return result;
+  };
+
+  const interpretMove = (result: MoveOpenResult): RunningAppResult => {
+    if (result.ok) return { ok: true, message: MESSAGE_MOVED };
+    switch (result.code) {
+      case 'moving_off':
+        return outcome('moving_off', MESSAGE_MOVING_OFF);
+      case 'no_window':
+        return outcome('not_running', MESSAGE_NOT_RUNNING);
+      case 'fullscreen':
+        return outcome('fullscreen', MESSAGE_FULLSCREEN);
+      case 'screen_missing':
+        return outcome('screen_missing', MESSAGE_SCREEN_MISSING);
+      case 'blocked':
+        return outcome('blocked', MESSAGE_MOVE_BLOCKED);
+      default:
+        return outcome('failed', MESSAGE_MOVE_FAILED);
+    }
+  };
+
+  /** Moving needs no closing switch and has no cooldown; the move itself checks its own switch. */
+  const executeMove = async (
+    id: string,
+    screenId: string | undefined,
+    isAllowed: () => boolean,
+    onEvent: ((event: AppWindowsEvent) => void) | undefined
+  ): Promise<RunningAppResult> => {
+    if (!deps.moveWindow || !screenId) return outcome('failed', MESSAGE_MOVE_FAILED);
+    let program: KnownApp | undefined;
+    try {
+      program = await findProgram(id);
+    } catch {
+      return outcome('failed', MESSAGE_MOVE_FAILED);
+    }
+    if (!program || !isActable(program.exePath)) return outcome('not_running', MESSAGE_NOT_RUNNING);
+    if (!isAllowed()) return outcome('failed', MESSAGE_MOVE_FAILED);
+    // The list is stale the moment a window moves, so it is dropped before and after.
+    cached = null;
+    let result: RunningAppResult;
+    try {
+      result = interpretMove(await deps.moveWindow(program.exePath, screenId, isAllowed));
+    } catch {
+      result = outcome('failed', MESSAGE_MOVE_FAILED);
+    }
+    cached = null;
+    if (result.code === 'not_running') known.delete(id);
+    if (result.code !== 'not_running')
+      onEvent?.({ action: 'move', app: program.name, ok: result.ok });
     return result;
   };
 
@@ -435,13 +512,14 @@ export const createAppWindows = (deps: AppWindowsDeps = {}): AppWindows => {
     action: RunningAppAction,
     id: string,
     isAllowed: () => boolean,
-    onEvent: ((event: AppWindowsEvent) => void) | undefined = deps.onEvent
+    onEvent: ((event: AppWindowsEvent) => void) | undefined = deps.onEvent,
+    screenId?: string
   ): Promise<RunningAppResult> => {
     // Each action can take a second, so a phone cannot stack up PowerShell runs.
     if (pending >= MAX_PENDING_ACTIONS) return Promise.resolve(outcome('cooldown', MESSAGE_BUSY));
     pending += 1;
     const next = queue.then(() =>
-      execute(action, id, isAllowed, onEvent).finally(() => {
+      execute(action, id, isAllowed, onEvent, screenId).finally(() => {
         pending -= 1;
       })
     );

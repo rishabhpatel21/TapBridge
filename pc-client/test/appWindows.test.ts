@@ -642,3 +642,135 @@ test('focus taps F24 for foreground rights and never presses the Alt key', () =>
   assert.match(WINDOWS_SCRIPT, /keybd_event/);
   assert.doesNotMatch(WINDOWS_SCRIPT, /VK_MENU|0x12\b/);
 });
+
+// ------------------------------------------------------------------------------ move
+
+const SCREEN = 'scr:0123456789abcdef';
+
+test('protocol accepts a move with a valid screen and nothing else', () => {
+  assert.deepEqual(
+    parseClientMessage({
+      type: 'running.action',
+      payload: { action: 'move', id: 'run:ab', screenId: SCREEN }
+    }),
+    {
+      ok: true,
+      message: {
+        type: 'running.action',
+        payload: { action: 'move', id: 'run:ab', screenId: SCREEN }
+      }
+    }
+  );
+});
+
+test('protocol rejects a move without a screen, with a bad screen or with extra keys', () => {
+  const bad: Record<string, unknown>[] = [
+    { type: 'running.action', payload: { action: 'move', id: 'run:ab' } },
+    { type: 'running.action', payload: { action: 'move', id: 'run:ab', screenId: 'main' } },
+    { type: 'running.action', payload: { action: 'move', id: 'run:ab', screenId: 5 } },
+    {
+      type: 'running.action',
+      payload: { action: 'move', id: 'run:ab', screenId: SCREEN, layout: 'left' }
+    },
+    // The other actions never carry a screen.
+    { type: 'running.action', payload: { action: 'focus', id: 'run:ab', screenId: SCREEN } },
+    { type: 'running.action', payload: { action: 'close', id: 'run:ab', screenId: SCREEN } },
+    { type: 'running.action', payload: { action: 'force_close', id: 'run:ab', screenId: SCREEN } }
+  ];
+  for (const message of bad) {
+    assert.equal(parseClientMessage(message).ok, false, JSON.stringify(message));
+  }
+});
+
+const moveSetup = (move: AppWindowsDeps['moveWindow'], overrides: Partial<AppWindowsDeps> = {}) =>
+  setup([win(NOTEPAD), win(WORD)], { moveWindow: move, ...overrides });
+
+test('a move goes to the PC with the program path and screen, and says Moved.', async () => {
+  const seen: unknown[] = [];
+  const { windows, logs } = moveSetup(async (exePath, screenId) => {
+    seen.push([exePath, screenId]);
+    return { ok: true };
+  });
+  const result = await windows.run('move', opaqueAppId(NOTEPAD), () => true, undefined, SCREEN);
+  assert.deepEqual(result, { ok: true, message: 'Moved.' });
+  assert.deepEqual(seen, [[NOTEPAD, SCREEN]]);
+  assert.deepEqual(logs, [{ action: 'move', app: 'Notepad', ok: true }]);
+});
+
+test('moving needs no closing switch and has no cooldown after a close', async () => {
+  const { windows } = moveSetup(async () => ({ ok: true }), { isClosingEnabled: () => false });
+  const id = opaqueAppId(NOTEPAD);
+  assert.equal((await windows.run('move', id, () => true, undefined, SCREEN)).ok, true);
+  assert.equal((await windows.run('move', id, () => true, undefined, SCREEN)).ok, true);
+});
+
+test('each answer of the move maps to its code and message', async () => {
+  const cases: [string, string, string][] = [
+    ['moving_off', 'moving_off', 'Moving windows is off on your PC.'],
+    ['no_window', 'not_running', 'That app is no longer open.'],
+    ['fullscreen', 'fullscreen', 'Full-screen apps are left where they are.'],
+    ['screen_missing', 'screen_missing', "That screen isn't connected any more."],
+    ['blocked', 'blocked', "Windows doesn't let TapBridge move this app."],
+    ['failed', 'failed', "TapBridge couldn't move it."]
+  ];
+  for (const [from, code, message] of cases) {
+    const { windows } = moveSetup(async () => ({ ok: false, code: from as never }));
+    const result = await windows.run('move', opaqueAppId(NOTEPAD), () => true, undefined, SCREEN);
+    assert.deepEqual(result, { ok: false, code, message }, from);
+  }
+});
+
+test('a move for an app that is gone, a revoked phone or a throwing move changes nothing', async () => {
+  let moves = 0;
+  const { windows } = moveSetup(async () => {
+    moves += 1;
+    throw new Error('boom');
+  });
+  const gone = await windows.run('move', 'run:0000000000000000', () => true, undefined, SCREEN);
+  assert.equal(gone.code, 'not_running');
+  const revoked = await windows.run('move', opaqueAppId(NOTEPAD), () => false, undefined, SCREEN);
+  assert.equal(revoked.ok, false);
+  assert.equal(moves, 0);
+  const thrown = await windows.run('move', opaqueAppId(NOTEPAD), () => true, undefined, SCREEN);
+  assert.equal(thrown.code, 'failed');
+});
+
+test('the list is read again after a move, and a move without the module fails', async () => {
+  const { windows, desk } = moveSetup(async () => ({ ok: true }));
+  await windows.list();
+  const before = desk.listRuns;
+  await windows.run('move', opaqueAppId(NOTEPAD), () => true, undefined, SCREEN);
+  await windows.list();
+  assert.ok(desk.listRuns > before, 'a fresh list after the move');
+  const none = setup([win(NOTEPAD)]);
+  const result = await none.windows.run(
+    'move',
+    opaqueAppId(NOTEPAD),
+    () => true,
+    undefined,
+    SCREEN
+  );
+  assert.equal(result.code, 'failed');
+});
+
+test('a move on another platform is refused, and the fourth pending move gets the busy answer', async () => {
+  const other = moveSetup(async () => ({ ok: true }), { platform: 'darwin' });
+  assert.equal(
+    (await other.windows.run('move', opaqueAppId(NOTEPAD), () => true, undefined, SCREEN)).ok,
+    false
+  );
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const { windows } = moveSetup(async () => {
+    await gate;
+    return { ok: true };
+  });
+  const id = opaqueAppId(NOTEPAD);
+  const pending = Array.from({ length: MAX_PENDING_ACTIONS }, () =>
+    windows.run('move', id, () => true, undefined, SCREEN)
+  );
+  const extra = await windows.run('move', id, () => true, undefined, SCREEN);
+  assert.equal(extra.code, 'cooldown');
+  release();
+  assert.ok((await Promise.all(pending)).every((result) => result.ok));
+});

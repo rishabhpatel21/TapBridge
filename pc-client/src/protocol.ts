@@ -8,7 +8,7 @@ import {
   obsActionNeedsTarget
 } from './obsActions';
 import { isRunningAppAction, isValidRunningAppId } from './appWindows';
-import { parsePlaceRequest } from './placementTypes';
+import { isValidScreenId, parsePlaceRequest } from './placementTypes';
 import { isMediaCommand, isValidPlayerId, isValidSeekPosition } from './mediaSessions';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -163,13 +163,23 @@ export const parseClientMessage = (
     ) {
       return { ok: false, error: 'Invalid running app action' };
     }
-    return {
-      ok: true,
-      message: {
-        type: 'running.action',
-        payload: { action: value.payload.action, id: value.payload.id }
+    const { action, id } = value.payload;
+    const hasScreen = Object.prototype.hasOwnProperty.call(value.payload, 'screenId');
+    if (action === 'move') {
+      // Exactly { action, id, screenId }: a move needs a valid screen and nothing else.
+      if (Object.keys(value.payload).length !== 3 || !isValidScreenId(value.payload.screenId)) {
+        return { ok: false, error: 'Invalid running app action' };
       }
-    };
+      return {
+        ok: true,
+        message: {
+          type: 'running.action',
+          payload: { action, id, screenId: value.payload.screenId }
+        }
+      };
+    }
+    if (hasScreen) return { ok: false, error: 'Invalid running app action' };
+    return { ok: true, message: { type: 'running.action', payload: { action, id } } };
   }
 
   if (type === 'list_system_actions') {
