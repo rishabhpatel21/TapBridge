@@ -96,3 +96,18 @@ const here = { connected: true, appActive: true, homeVisible: true };
     strict_1.default.equal((0, obsBadge_1.isObsControlOn)(state({ available: false, reason: 'not_running' })), true);
     strict_1.default.equal((0, obsBadge_1.isObsControlOn)(state({ available: false, reason: 'disabled' })), false);
 });
+(0, node_test_1.default)('coming back asks at once when the last answer is older than 10 seconds', () => {
+    const base = { polling: true, answered: true, lastAnswerAt: 1_000, now: 1_000 + 10_001 };
+    strict_1.default.equal((0, obsBadge_1.shouldAskOnResume)(base), true);
+    strict_1.default.equal((0, obsBadge_1.shouldAskOnResume)({ ...base, now: 1_000 + 10_000 }), false);
+    strict_1.default.equal((0, obsBadge_1.shouldAskOnResume)({ ...base, now: 1_500 }), false);
+    strict_1.default.equal((0, obsBadge_1.shouldAskOnResume)({ ...base, polling: false }), false);
+    // Before the PC has answered for the first time, only the one tracked ask goes out.
+    strict_1.default.equal((0, obsBadge_1.shouldAskOnResume)({ ...base, answered: false }), false);
+    strict_1.default.equal((0, obsBadge_1.shouldAskOnResume)({ ...base, lastAnswerAt: null }), false);
+});
+(0, node_test_1.default)('the badge polls on the Media tab and Home, but not while the OBS panel polls itself', () => {
+    const ok = { ...here, answered: true, controlOn: true, panelPolling: false };
+    strict_1.default.equal((0, obsBadge_1.shouldPollBadge)(ok), true);
+    strict_1.default.equal((0, obsBadge_1.shouldPollBadge)({ ...ok, panelPolling: true }), false);
+});

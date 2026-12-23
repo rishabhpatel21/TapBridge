@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isObsControlOn = exports.shouldPollBadge = exports.shouldAskBadge = exports.badgeLabel = exports.OPEN_OBS_HINT = exports.describeSpan = exports.hasBadge = exports.badgeInfo = exports.NO_BADGE = exports.formatBadgeTime = exports.BADGE_TICK_MS = exports.BADGE_POLL_INTERVAL_MS = void 0;
+exports.isObsControlOn = exports.shouldAskOnResume = exports.shouldPollBadge = exports.shouldAskBadge = exports.badgeLabel = exports.OPEN_OBS_HINT = exports.describeSpan = exports.hasBadge = exports.badgeInfo = exports.NO_BADGE = exports.formatBadgeTime = exports.BADGE_TICK_MS = exports.BADGE_POLL_INTERVAL_MS = void 0;
 const obsPanel_1 = require("./obsPanel");
 /**
  * The LIVE / REC badge on the PC pill. No React in here, so it can be tested directly.
@@ -90,6 +90,16 @@ const shouldPollBadge = (input) => input.connected &&
     input.controlOn &&
     !input.panelPolling;
 exports.shouldPollBadge = shouldPollBadge;
+/**
+ * Coming back (from the background, from another screen) the badge asks at once when its last
+ * answer is older than one poll interval, so an ended stream does not stay "LIVE" for 10 more
+ * seconds. Never before the PC has answered once: until then only the one tracked ask goes out.
+ */
+const shouldAskOnResume = (input) => input.polling &&
+    input.answered &&
+    input.lastAnswerAt !== null &&
+    input.now - input.lastAnswerAt > exports.BADGE_POLL_INTERVAL_MS;
+exports.shouldAskOnResume = shouldAskOnResume;
 /** OBS control is on unless the PC says it is turned off. */
 const isObsControlOn = (state) => state !== null && !(state.available === false && state.reason === 'disabled');
 exports.isObsControlOn = isObsControlOn;

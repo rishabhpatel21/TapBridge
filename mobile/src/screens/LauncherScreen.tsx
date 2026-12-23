@@ -12,6 +12,7 @@ import { SkeletonGrid } from '../components/SkeletonGrid';
 import { StateView } from '../components/StateView';
 import { formatRelativeTime } from '../services/relativeTime';
 import { ControlsPanel, type ControlsRequest } from '../components/ControlsPanel';
+import type { ControlsSection } from '../components/SectionSwitch';
 import { ObsBadge } from '../components/ObsBadge';
 import { useObsBadge } from '../hooks/useObsBadge';
 import { RunningCard } from '../components/RunningCard';
@@ -111,7 +112,22 @@ const LauncherScreen = ({ navigation }: Props) => {
   const [controlsOpen, setControlsOpen] = useState(false);
   const [controlsRequest, setControlsRequest] = useState<ControlsRequest | null>(null);
   const focused = useIsFocused();
-  const obsBadge = useObsBadge({ homeVisible: focused && !controlsOpen });
+  const [controlsSection, setControlsSection] = useState<ControlsSection | null>(null);
+  // The OBS panel polls for itself; the badge refreshes everywhere else it is on screen.
+  const obsBadge = useObsBadge({
+    homeVisible: focused,
+    panelPolling: controlsOpen && !searchOpen && controlsSection === 'obs'
+  });
+  // A request is for one opening only. Closing Controls, or opening it the normal way, drops it.
+  const openControls = () => {
+    setControlsRequest(null);
+    setControlsOpen(true);
+  };
+  useEffect(() => {
+    if (controlsOpen) return;
+    setControlsRequest(null);
+    setControlsSection(null);
+  }, [controlsOpen]);
   /** The badge opens Controls on the OBS tab, also when Controls is already open on Media. */
   const openObsControls = () => {
     closeSearch();
@@ -392,7 +408,7 @@ const LauncherScreen = ({ navigation }: Props) => {
           );
         })}
         <Pressable
-          onPress={() => setControlsOpen(true)}
+          onPress={openControls}
           style={[styles.tab, controlsOpen && styles.tabActive]}
           accessibilityRole="tab"
           accessibilityState={{ selected: controlsOpen }}
@@ -445,7 +461,13 @@ const LauncherScreen = ({ navigation }: Props) => {
               </Text>
             ) : null}
           </View>
-          {obsBadge.visible ? <ObsBadge info={obsBadge} onPress={openObsControls} /> : null}
+          {obsBadge.visible ? (
+            <ObsBadge
+              state={obsBadge.obs}
+              receivedAt={obsBadge.receivedAt}
+              onPress={openObsControls}
+            />
+          ) : null}
         </View>
         {landscape ? <View style={styles.headerTabs}>{topControls}</View> : null}
         <Pressable
@@ -506,7 +528,11 @@ const LauncherScreen = ({ navigation }: Props) => {
           {landscape ? null : topControls}
 
           {controlsOpen && !searchOpen ? (
-            <ControlsPanel request={controlsRequest} />
+            <ControlsPanel
+              request={controlsRequest}
+              onRequestHandled={() => setControlsRequest(null)}
+              onSectionChange={setControlsSection}
+            />
           ) : loading ? (
             <SkeletonGrid
               title="Loading your apps"

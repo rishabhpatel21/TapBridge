@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -47,9 +47,19 @@ const GROUP_OFF_COPY: Record<ControlGroup, string> = {
   power: 'Turned off on this PC. Turn on Lock and sleep in TapBridge settings on your PC.'
 };
 
-type PanelProps = { request?: ControlsRequest | null };
+type PanelProps = {
+  request?: ControlsRequest | null;
+  /** Called once the request has been applied, so a later normal open starts on Media. */
+  onRequestHandled?: () => void;
+  /** Reports the section on screen, so the screen knows whether the OBS panel is polling. */
+  onSectionChange?: (section: ControlsSection) => void;
+};
 
-export const ControlsPanel = ({ request = null }: PanelProps) => {
+export const ControlsPanel = ({
+  request = null,
+  onRequestHandled,
+  onSectionChange
+}: PanelProps) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width } = useWindowDimensions();
@@ -67,9 +77,18 @@ export const ControlsPanel = ({ request = null }: PanelProps) => {
   } = useConnectionContext();
   const [pendingPower, setPendingPower] = useState<PowerAction | null>(null);
   const [section, setSection] = useState<ControlsSection>(request?.section ?? 'media');
+  const handledRef = useRef(onRequestHandled);
+  handledRef.current = onRequestHandled;
   useEffect(() => {
-    if (request) setSection(request.section);
+    if (!request) return;
+    setSection(request.section);
+    handledRef.current?.();
   }, [request]);
+  const sectionChangeRef = useRef(onSectionChange);
+  sectionChangeRef.current = onSectionChange;
+  useEffect(() => {
+    sectionChangeRef.current?.(section);
+  }, [section]);
 
   useEffect(() => {
     if (status === 'connected') requestControls();

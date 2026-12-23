@@ -93,7 +93,7 @@ export const badgeLabel = (info: BadgeInfo): string => {
 export type BadgeContext = {
   connected: boolean;
   appActive: boolean;
-  /** The Home list is on screen: not Controls, not behind another screen. */
+  /** The badge is on screen: Home or Controls on the Media tab, not behind another screen. */
   homeVisible: boolean;
 };
 
@@ -114,6 +114,22 @@ export const shouldPollBadge = (
   input.answered &&
   input.controlOn &&
   !input.panelPolling;
+
+/**
+ * Coming back (from the background, from another screen) the badge asks at once when its last
+ * answer is older than one poll interval, so an ended stream does not stay "LIVE" for 10 more
+ * seconds. Never before the PC has answered once: until then only the one tracked ask goes out.
+ */
+export const shouldAskOnResume = (input: {
+  polling: boolean;
+  answered: boolean;
+  lastAnswerAt: number | null;
+  now: number;
+}): boolean =>
+  input.polling &&
+  input.answered &&
+  input.lastAnswerAt !== null &&
+  input.now - input.lastAnswerAt > BADGE_POLL_INTERVAL_MS;
 
 /** OBS control is on unless the PC says it is turned off. */
 export const isObsControlOn = (state: ObsState | null): boolean =>

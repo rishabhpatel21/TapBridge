@@ -1,32 +1,42 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useConnectionContext } from '../state/ConnectionContext';
 import {
   BADGE_POLL_INTERVAL_MS,
-  BADGE_TICK_MS,
-  type BadgeInfo,
-  badgeInfo,
   hasBadge,
+  badgeInfo,
   isObsControlOn,
   shouldAskBadge,
+  shouldAskOnResume,
   shouldPollBadge
 } from '../services/obsBadge';
+import type { ObsState } from '../services/obsState';
 import { useAppActive } from './useAppActive';
 
 type Options = {
-  /** The Home list is on screen. Controls, a pop-up or another screen on top make it false. */
+  /** The badge is on screen: Home, or Controls on the Media tab. Another screen on top makes it false. */
   homeVisible: boolean;
+  /** The OBS panel is open. It polls on its own, so the badge leaves refreshing to it. */
+  panelPolling: boolean;
+};
+
+export type ObsBadgeData = {
+  /** The PC's OBS state, or null while disconnected. */
+  obs: ObsState | null;
+  /** When that answer arrived. The badge moves the time on from here. */
+  receivedAt: number;
+  visible: boolean;
 };
 
 /**
- * What the LIVE / REC badge shows. Home asks the PC once per connection (through the same ask
- * tracker the OBS panel uses), then refreshes every 10 seconds while that is useful. The time
- * moves on every second by itself. Everything stops when this unmounts.
+ * What the LIVE / REC badge needs. Home asks the PC once per connection (through the same ask
+ * tracker the OBS panel uses), then refreshes every 10 seconds while that is useful, and at once
+ * when it starts again after a long pause. The one-second clock is not here: it lives in the
+ * badge itself, so the screen only redraws when the badge appears, goes or gets a new answer.
  */
-export const useObsBadge = ({ homeVisible }: Options): BadgeInfo & { visible: boolean } => {
+export const useObsBadge = ({ homeVisible, panelPolling }: Options): ObsBadgeData => {
   const { controls, status, requestObsState } = useConnectionContext();
   const connected = status === 'connected';
   const appActive = useAppActive();
-  const [now, setNow] = useState(Date.now());
   const requestRef = useRef(requestObsState);
   requestRef.current = requestObsState;
 
@@ -34,17 +44,30 @@ export const useObsBadge = ({ homeVisible }: Options): BadgeInfo & { visible: bo
   const controlOn = isObsControlOn(controls.obs);
   const asked = useRef(false);
 
-  // One ask per connection. A new connection resets it.
+  // One ask per connection. A new connection resets it. The OBS panel asks for itself.
   useEffect(() => {
     if (!connected) {
       asked.current = false;
       return;
     }
-    if (shouldAskBadge({ connected, appActive, homeVisible, askedThisConnection: asked.current })) {
+    const visible = homeVisible && !panelPolling;
+    if (
+      shouldAskBadge({
+        connected,
+        appActive,
+        homeVisible: visible,
+        askedThisConnection: asked.current
+      })
+    ) {
       asked.current = true;
       requestRef.current();
     }
-  }, [connected, appActive, homeVisible]);
+  }, [connected, appActive, homeVisible, panelPolling]);
+
+  /** When the PC's current answer arrived, so the time can move on between answers. */
+  const receivedAt = useMemo(() => Date.now(), [controls.obs]);
+  const receivedAtRef = useRef(receivedAt);
+  receivedAtRef.current = receivedAt;
 
   const polling = shouldPollBadge({
     connected,
@@ -52,29 +75,29 @@ export const useObsBadge = ({ homeVisible }: Options): BadgeInfo & { visible: bo
     homeVisible,
     answered,
     controlOn,
-    panelPolling: false
+    panelPolling
   });
   useEffect(() => {
     if (!polling) return undefined;
+    // Back from the background or another screen with an old answer: ask now, not in 10 seconds.
+    if (
+      shouldAskOnResume({
+        polling,
+        answered,
+        lastAnswerAt: receivedAtRef.current,
+        now: Date.now()
+      })
+    ) {
+      requestRef.current({ poll: true });
+    }
     const timer = setInterval(() => requestRef.current({ poll: true }), BADGE_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
+    // `answered` is read once at the moment polling starts; a new answer must not re-ask.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [polling]);
 
-  /** When the PC's current answer arrived, so the time can move on between answers. */
-  const receivedAt = useMemo(() => Date.now(), [controls.obs]);
-
-  const running =
-    connected && controls.obs !== null && (controls.obs.streaming || controls.obs.recording);
-  useEffect(() => {
-    if (!running || !appActive) return undefined;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), BADGE_TICK_MS);
-    return () => clearInterval(timer);
-  }, [running, appActive]);
-
   // After a disconnect the state is dropped by the connection, and nothing shows meanwhile.
-  const info = connected
-    ? badgeInfo(controls.obs, { receivedAt, now: Math.max(now, receivedAt) })
-    : badgeInfo(null, { receivedAt, now });
-  return { ...info, visible: hasBadge(info) };
+  const obs = connected ? controls.obs : null;
+  const visible = hasBadge(badgeInfo(obs, { receivedAt, now: receivedAt }));
+  return { obs, receivedAt, visible };
 };

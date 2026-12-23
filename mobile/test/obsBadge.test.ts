@@ -10,6 +10,7 @@ import {
   hasBadge,
   isObsControlOn,
   shouldAskBadge,
+  shouldAskOnResume,
   shouldPollBadge
 } from '../src/services/obsBadge';
 import type { ObsState } from '../src/services/obsState';
@@ -118,4 +119,21 @@ test('OBS control counts as on unless the PC says it is turned off', () => {
   assert.equal(isObsControlOn(state()), true);
   assert.equal(isObsControlOn(state({ available: false, reason: 'not_running' })), true);
   assert.equal(isObsControlOn(state({ available: false, reason: 'disabled' })), false);
+});
+
+test('coming back asks at once when the last answer is older than 10 seconds', () => {
+  const base = { polling: true, answered: true, lastAnswerAt: 1_000, now: 1_000 + 10_001 };
+  assert.equal(shouldAskOnResume(base), true);
+  assert.equal(shouldAskOnResume({ ...base, now: 1_000 + 10_000 }), false);
+  assert.equal(shouldAskOnResume({ ...base, now: 1_500 }), false);
+  assert.equal(shouldAskOnResume({ ...base, polling: false }), false);
+  // Before the PC has answered for the first time, only the one tracked ask goes out.
+  assert.equal(shouldAskOnResume({ ...base, answered: false }), false);
+  assert.equal(shouldAskOnResume({ ...base, lastAnswerAt: null }), false);
+});
+
+test('the badge polls on the Media tab and Home, but not while the OBS panel polls itself', () => {
+  const ok = { ...here, answered: true, controlOn: true, panelPolling: false };
+  assert.equal(shouldPollBadge(ok), true);
+  assert.equal(shouldPollBadge({ ...ok, panelPolling: true }), false);
 });
