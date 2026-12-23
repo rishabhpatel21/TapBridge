@@ -11,6 +11,7 @@ import {
   sameManage
 } from './runningApps';
 import { parseIdentifyResult, parseScreens } from './screens';
+import { PlaceResultInfo, parsePlaceResult } from './placements';
 import { ObsAction, ObsState, isObsErrorCode, parseObsState } from './obsState';
 
 export type VolumeReading = { level: number | null; muted: boolean | null };
@@ -43,6 +44,8 @@ export type ControlsState = {
   runningResult: RunningResult | null;
   /** The last time the PC could not read its open apps. Cleared by the next list. */
   runningError: string | null;
+  /** The PC's answer to the last launch with a screen. A new object each time. */
+  placeResult: PlaceResultInfo | null;
 };
 
 export const INITIAL_CONTROLS_STATE: ControlsState = {
@@ -59,7 +62,8 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
   runningScreens: null,
   screensIdentifyResult: null,
   runningResult: null,
-  runningError: null
+  runningError: null,
+  placeResult: null
 };
 
 /** What a PC said about open apps belongs to that connection: forget it when it ends. */
@@ -120,13 +124,16 @@ export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage):
     // The list answer names only `close`. What the PC said about screens before must stay.
     const screens = Array.isArray(msg.payload.screens) ? parseScreens(msg.payload.screens) : null;
     const knowsScreens = screens !== null || state.runningManage?.screens === true;
+    const move =
+      typeof msg.payload.move === 'boolean' ? msg.payload.move : state.runningManage?.move;
     return {
       ...state,
       runningApps: parseRunningApps(msg.payload.apps),
       runningScreens: screens ?? state.runningScreens,
       runningManage: {
         close: msg.payload.close === true,
-        ...(knowsScreens ? { screens: true as const } : {})
+        ...(knowsScreens ? { screens: true as const } : {}),
+        ...(typeof move === 'boolean' ? { move } : {})
       },
       runningError: null
     };
@@ -134,6 +141,10 @@ export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage):
   if (msg.type === 'screens.identify.result') {
     const result = parseIdentifyResult(msg.payload);
     return result ? { ...state, screensIdentifyResult: result } : state;
+  }
+  if (msg.type === 'place.result') {
+    const result = parsePlaceResult(msg.payload);
+    return result ? { ...state, placeResult: result } : state;
   }
   if (msg.type === 'running.result') {
     const result = parseRunningResult(msg.payload);

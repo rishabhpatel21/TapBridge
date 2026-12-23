@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.fitsDragHint = exports.dragTargetIndex = exports.removeItemFromScenes = exports.removeScene = exports.sceneIconItems = exports.SCENE_ICON_PREVIEW_MAX = exports.existingSceneItemIds = exports.canSaveScene = exports.filterSceneItems = exports.moveSceneItem = exports.updateScene = exports.addScene = exports.parseStoredScenes = exports.sceneResultMessage = exports.runScene = exports.planSceneRun = exports.validateScene = exports.DEFAULT_SCENE_DELAY_MS = exports.SCENE_DELAY_CHOICES_MS = exports.MAX_SCENE_NAME_LENGTH = exports.MAX_SCENE_DELAY_MS = exports.MAX_SCENE_ITEMS = exports.MAX_SCENES = exports.SCENES_STORAGE_KEY = void 0;
 const gridLayout_1 = require("./gridLayout");
+const placements_1 = require("./placements");
 /**
  * Scenes: a named list of tiles that launch one after another, such as "Stream" opening OBS,
  * Discord and a music player. Scenes live only on the phone and reuse the normal launch message
@@ -46,7 +47,15 @@ const validateScene = (scene) => {
         delayMs > exports.MAX_SCENE_DELAY_MS) {
         throw new Error(`Wait must be 0 to ${exports.MAX_SCENE_DELAY_MS} ms`);
     }
-    return { id, name: cleaned, itemIds: [...new Set(itemIds)], delayMs };
+    const uniqueIds = [...new Set(itemIds)];
+    const placements = (0, placements_1.parsePlacements)(scene.placements, uniqueIds);
+    return {
+        id,
+        name: cleaned,
+        itemIds: uniqueIds,
+        delayMs,
+        ...(placements ? { placements } : {})
+    };
 };
 exports.validateScene = validateScene;
 const planSceneRun = (scene, items) => {
@@ -204,7 +213,11 @@ const removeItemFromScenes = (scenes, itemId) => scenes.flatMap((scene) => {
     if (!scene.itemIds.includes(itemId))
         return [scene];
     const itemIds = scene.itemIds.filter((id) => id !== itemId);
-    return itemIds.length > 0 ? [{ ...scene, itemIds }] : [];
+    if (itemIds.length === 0)
+        return [];
+    const { placements: _old, ...rest } = scene;
+    const placements = (0, placements_1.prunePlacements)(scene.placements, itemIds);
+    return [{ ...rest, itemIds, ...(placements ? { placements } : {}) }];
 });
 exports.removeItemFromScenes = removeItemFromScenes;
 /** Slot a dragged strip icon lands in after moving `translation` px sideways, clamped to the list. */

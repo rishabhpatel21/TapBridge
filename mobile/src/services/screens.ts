@@ -207,7 +207,7 @@ export const buildScreenRows = (screens: Screen[], apps: RunningApp[] | null): S
 
 // ---------------------------------------------------------------------------- identify
 
-export type ScreensManage = { close: boolean; screens?: true } | null;
+export type ScreensManage = { close: boolean; screens?: true; move?: boolean } | null;
 
 /** The message that asks for Identify, or null when the PC did not say it can (older PC apps). */
 export const screensIdentifyMessage = (manage: ScreensManage) =>

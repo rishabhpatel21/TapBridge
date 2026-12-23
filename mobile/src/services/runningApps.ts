@@ -13,7 +13,7 @@ import { parseScreenIds, screenSuffix } from './screens';
  * What the PC said it can do with open apps. Null means it did not say, so it cannot. `screens`
  * is set when it can also list its screens and identify them; an older PC app never sets it.
  */
-export type RunningManage = { close: boolean; screens?: true } | null;
+export type RunningManage = { close: boolean; screens?: true; move?: boolean } | null;
 
 export const MAX_RUNNING_APPS = 50;
 /** How often the pop-up asks the PC for a fresh list while it is open. */
@@ -95,12 +95,17 @@ export const parseRunningResult = (value: unknown): RunningResult | null => {
 
 export const parseManage = (value: unknown): RunningManage =>
   isRecord(value) && typeof value.close === 'boolean'
-    ? { close: value.close, ...(value.screens === true ? { screens: true as const } : {}) }
+    ? {
+        close: value.close,
+        ...(value.screens === true ? { screens: true as const } : {}),
+        ...(typeof value.move === 'boolean' ? { move: value.move } : {})
+      }
     : null;
 
 /** Whether two answers say the same thing, so an unchanged one does not redraw anything. */
 export const sameManage = (a: RunningManage, b: RunningManage): boolean =>
-  a === b || (a !== null && b !== null && a.close === b.close && a.screens === b.screens);
+  a === b ||
+  (a !== null && b !== null && a.close === b.close && a.screens === b.screens && a.move === b.move);
 
 // ----------------------------------------------------------------------------- messages
 
