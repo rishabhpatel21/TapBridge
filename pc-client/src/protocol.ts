@@ -1,6 +1,7 @@
 import { ClientMessage } from './types';
 import { isSystemAction } from './systemActions';
 import { isValidVolumeLevel } from './volumeControl';
+import { MAX_OBS_TARGET_LENGTH, isObsAction, obsActionNeedsTarget } from './obsActions';
 import { isMediaCommand, isValidPlayerId, isValidSeekPosition } from './mediaSessions';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -200,6 +201,24 @@ export const parseClientMessage = (
         payload: { playerId: value.payload.playerId, positionSec: value.payload.positionSec }
       }
     };
+  }
+
+  if (type === 'obs.state') {
+    return { ok: true, message: { type: 'obs.state' } };
+  }
+
+  if (type === 'obs.action') {
+    if (!isObject(value.payload) || !isObsAction(value.payload.action)) {
+      return { ok: false, error: 'Invalid OBS action' };
+    }
+    const { action, target } = value.payload;
+    if (!obsActionNeedsTarget(action)) {
+      return { ok: true, message: { type: 'obs.action', payload: { action } } };
+    }
+    if (!isNonEmptyString(target, MAX_OBS_TARGET_LENGTH)) {
+      return { ok: false, error: 'Invalid OBS target' };
+    }
+    return { ok: true, message: { type: 'obs.action', payload: { action, target } } };
   }
 
   if (type === 'launch') {

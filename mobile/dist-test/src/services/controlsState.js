@@ -3,11 +3,15 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.isGroupEnabled = exports.reduceControlsMessage = exports.INITIAL_CONTROLS_STATE = void 0;
 const systemActions_1 = require("./systemActions");
 const mediaPlayers_1 = require("./mediaPlayers");
+const obsState_1 = require("./obsState");
 exports.INITIAL_CONTROLS_STATE = {
     enabled: null,
     volume: null,
     players: null,
-    error: null
+    error: null,
+    obs: null,
+    obsError: null,
+    obsLastAction: null
 };
 const CONTROL_ERROR_CODES = [
     'action_disabled',
@@ -33,6 +37,19 @@ const reduceControlsMessage = (state, msg) => {
     }
     if (msg.type === 'media.players') {
         return { ...state, players: (0, mediaPlayers_1.parsePlayers)(msg.payload.players), error: null };
+    }
+    if (msg.type === 'obs.state') {
+        return { ...state, obs: (0, obsState_1.parseObsState)(msg.payload), obsError: null };
+    }
+    if (msg.type === 'obs.result') {
+        return {
+            ...state,
+            obsLastAction: { action: msg.payload.action, ok: true },
+            obsError: null
+        };
+    }
+    if (msg.type === 'error' && (0, obsState_1.isObsErrorCode)(msg.payload.code)) {
+        return { ...state, obsError: msg.payload.message };
     }
     if (msg.type === 'error' && msg.payload.code && CONTROL_ERROR_CODES.includes(msg.payload.code)) {
         return { ...state, error: msg.payload.message };

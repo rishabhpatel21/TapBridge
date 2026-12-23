@@ -1,92 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AddressInfo } from 'net';
-import WebSocket, { WebSocketServer } from 'ws';
+import { DOC_AUTH, DOC_CHALLENGE, DOC_PASSWORD, DOC_SALT, startFakeObs } from './helpers/fakeObs';
 import {
   OBS_AUTH_FAILED_CLOSE_CODE,
   OBS_DEFAULT_PORT,
   OBS_REQUEST_TIMEOUT_MS,
+  ObsAuthError,
   ObsClient,
   computeObsAuth
 } from '../src/obsClient';
-
-const DOC_PASSWORD = 'supersecretpassword';
-const DOC_SALT = 'lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=';
-const DOC_CHALLENGE = '+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY=';
-// Worked example from the obs-websocket protocol doc, computed independently of obsClient.ts.
-const DOC_AUTH = '1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4=';
-
-type FakeObs = {
-  port: number;
-  identifies: Array<Record<string, unknown>>;
-  requests: Array<Record<string, unknown>>;
-  protocols: string[];
-  close: () => Promise<void>;
-};
-
-const startFakeObs = async (opts: {
-  requireAuth?: boolean;
-  respond?: (req: { requestType: string; requestId: string; requestData?: unknown }) => unknown;
-  silent?: boolean;
-  failRequests?: boolean;
-}): Promise<FakeObs> => {
-  const protocols: string[] = [];
-  const wss = new WebSocketServer({
-    port: 0,
-    host: '127.0.0.1',
-    handleProtocols: (set) => {
-      protocols.push(...set);
-      return set.has('obswebsocket.json') ? 'obswebsocket.json' : false;
-    }
-  });
-  const identifies: Array<Record<string, unknown>> = [];
-  const requests: Array<Record<string, unknown>> = [];
-  wss.on('connection', (socket) => {
-    const hello: Record<string, unknown> = { obsWebSocketVersion: '5.5.0', rpcVersion: 1 };
-    if (opts.requireAuth) hello.authentication = { challenge: DOC_CHALLENGE, salt: DOC_SALT };
-    socket.send(JSON.stringify({ op: 0, d: hello }));
-    socket.on('message', (raw) => {
-      const msg = JSON.parse(raw.toString());
-      if (msg.op === 1) {
-        identifies.push(msg.d);
-        if (opts.requireAuth && msg.d.authentication !== DOC_AUTH) {
-          socket.close(OBS_AUTH_FAILED_CLOSE_CODE, 'Authentication failed.');
-          return;
-        }
-        socket.send(JSON.stringify({ op: 2, d: { negotiatedRpcVersion: 1 } }));
-      } else if (msg.op === 6) {
-        requests.push(msg.d);
-        if (opts.silent) return;
-        const data = opts.respond ? opts.respond(msg.d) : {};
-        socket.send(
-          JSON.stringify({
-            op: 7,
-            d: {
-              requestType: msg.d.requestType,
-              requestId: msg.d.requestId,
-              requestStatus: opts.failRequests
-                ? { result: false, code: 600, comment: 'No scene was found' }
-                : { result: true, code: 100 },
-              responseData: data
-            }
-          })
-        );
-      }
-    });
-  });
-  await new Promise<void>((resolve) => wss.once('listening', () => resolve()));
-  return {
-    port: (wss.address() as AddressInfo).port,
-    identifies,
-    requests,
-    protocols,
-    close: () =>
-      new Promise<void>((resolve) => {
-        wss.clients.forEach((client: WebSocket) => client.terminate());
-        wss.close(() => resolve());
-      })
-  };
-};
 
 test('computeObsAuth matches the worked example in the protocol doc', () => {
   assert.equal(computeObsAuth(DOC_PASSWORD, DOC_SALT, DOC_CHALLENGE), DOC_AUTH);
@@ -186,6 +108,7 @@ test('a wrong password rejects connect without leaking the password', async () =
     await assert.rejects(
       () => client.connect(),
       (error: Error) => {
+        assert.ok(error instanceof ObsAuthError);
         assert.match(error.message, /authentication failed/i);
         assert.equal(error.message.includes(secret), false);
         return true;
@@ -202,7 +125,10 @@ test('a server that needs a password but gets none fails cleanly', async () => {
   const obs = await startFakeObs({ requireAuth: true });
   const client = new ObsClient({ port: obs.port });
   try {
-    await assert.rejects(() => client.connect(), /password/i);
+    await assert.rejects(
+      () => client.connect(),
+      (error: Error) => error instanceof ObsAuthError && /password/i.test(error.message)
+    );
   } finally {
     client.close();
     await obs.close();

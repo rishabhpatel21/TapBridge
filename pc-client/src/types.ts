@@ -1,5 +1,6 @@
 import type { SystemAction, SystemActionsConfig } from './systemActions';
 import type { MediaCommand, MediaPlayer } from './mediaSessions';
+import type { ObsAction, ObsState } from './obsActions';
 import { DevicePlatform, PairedDeviceRecord } from './deviceRegistry';
 import { PublicPairingStatus } from './pairingManager';
 
@@ -102,7 +103,9 @@ export type ClientMessage =
   | { type: 'volume.set'; payload: { level: number } }
   | { type: 'media.list' }
   | { type: 'media.control'; payload: { playerId: string; command: MediaCommand } }
-  | { type: 'media.seek'; payload: { playerId: string; positionSec: number } };
+  | { type: 'media.seek'; payload: { playerId: string; positionSec: number } }
+  | { type: 'obs.state' }
+  | { type: 'obs.action'; payload: { action: ObsAction; target?: string } };
 
 export type LaunchOutcome = 'accepted' | 'failed' | 'unknown';
 
@@ -191,6 +194,8 @@ export type ServerMessage =
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
   | { type: 'media.players'; payload: { players: MediaPlayer[] } }
+  | { type: 'obs.result'; payload: { action: ObsAction; ok: true } }
+  | { type: 'obs.state'; payload: ObsState }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }
   | { type: 'app_icons_done'; payload?: { total?: number } };
 
