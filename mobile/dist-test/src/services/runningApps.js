@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.fallbackApps = exports.buildRunningRows = exports.firstLetter = exports.resultNotice = exports.modalNotice = exports.closeSheetCopy = exports.cardSummary = exports.rowStateText = exports.pruneStillOpen = exports.markStillOpen = exports.orderRunningApps = exports.shouldPollRunning = exports.runningActionMessage = exports.runningListMessage = exports.parseManage = exports.parseRunningResult = exports.parseRunningApps = exports.SEE_WHATS_OPEN = exports.STILL_OPEN_TEXT = exports.CLOSING_OFF_NOTICE = exports.UNREACHABLE_NOTICE = exports.UPDATE_PC_NOTICE = exports.RUNNING_POLL_MS = exports.MAX_RUNNING_APPS = void 0;
+exports.fallbackApps = exports.buildRunningRows = exports.firstLetter = exports.resultNotice = exports.modalNotice = exports.closeSheetCopy = exports.cardSummary = exports.rowStateText = exports.pruneStillOpen = exports.markStillOpen = exports.orderRunningApps = exports.shouldPollRunning = exports.runningActionMessage = exports.runningListMessage = exports.sameManage = exports.parseManage = exports.parseRunningResult = exports.parseRunningApps = exports.SEE_WHATS_OPEN = exports.STILL_OPEN_TEXT = exports.CLOSING_OFF_NOTICE = exports.UNREACHABLE_NOTICE = exports.UPDATE_PC_NOTICE = exports.RUNNING_POLL_MS = exports.MAX_RUNNING_APPS = void 0;
+const screens_1 = require("./screens");
 exports.MAX_RUNNING_APPS = 50;
 /** How often the pop-up asks the PC for a fresh list while it is open. */
 exports.RUNNING_POLL_MS = 4000;
@@ -32,7 +33,7 @@ const parseRunningApps = (value) => {
     for (const entry of value) {
         if (!isRecord(entry))
             continue;
-        const { id, appId, name, state, windows } = entry;
+        const { id, appId, name, state, windows, screenIds } = entry;
         if (typeof id !== 'string' || id.length === 0 || id.length > MAX_ID_LENGTH)
             continue;
         if (typeof name !== 'string' || name.trim().length === 0)
@@ -47,6 +48,7 @@ const parseRunningApps = (value) => {
             frontTaken = true;
         }
         const count = typeof windows === 'number' && Number.isFinite(windows) ? Math.floor(windows) : 1;
+        const screens = (0, screens_1.parseScreenIds)(screenIds);
         apps.push({
             id,
             ...(typeof appId === 'string' && appId.length > 0 && appId.length <= MAX_ID_LENGTH
@@ -54,7 +56,8 @@ const parseRunningApps = (value) => {
                 : {}),
             name: name.trim().slice(0, MAX_NAME_LENGTH),
             state: kept,
-            windows: Math.max(1, count)
+            windows: Math.max(1, count),
+            ...(screens ? { screenIds: screens } : {})
         });
         if (apps.length >= exports.MAX_RUNNING_APPS)
             break;
@@ -80,8 +83,13 @@ const parseRunningResult = (value) => {
     };
 };
 exports.parseRunningResult = parseRunningResult;
-const parseManage = (value) => isRecord(value) && typeof value.close === 'boolean' ? { close: value.close } : null;
+const parseManage = (value) => isRecord(value) && typeof value.close === 'boolean'
+    ? { close: value.close, ...(value.screens === true ? { screens: true } : {}) }
+    : null;
 exports.parseManage = parseManage;
+/** Whether two answers say the same thing, so an unchanged one does not redraw anything. */
+const sameManage = (a, b) => a === b || (a !== null && b !== null && a.close === b.close && a.screens === b.screens);
+exports.sameManage = sameManage;
 // ----------------------------------------------------------------------------- messages
 /** The list request, or null when the PC did not say it can manage apps (older PC apps). */
 const runningListMessage = (manage) => manage ? { type: 'running.list' } : null;
@@ -122,14 +130,16 @@ const pruneStillOpen = (marks, apps) => {
 };
 exports.pruneStillOpen = pruneStillOpen;
 // ------------------------------------------------------------------------------- text
-const rowStateText = (app, stillOpen) => {
+/** With two or more screens, a row also says which screen the app is on. */
+const rowStateText = (app, stillOpen, screens = []) => {
     if (stillOpen)
         return exports.STILL_OPEN_TEXT;
+    const suffix = (0, screens_1.screenSuffix)(app, screens);
     if (app.state === 'front')
-        return 'On top';
+        return `On top${suffix}`;
     if (app.state === 'minimised')
-        return 'Minimised';
-    return app.windows > 1 ? `Open · ${app.windows} windows` : 'Open';
+        return `Minimised${suffix}`;
+    return `${app.windows > 1 ? `Open · ${app.windows} windows` : 'Open'}${suffix}`;
 };
 exports.rowStateText = rowStateText;
 const cardSummary = (names, canManage) => {
@@ -166,9 +176,9 @@ const firstLetter = (name) => {
     return letter ? letter.toLocaleUpperCase() : '?';
 };
 exports.firstLetter = firstLetter;
-const buildRunningRows = (apps, manage, stillOpen) => apps.map((app) => {
+const buildRunningRows = (apps, manage, stillOpen, screens = []) => apps.map((app) => {
     const flagged = stillOpen.includes(app.id);
-    const stateText = (0, exports.rowStateText)(app, flagged);
+    const stateText = (0, exports.rowStateText)(app, flagged, screens);
     const canClose = manage?.close === true;
     return {
         id: app.id,

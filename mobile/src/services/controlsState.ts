@@ -2,8 +2,15 @@ import type { ServerMessage } from '../types/ws';
 import { SystemAction, parseEnabledActions } from './systemActions';
 import type { MediaPlayer } from '../types/ws';
 import { parsePlayers } from './mediaPlayers';
-import type { RunningApp, RunningResult } from '../types/ws';
-import { RunningManage, parseManage, parseRunningApps, parseRunningResult } from './runningApps';
+import type { RunningApp, RunningResult, Screen, ScreensIdentifyResult } from '../types/ws';
+import {
+  RunningManage,
+  parseManage,
+  parseRunningApps,
+  parseRunningResult,
+  sameManage
+} from './runningApps';
+import { parseIdentifyResult, parseScreens } from './screens';
 import { ObsAction, ObsState, isObsErrorCode, parseObsState } from './obsState';
 
 export type VolumeReading = { level: number | null; muted: boolean | null };
@@ -28,6 +35,10 @@ export type ControlsState = {
   runningManage: RunningManage;
   /** Apps with windows open on the PC, or null until it has answered. */
   runningApps: RunningApp[] | null;
+  /** The PC's screens, or null until it has listed them (or when it cannot). */
+  runningScreens: Screen[] | null;
+  /** The PC's answer to the last Identify. A new object each time. */
+  screensIdentifyResult: ScreensIdentifyResult | null;
   /** The PC's answer to the last bring to front, close or force close. A new object each time. */
   runningResult: RunningResult | null;
   /** The last time the PC could not read its open apps. Cleared by the next list. */
@@ -45,6 +56,8 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
   obsLastAction: null,
   runningManage: null,
   runningApps: null,
+  runningScreens: null,
+  screensIdentifyResult: null,
   runningResult: null,
   runningError: null
 };
@@ -53,10 +66,20 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
 export const dropRunningState = (state: ControlsState): ControlsState =>
   state.runningManage === null &&
   state.runningApps === null &&
+  state.runningScreens === null &&
+  state.screensIdentifyResult === null &&
   state.runningResult === null &&
   state.runningError === null
     ? state
-    : { ...state, runningManage: null, runningApps: null, runningResult: null, runningError: null };
+    : {
+        ...state,
+        runningManage: null,
+        runningApps: null,
+        runningScreens: null,
+        screensIdentifyResult: null,
+        runningResult: null,
+        runningError: null
+      };
 
 /** Forgets what the last connection said about OBS. The next connection asks again. */
 export const dropObsState = (state: ControlsState): ControlsState =>
@@ -91,18 +114,26 @@ const parseReading = (payload: { level: unknown; muted: unknown }): VolumeReadin
 export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage): ControlsState => {
   if (msg.type === 'running') {
     const manage = parseManage(msg.payload.manage);
-    return manage?.close === state.runningManage?.close &&
-      (manage === null) === (state.runningManage === null)
-      ? state
-      : { ...state, runningManage: manage };
+    return sameManage(manage, state.runningManage) ? state : { ...state, runningManage: manage };
   }
   if (msg.type === 'running.apps') {
+    // The list answer names only `close`. What the PC said about screens before must stay.
+    const screens = Array.isArray(msg.payload.screens) ? parseScreens(msg.payload.screens) : null;
+    const knowsScreens = screens !== null || state.runningManage?.screens === true;
     return {
       ...state,
       runningApps: parseRunningApps(msg.payload.apps),
-      runningManage: { close: msg.payload.close === true },
+      runningScreens: screens ?? state.runningScreens,
+      runningManage: {
+        close: msg.payload.close === true,
+        ...(knowsScreens ? { screens: true as const } : {})
+      },
       runningError: null
     };
+  }
+  if (msg.type === 'screens.identify.result') {
+    const result = parseIdentifyResult(msg.payload);
+    return result ? { ...state, screensIdentifyResult: result } : state;
   }
   if (msg.type === 'running.result') {
     const result = parseRunningResult(msg.payload);

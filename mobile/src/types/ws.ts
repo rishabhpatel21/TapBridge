@@ -28,6 +28,17 @@ export type ListRunningMessage = {
 
 export type RunningAppState = 'front' | 'open' | 'minimised';
 
+/** One screen of the PC, in physical pixels. Number 1 is the main screen. */
+export type Screen = {
+  id: string;
+  number: number;
+  main: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
 export type RunningApp = {
   /** Identifies one program on the PC. Use it for actions and keys, never to find an icon. */
   id: string;
@@ -37,6 +48,8 @@ export type RunningApp = {
   state: RunningAppState;
   /** How many windows the app has open, at least 1. */
   windows: number;
+  /** The screens its windows are on, the topmost window's first. Absent when unknown. */
+  screenIds?: string[];
 };
 
 export type RunningAppAction = 'focus' | 'close' | 'force_close';
@@ -56,6 +69,13 @@ export type RunningResult = {
 export type RunningListMessage = {
   type: 'running.list';
 };
+
+/** Only sent when the last `running` message had `manage.screens`. Older PCs drop the phone. */
+export type ScreensIdentifyMessage = {
+  type: 'screens.identify';
+};
+
+export type ScreensIdentifyResult = { ok: boolean; message: string };
 
 export type RunningActionMessage = {
   type: 'running.action';
@@ -170,6 +190,7 @@ export type ClientMessage =
   | ListAppsMessage
   | ListRunningMessage
   | RunningListMessage
+  | ScreensIdentifyMessage
   | RunningActionMessage
   | ListSystemActionsMessage
   | SystemActionMessage
@@ -265,8 +286,9 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: AppEntry[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
-  | { type: 'running'; payload: { ids: string[]; manage?: { close: boolean } } }
-  | { type: 'running.apps'; payload: { apps: RunningApp[]; close: boolean } }
+  | { type: 'running'; payload: { ids: string[]; manage?: { close: boolean; screens?: true } } }
+  | { type: 'running.apps'; payload: { apps: RunningApp[]; close: boolean; screens?: Screen[] } }
+  | { type: 'screens.identify.result'; payload: ScreensIdentifyResult }
   | { type: 'running.result'; payload: RunningResult }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }

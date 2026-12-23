@@ -4,11 +4,16 @@ import type {
   RunningAppAction,
   RunningAppState,
   RunningResult,
-  RunningResultCode
+  RunningResultCode,
+  Screen
 } from '../types/ws';
+import { parseScreenIds, screenSuffix } from './screens';
 
-/** What the PC said it can do with open apps. Null means it did not say, so it cannot. */
-export type RunningManage = { close: boolean } | null;
+/**
+ * What the PC said it can do with open apps. Null means it did not say, so it cannot. `screens`
+ * is set when it can also list its screens and identify them; an older PC app never sets it.
+ */
+export type RunningManage = { close: boolean; screens?: true } | null;
 
 export const MAX_RUNNING_APPS = 50;
 /** How often the pop-up asks the PC for a fresh list while it is open. */
@@ -46,7 +51,7 @@ export const parseRunningApps = (value: unknown): RunningApp[] => {
   let frontTaken = false;
   for (const entry of value) {
     if (!isRecord(entry)) continue;
-    const { id, appId, name, state, windows } = entry;
+    const { id, appId, name, state, windows, screenIds } = entry;
     if (typeof id !== 'string' || id.length === 0 || id.length > MAX_ID_LENGTH) continue;
     if (typeof name !== 'string' || name.trim().length === 0) continue;
     if (!STATES.includes(state as RunningAppState) || seen.has(id)) continue;
@@ -57,6 +62,7 @@ export const parseRunningApps = (value: unknown): RunningApp[] => {
       frontTaken = true;
     }
     const count = typeof windows === 'number' && Number.isFinite(windows) ? Math.floor(windows) : 1;
+    const screens = parseScreenIds(screenIds);
     apps.push({
       id,
       ...(typeof appId === 'string' && appId.length > 0 && appId.length <= MAX_ID_LENGTH
@@ -64,7 +70,8 @@ export const parseRunningApps = (value: unknown): RunningApp[] => {
         : {}),
       name: name.trim().slice(0, MAX_NAME_LENGTH),
       state: kept,
-      windows: Math.max(1, count)
+      windows: Math.max(1, count),
+      ...(screens ? { screenIds: screens } : {})
     });
     if (apps.length >= MAX_RUNNING_APPS) break;
   }
@@ -87,7 +94,13 @@ export const parseRunningResult = (value: unknown): RunningResult | null => {
 };
 
 export const parseManage = (value: unknown): RunningManage =>
-  isRecord(value) && typeof value.close === 'boolean' ? { close: value.close } : null;
+  isRecord(value) && typeof value.close === 'boolean'
+    ? { close: value.close, ...(value.screens === true ? { screens: true as const } : {}) }
+    : null;
+
+/** Whether two answers say the same thing, so an unchanged one does not redraw anything. */
+export const sameManage = (a: RunningManage, b: RunningManage): boolean =>
+  a === b || (a !== null && b !== null && a.close === b.close && a.screens === b.screens);
 
 // ----------------------------------------------------------------------------- messages
 
@@ -145,11 +158,17 @@ export const pruneStillOpen = (marks: string[], apps: RunningApp[]): string[] =>
 
 // ------------------------------------------------------------------------------- text
 
-export const rowStateText = (app: RunningApp, stillOpen: boolean): string => {
+/** With two or more screens, a row also says which screen the app is on. */
+export const rowStateText = (
+  app: RunningApp,
+  stillOpen: boolean,
+  screens: Screen[] = []
+): string => {
   if (stillOpen) return STILL_OPEN_TEXT;
-  if (app.state === 'front') return 'On top';
-  if (app.state === 'minimised') return 'Minimised';
-  return app.windows > 1 ? `Open · ${app.windows} windows` : 'Open';
+  const suffix = screenSuffix(app, screens);
+  if (app.state === 'front') return `On top${suffix}`;
+  if (app.state === 'minimised') return `Minimised${suffix}`;
+  return `${app.windows > 1 ? `Open · ${app.windows} windows` : 'Open'}${suffix}`;
 };
 
 export const cardSummary = (names: string[], canManage: boolean): string | null => {
@@ -202,11 +221,12 @@ export type RunningRow = {
 export const buildRunningRows = (
   apps: RunningApp[],
   manage: RunningManage,
-  stillOpen: string[]
+  stillOpen: string[],
+  screens: Screen[] = []
 ): RunningRow[] =>
   apps.map((app) => {
     const flagged = stillOpen.includes(app.id);
-    const stateText = rowStateText(app, flagged);
+    const stateText = rowStateText(app, flagged, screens);
     const canClose = manage?.close === true;
     return {
       id: app.id,

@@ -4,6 +4,7 @@ exports.isGroupEnabled = exports.reduceControlsMessage = exports.dropObsState = 
 const systemActions_1 = require("./systemActions");
 const mediaPlayers_1 = require("./mediaPlayers");
 const runningApps_1 = require("./runningApps");
+const screens_1 = require("./screens");
 const obsState_1 = require("./obsState");
 exports.INITIAL_CONTROLS_STATE = {
     enabled: null,
@@ -16,16 +17,28 @@ exports.INITIAL_CONTROLS_STATE = {
     obsLastAction: null,
     runningManage: null,
     runningApps: null,
+    runningScreens: null,
+    screensIdentifyResult: null,
     runningResult: null,
     runningError: null
 };
 /** What a PC said about open apps belongs to that connection: forget it when it ends. */
 const dropRunningState = (state) => state.runningManage === null &&
     state.runningApps === null &&
+    state.runningScreens === null &&
+    state.screensIdentifyResult === null &&
     state.runningResult === null &&
     state.runningError === null
     ? state
-    : { ...state, runningManage: null, runningApps: null, runningResult: null, runningError: null };
+    : {
+        ...state,
+        runningManage: null,
+        runningApps: null,
+        runningScreens: null,
+        screensIdentifyResult: null,
+        runningResult: null,
+        runningError: null
+    };
 exports.dropRunningState = dropRunningState;
 /** Forgets what the last connection said about OBS. The next connection asks again. */
 const dropObsState = (state) => state.obs === null &&
@@ -53,18 +66,26 @@ const parseReading = (payload) => ({
 const reduceControlsMessage = (state, msg) => {
     if (msg.type === 'running') {
         const manage = (0, runningApps_1.parseManage)(msg.payload.manage);
-        return manage?.close === state.runningManage?.close &&
-            (manage === null) === (state.runningManage === null)
-            ? state
-            : { ...state, runningManage: manage };
+        return (0, runningApps_1.sameManage)(manage, state.runningManage) ? state : { ...state, runningManage: manage };
     }
     if (msg.type === 'running.apps') {
+        // The list answer names only `close`. What the PC said about screens before must stay.
+        const screens = Array.isArray(msg.payload.screens) ? (0, screens_1.parseScreens)(msg.payload.screens) : null;
+        const knowsScreens = screens !== null || state.runningManage?.screens === true;
         return {
             ...state,
             runningApps: (0, runningApps_1.parseRunningApps)(msg.payload.apps),
-            runningManage: { close: msg.payload.close === true },
+            runningScreens: screens ?? state.runningScreens,
+            runningManage: {
+                close: msg.payload.close === true,
+                ...(knowsScreens ? { screens: true } : {})
+            },
             runningError: null
         };
+    }
+    if (msg.type === 'screens.identify.result') {
+        const result = (0, screens_1.parseIdentifyResult)(msg.payload);
+        return result ? { ...state, screensIdentifyResult: result } : state;
     }
     if (msg.type === 'running.result') {
         const result = (0, runningApps_1.parseRunningResult)(msg.payload);
