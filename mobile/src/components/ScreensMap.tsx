@@ -3,7 +3,18 @@ import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import { AppIconTile } from './AppIconTile';
 import type { IconSpec } from '../types/launcher';
 import type { RunningApp, Screen } from '../types/ws';
-import { MAX_MAP_ICONS, appsOnScreen, fitScreens, sizeText, withAlpha } from '../services/screens';
+import {
+  MAP_NECK_HEIGHT,
+  MAP_NECK_WIDTH,
+  MAP_STAND_GAP,
+  MAP_STAND_HEIGHT,
+  MAX_MAP_ICONS,
+  appsOnScreen,
+  fitScreens,
+  screenDrawing,
+  sizeText,
+  withAlpha
+} from '../services/screens';
 import { useTheme } from '../theme/ThemeContext';
 import { fontFamily } from '../theme/typography';
 import { neuInsetStyle } from '../theme/shadow';
@@ -16,8 +27,6 @@ const BORDER_ALPHA = 0.4;
 const NUMBER_SIZE = 23;
 const ICON_SIZE = 14;
 const ICON_GAP = 3;
-const STAND_HEIGHT = 3;
-const STAND_GAP = 2;
 /** A screen drawn smaller than this shows only its number. */
 const MIN_HEIGHT_FOR_ICONS = 46;
 
@@ -58,7 +67,7 @@ export const ScreensMap = ({ screens, apps, iconFor, height }: Props) => {
         {rects.map((rect) => {
           const screen = screens.find((candidate) => candidate.id === rect.id);
           if (!screen) return null;
-          const boxHeight = Math.max(8, rect.height - STAND_HEIGHT - STAND_GAP);
+          const { boxHeight, neck, stand } = screenDrawing(rect.height);
           const radius = Math.min(SCREEN_RADIUS, boxHeight / 4);
           const numberSize = Math.min(NUMBER_SIZE, Math.max(8, boxHeight * 0.4));
           const onScreen = appsOnScreen(apps, screen.id);
@@ -96,7 +105,16 @@ export const ScreensMap = ({ screens, apps, iconFor, height }: Props) => {
                   </View>
                 ) : null}
               </View>
-              <View style={[styles.stand, { width: Math.max(10, rect.width * 0.32) }]} />
+              {neck ? <View style={styles.neck} /> : null}
+              {stand ? (
+                <View
+                  style={[
+                    styles.stand,
+                    neck ? styles.standOnNeck : null,
+                    { width: Math.min(rect.width, Math.max(10, rect.width * 0.32)) }
+                  ]}
+                />
+              ) : null}
             </View>
           );
         })}
@@ -127,10 +145,16 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     },
     number: { fontFamily: fontFamily.bold, color: colors.textPrimary },
     icons: { flexDirection: 'row', gap: ICON_GAP },
-    stand: {
-      height: STAND_HEIGHT,
-      marginTop: STAND_GAP,
-      borderRadius: STAND_HEIGHT,
+    neck: {
+      width: MAP_NECK_WIDTH,
+      height: MAP_NECK_HEIGHT,
       backgroundColor: withAlpha(colors.textSecondary, BORDER_ALPHA)
-    }
+    },
+    stand: {
+      height: MAP_STAND_HEIGHT,
+      marginTop: MAP_STAND_GAP,
+      borderRadius: MAP_STAND_HEIGHT,
+      backgroundColor: withAlpha(colors.textSecondary, BORDER_ALPHA)
+    },
+    standOnNeck: { marginTop: 0 }
   });
