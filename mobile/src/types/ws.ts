@@ -26,6 +26,42 @@ export type ListRunningMessage = {
   type: 'list_running';
 };
 
+export type RunningAppState = 'front' | 'open' | 'minimised';
+
+export type RunningApp = {
+  /** Identifies one program on the PC. Use it for actions and keys, never to find an icon. */
+  id: string;
+  /** The id of the app in the PC's app list that this program matches. Only for the icon. */
+  appId?: string;
+  name: string;
+  state: RunningAppState;
+  /** How many windows the app has open, at least 1. */
+  windows: number;
+};
+
+export type RunningAppAction = 'focus' | 'close' | 'force_close';
+
+export type RunningResultCode =
+  'closing_off' | 'not_running' | 'still_open' | 'blocked' | 'cooldown' | 'failed';
+
+export type RunningResult = {
+  action: RunningAppAction;
+  id: string;
+  ok: boolean;
+  code?: RunningResultCode;
+  message: string;
+};
+
+/** Only sent when the last `running` message had `manage`. */
+export type RunningListMessage = {
+  type: 'running.list';
+};
+
+export type RunningActionMessage = {
+  type: 'running.action';
+  payload: { action: RunningAppAction; id: string };
+};
+
 export type ListSystemActionsMessage = {
   type: 'list_system_actions';
 };
@@ -133,6 +169,8 @@ export type ClientMessage =
   | PingMessage
   | ListAppsMessage
   | ListRunningMessage
+  | RunningListMessage
+  | RunningActionMessage
   | ListSystemActionsMessage
   | SystemActionMessage
   | VolumeGetMessage
@@ -227,7 +265,9 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: AppEntry[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
-  | { type: 'running'; payload: { ids: string[] } }
+  | { type: 'running'; payload: { ids: string[]; manage?: { close: boolean } } }
+  | { type: 'running.apps'; payload: { apps: RunningApp[]; close: boolean } }
+  | { type: 'running.result'; payload: RunningResult }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
   | { type: 'media.players'; payload: { players: MediaPlayer[] } }

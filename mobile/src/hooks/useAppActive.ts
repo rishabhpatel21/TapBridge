@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
-/** True while the app is in front. Timers and polling stop when it goes to the background. */
+/** True while this app is in the foreground. */
 export const useAppActive = (): boolean => {
   const [active, setActive] = useState(AppState.currentState === 'active');
   useEffect(() => {

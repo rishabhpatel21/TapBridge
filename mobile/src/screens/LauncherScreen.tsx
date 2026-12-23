@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -16,6 +16,7 @@ import type { ControlsSection } from '../components/SectionSwitch';
 import { ObsBadge } from '../components/ObsBadge';
 import { useObsBadge } from '../hooks/useObsBadge';
 import { RunningCard } from '../components/RunningCard';
+import { RunningAppsModal } from '../components/RunningAppsModal';
 import { BottomBar } from '../components/BottomBar';
 import { LauncherTile } from '../components/LauncherTile';
 import { groupIdsByItem, resolveTargetGroup } from '../services/appPickerGroups';
@@ -71,6 +72,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     connectionPhase,
     tlsErrorCode,
     send,
+    controls,
     ip,
     apps,
     runningIds,
@@ -93,6 +95,7 @@ const LauncherScreen = ({ navigation }: Props) => {
   const [runningSceneId, setRunningSceneId] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [showRunning, setShowRunning] = useState(false);
   const [editingItem, setEditingItem] = useState<LauncherItem | undefined>(undefined);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const { colors, scheme, toggleTheme } = useTheme();
@@ -293,6 +296,16 @@ const LauncherScreen = ({ navigation }: Props) => {
   const runningItems = useMemo(
     () => items.filter((item) => item.kind === 'app' && runningIds.includes(item.id)),
     [items, runningIds]
+  );
+
+  const iconForRunning = useCallback(
+    (id: string): IconSpec | null => {
+      const item = items.find((candidate) => candidate.id === id);
+      if (item) return item.icon;
+      const uri = apps.find((app) => app.id === id)?.icon?.dataUri;
+      return uri ? { type: 'image', uri } : null;
+    },
+    [items, apps]
   );
 
   useEffect(() => {
@@ -606,7 +619,13 @@ const LauncherScreen = ({ navigation }: Props) => {
             </ScrollView>
           )}
 
-          {controlsOpen && !searchOpen ? null : <RunningCard running={runningItems} />}
+          {controlsOpen && !searchOpen ? null : (
+            <RunningCard
+              running={runningItems}
+              canManage={status === 'connected' && controls.runningManage !== null}
+              onPress={() => setShowRunning(true)}
+            />
+          )}
         </View>
       )}
       {offline && !stateView ? (
@@ -641,6 +660,13 @@ const LauncherScreen = ({ navigation }: Props) => {
           ]}
         />
       )}
+
+      <RunningAppsModal
+        visible={showRunning}
+        onClose={() => setShowRunning(false)}
+        launcherRunning={runningItems}
+        iconFor={iconForRunning}
+      />
 
       <AppPickerModal
         visible={showPicker}

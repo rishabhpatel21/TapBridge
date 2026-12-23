@@ -1,34 +1,45 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { Icon } from './Icon';
 import { LauncherItem } from '../types/launcher';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/spacing';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 import { fontFamily, typography } from '../theme/typography';
+import { cardSummary } from '../services/runningApps';
 
-import { neuRaisedStyle, neuInsetStyle } from '../theme/shadow';
+import { neuRaisedStyle } from '../theme/shadow';
 const MAX_VISIBLE_ICONS = 3;
-const MAX_VISIBLE_NAMES = 2;
 
 type Props = {
   running: LauncherItem[];
+  /** True when the PC said it can list and manage the apps open on it. */
+  canManage: boolean;
+  onPress: () => void;
 };
 
-export const RunningCard = ({ running }: Props) => {
+export const RunningCard = ({ running, canManage, onPress }: Props) => {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { landscape } = useScreenLayout();
-  if (running.length === 0) return null;
-
-  const names = running.slice(0, MAX_VISIBLE_NAMES).map((item) => item.name);
-  const extra = running.length - names.length;
-  const summary = extra > 0 ? `${names.join(' · ')} +${extra}` : names.join(' · ');
+  const summary = cardSummary(
+    running.map((item) => item.name),
+    canManage
+  );
+  if (summary === null) return null;
 
   return (
-    <View
-      style={[styles.card, landscape && styles.cardLandscape]}
+    <Pressable
+      style={({ pressed }) => [
+        styles.card,
+        landscape && styles.cardLandscape,
+        pressed && styles.pressed
+      ]}
+      onPress={onPress}
+      accessibilityRole="button"
       accessibilityLabel={`Running on PC: ${summary}`}
+      accessibilityHint="Opens the list of apps open on your PC"
     >
       <View style={{ flex: 1 }}>
         <Text style={styles.eyebrow}>Running on PC</Text>
@@ -43,7 +54,8 @@ export const RunningCard = ({ running }: Props) => {
           </View>
         ))}
       </View>
-    </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+    </Pressable>
   );
 };
 
@@ -62,6 +74,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     cardLandscape: {
       marginBottom: spacing.sm
     },
+    pressed: { opacity: 0.85 },
     eyebrow: {
       ...typography.caption,
       color: colors.textSecondary

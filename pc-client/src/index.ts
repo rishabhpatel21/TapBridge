@@ -41,6 +41,7 @@ import {
   SystemActionsConfig,
   actionGroup,
   isActionEnabled,
+  isAppsEnabled,
   listEnabledActions,
   runSystemAction
 } from './systemActions';
@@ -75,6 +76,7 @@ import {
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds } from './runningApps';
+import { AppWindows, createAppWindows } from './appWindows';
 
 export { parseClientMessage } from './protocol';
 
@@ -196,6 +198,7 @@ export type TapBridgeServerOptions = {
   runSystemActionFn?: (action: SystemAction) => Promise<SystemActionResult>;
   volumeControl?: { get(): Promise<VolumeResult>; set(level: number): Promise<VolumeResult> };
   mediaControl?: MediaControl;
+  appWindows?: AppWindows;
   obsController?: ObsController;
   host?: string;
   port?: number;
@@ -321,7 +324,8 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     systemActions: {
       media: isActionEnabled('media.play_pause', systemActionsConfig),
       volume: isActionEnabled('volume.up', systemActionsConfig),
-      power: isActionEnabled('system.lock', systemActionsConfig)
+      power: isActionEnabled('system.lock', systemActionsConfig),
+      apps: isAppsEnabled(systemActionsConfig)
     },
     maxConnectionsPerDevice: security.maxConnectionsPerDevice ?? 3,
     maxGlobalConnections: security.maxGlobalConnections ?? 24,
@@ -489,6 +493,16 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     createMediaControl({
       onFailure: (failure) => logger.warn('media', 'Media command failed', failure)
     });
+
+  // Apps with open windows: list, bring to front, close. Closing needs the owner's "Close apps" choice.
+  const appWindows =
+    options.appWindows ??
+    createAppWindows({
+      discoveredApps: async () =>
+        (await getDiscoveredApps(false)).map(({ id, name, target }) => ({ id, name, target })),
+      isClosingEnabled: () => isAppsEnabled(systemActionsConfig)
+    });
+  const canManageApps = options.appWindows !== undefined || process.platform === 'win32';
 
   const readObsPassword = (): string | undefined => {
     try {
@@ -993,11 +1007,69 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           );
           if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket))
             return;
-          sendMessage(socket, { type: 'running', payload: { ids } });
+          sendMessage(socket, {
+            type: 'running',
+            payload: {
+              ids,
+              ...(canManageApps ? { manage: { close: isAppsEnabled(systemActionsConfig) } } : {})
+            }
+          });
         } catch (error) {
           if (!quiet) log('Failed to list running apps', error);
           sendMessage(socket, { type: 'running', payload: { ids: [] } });
         }
+        return;
+      }
+
+      if (message.type === 'running.list') {
+        if (!canManageApps) {
+          sendError(socket, 'This PC cannot list open apps', 'unsupported_platform');
+          return;
+        }
+        try {
+          const apps = await appWindows.list();
+          if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket))
+            return;
+          sendMessage(socket, {
+            type: 'running.apps',
+            payload: { apps, close: isAppsEnabled(systemActionsConfig) }
+          });
+        } catch {
+          if (!quiet) log('Failed to list open apps');
+          sendError(socket, "Couldn't read the apps open on your PC.", 'running_failed');
+        }
+        return;
+      }
+
+      if (message.type === 'running.action') {
+        if (!canManageApps) {
+          sendError(socket, 'This PC cannot manage open apps', 'unsupported_platform');
+          return;
+        }
+        const { action, id } = message.payload;
+        const result = await appWindows.run(
+          action,
+          id,
+          () => socket.readyState === WebSocket.OPEN && authMiddleware.isAuthenticated(socket),
+          (event) =>
+            pushActivity(
+              'launch',
+              `${event.action === 'close' ? 'Closed' : 'Force closed'} ${event.app}: ${event.ok ? 'done' : 'not done'}`,
+              { deviceId: authCtx?.deviceId, outcome: event.ok ? 'ok' : 'failed' }
+            )
+        );
+        if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+        emitDesktopState();
+        sendMessage(socket, {
+          type: 'running.result',
+          payload: {
+            action,
+            id,
+            ok: result.ok,
+            ...(result.code ? { code: result.code } : {}),
+            message: result.message
+          }
+        });
         return;
       }
 

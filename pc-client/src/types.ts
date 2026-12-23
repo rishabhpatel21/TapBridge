@@ -1,8 +1,11 @@
 import type { SystemAction, SystemActionsConfig } from './systemActions';
 import type { MediaCommand, MediaPlayer } from './mediaSessions';
+import type { RunningApp, RunningAppAction, RunningAppResultCode } from './appWindows';
 import type { ObsAction, ObsState } from './obsActions';
 import { DevicePlatform, PairedDeviceRecord } from './deviceRegistry';
 import { PublicPairingStatus } from './pairingManager';
+
+export type { RunningApp, RunningAppAction, RunningAppResultCode } from './appWindows';
 
 export type LauncherKind = 'app' | 'website';
 
@@ -97,6 +100,8 @@ export type ClientMessage =
     }
   | { type: 'list_apps'; payload?: { includeIcons?: boolean; refresh?: boolean } }
   | { type: 'list_running' }
+  | { type: 'running.list' }
+  | { type: 'running.action'; payload: { action: RunningAppAction; id: string } }
   | { type: 'list_system_actions' }
   | { type: 'system_action'; payload: { action: SystemAction } }
   | { type: 'volume.get' }
@@ -191,7 +196,18 @@ export type ServerMessage =
   | { type: 'error'; payload: { code?: string; message: string } }
   | { type: 'apps'; payload: { apps: DiscoveredApp[]; iconsTotal?: number } }
   | { type: 'apps_changed'; payload?: { total?: number } }
-  | { type: 'running'; payload: { ids: string[] } }
+  | { type: 'running'; payload: { ids: string[]; manage?: { close: boolean } } }
+  | { type: 'running.apps'; payload: { apps: RunningApp[]; close: boolean } }
+  | {
+      type: 'running.result';
+      payload: {
+        action: RunningAppAction;
+        id: string;
+        ok: boolean;
+        code?: RunningAppResultCode;
+        message: string;
+      };
+    }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
   | { type: 'media.players'; payload: { players: MediaPlayer[] } }
@@ -220,7 +236,7 @@ export type DesktopSettingsSnapshot = {
   pairingEnabled: boolean;
   pairingTtlMs: number;
   /** Which phone action groups are on. Media and volume default on, power off. */
-  systemActions: { media: boolean; volume: boolean; power: boolean };
+  systemActions: { media: boolean; volume: boolean; power: boolean; apps: boolean };
   /** OBS control choices. The password is never included, only whether one is saved. */
   obs: { enabled: boolean; port: number; hasPassword: boolean };
   maxConnectionsPerDevice: number;

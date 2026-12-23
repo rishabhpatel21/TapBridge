@@ -10,6 +10,7 @@ import {
   actionGroup,
   buildCommand,
   isActionEnabled,
+  isAppsEnabled,
   listEnabledActions,
   runSystemAction,
   validateSystemActionsConfig
@@ -314,4 +315,13 @@ test('a failing action returns an error, not success', async () => {
   } finally {
     await finish(ctx);
   }
+});
+
+test('the apps group is off by default, is a config option, and adds no phone action', () => {
+  assert.equal(isAppsEnabled(undefined), false);
+  assert.equal(isAppsEnabled({}), false);
+  assert.equal(isAppsEnabled({ apps: true }), true);
+  validateSystemActionsConfig({ apps: true });
+  assert.throws(() => validateSystemActionsConfig({ apps: 'yes' }), /boolean systemActions.apps/);
+  assert.equal(listEnabledActions({ apps: true }).length, 6);
 });

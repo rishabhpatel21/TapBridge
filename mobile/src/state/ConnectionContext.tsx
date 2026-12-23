@@ -25,6 +25,7 @@ import {
   ControlsState,
   INITIAL_CONTROLS_STATE,
   dropObsState,
+  dropRunningState,
   reduceControlsMessage
 } from '../services/controlsState';
 import { type ObsAction, errorEndsAppsLoading } from '../services/obsState';
@@ -440,7 +441,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     if (status !== 'connected') {
       obsAsksRef.current = resetObsAsks();
-      setControls(dropObsState);
+      setControls((prev) => dropRunningState(dropObsState(prev)));
     }
   }, [status]);
 
