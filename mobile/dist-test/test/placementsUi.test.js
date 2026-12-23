@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const strict_1 = __importDefault(require("node:assert/strict"));
 const node_test_1 = __importDefault(require("node:test"));
 const placements_1 = require("../src/services/placements");
+const scenes_1 = require("../src/services/scenes");
 const screens_1 = require("../src/services/screens");
 const A = 'scr:0123456789abcdef';
 const B = 'scr:fedcba9876543210';
@@ -144,4 +145,38 @@ const screen = (id, number, extra = {}) => ({
     const off = (0, placements_1.placeRunEntries)(placements, 'pc', order, {}, connected, missing);
     strict_1.default.equal(off.size, 0);
     strict_1.default.equal((0, placements_1.placeRunEntries)(placements, 'other', order, { move: false }, connected, missing).size, 0);
+});
+(0, node_test_1.default)('refreshing every scene gives one new list, or the same list when nothing changed', () => {
+    const placement = (screenId, number) => ({
+        screenId,
+        layout: 'keep',
+        number,
+        width: 1920,
+        height: 1080
+    });
+    const scenes = [
+        {
+            id: 's1',
+            name: 'One',
+            itemIds: ['a'],
+            delayMs: 0,
+            placements: { pc: { a: placement(A, 2) } }
+        },
+        {
+            id: 's2',
+            name: 'Two',
+            itemIds: ['b'],
+            delayMs: 0,
+            placements: { pc: { b: placement(B, 1) } }
+        },
+        { id: 's3', name: 'Three', itemIds: ['c'], delayMs: 0 }
+    ];
+    const listed = [screen(A, 1), screen(B, 2)];
+    const next = (0, scenes_1.refreshScenesPlacements)(scenes, 'pc', listed);
+    strict_1.default.notEqual(next, scenes);
+    strict_1.default.equal(next[0].placements?.pc.a.number, 1);
+    strict_1.default.equal(next[1].placements?.pc.b.number, 2);
+    strict_1.default.equal(next[2], scenes[2]);
+    strict_1.default.equal((0, scenes_1.refreshScenesPlacements)(next, 'pc', listed), next);
+    strict_1.default.equal((0, scenes_1.refreshScenesPlacements)(scenes, 'other', listed), scenes);
 });

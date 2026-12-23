@@ -214,8 +214,9 @@ const base = { id: 's', name: 'Stream', itemIds: ['a', 'b'], delayMs: 0 };
         type: 'place.result',
         payload: { id: 'a', ok: false, code: 'failed', message: 'x' }
     });
-    strict_1.default.equal(result.placeResult?.id, 'a');
-    strict_1.default.equal((0, controlsState_1.reduceControlsMessage)(off, { type: 'place.result', payload: { id: 'a' } }).placeResult, null);
+    strict_1.default.equal(result.placeResults[0].info.id, 'a');
+    strict_1.default.equal((0, controlsState_1.reduceControlsMessage)(off, { type: 'place.result', payload: { id: 'a' } }).placeResults
+        .length, 0);
 });
 const entry = (name, missingNumber = null) => ({ name, missingNumber });
 const run = (...names) => (0, placements_1.startPlaceRun)(new Map(names.map(([id, name, n]) => [id, entry(name, n)])));
@@ -260,4 +261,27 @@ const give = (r, id, code, ok = false) => {
     strict_1.default.equal((0, placements_1.acceptPlaceResult)(done, { id: 'a', ok: false, code: 'failed', message: 'x' }), null);
     strict_1.default.equal((0, placements_1.placeResultsOpen)(1_000, 16_000), true);
     strict_1.default.equal((0, placements_1.placeResultsOpen)(1_000, 16_001), false);
+});
+(0, node_test_1.default)('place results are kept as a short list with a growing number, none lost', () => {
+    let state = (0, controlsState_1.reduceControlsMessage)(controlsState_1.INITIAL_CONTROLS_STATE, {
+        type: 'place.result',
+        payload: { id: 'a', ok: true, message: 'Moved.' }
+    });
+    state = (0, controlsState_1.reduceControlsMessage)(state, {
+        type: 'place.result',
+        payload: { id: 'b', ok: false, code: 'failed', message: 'x' }
+    });
+    strict_1.default.deepEqual(state.placeResults.map((entry) => [entry.seq, entry.info.id]), [
+        [1, 'a'],
+        [2, 'b']
+    ]);
+    for (let i = 0; i < 40; i += 1) {
+        state = (0, controlsState_1.reduceControlsMessage)(state, {
+            type: 'place.result',
+            payload: { id: `t${i}`, ok: true, message: 'Moved.' }
+        });
+    }
+    strict_1.default.equal(state.placeResults.length, 24);
+    strict_1.default.equal(state.placeResults[23].seq, 42);
+    strict_1.default.equal(state.placeResults[0].seq, 19);
 });

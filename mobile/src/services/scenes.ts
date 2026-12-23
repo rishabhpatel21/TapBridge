@@ -1,6 +1,12 @@
 import type { LauncherItem } from '../types/launcher';
 import { moveItem } from './gridLayout';
-import { parsePlacements, prunePlacements, type ScenePlacements } from './placements';
+import {
+  parsePlacements,
+  prunePlacements,
+  refreshPlacements,
+  type ScenePlacements
+} from './placements';
+import type { Screen } from '../types/ws';
 
 /**
  * Scenes: a named list of tiles that launch one after another, such as "Stream" opening OBS,
@@ -285,4 +291,23 @@ export const fitsDragHint = (layout: StripHintLayout): boolean => {
   if (count < 2 || stripWidth <= 0) return false;
   const icons = count * iconSize + (count - 1) * separator;
   return stripWidth >= edgePadding + icons + hintWidth + edgePadding;
+};
+
+/**
+ * Updates the remembered screen numbers and sizes of every scene from the PC's list. Returns the
+ * very same array when nothing changed, so nothing is saved for nothing.
+ */
+export const refreshScenesPlacements = (
+  scenes: Scene[],
+  pcId: string,
+  screens: readonly Screen[]
+): Scene[] => {
+  let changed = false;
+  const next = scenes.map((scene) => {
+    const placements = refreshPlacements(scene.placements, pcId, screens);
+    if (placements === scene.placements || !placements) return scene;
+    changed = true;
+    return { ...scene, placements };
+  });
+  return changed ? next : scenes;
 };

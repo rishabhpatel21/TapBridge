@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.fitsDragHint = exports.dragTargetIndex = exports.removeItemFromScenes = exports.removeScene = exports.sceneIconItems = exports.SCENE_ICON_PREVIEW_MAX = exports.existingSceneItemIds = exports.canSaveScene = exports.filterSceneItems = exports.moveSceneItem = exports.updateScene = exports.addScene = exports.parseStoredScenes = exports.sceneResultMessage = exports.runScene = exports.planSceneRun = exports.validateScene = exports.DEFAULT_SCENE_DELAY_MS = exports.SCENE_DELAY_CHOICES_MS = exports.MAX_SCENE_NAME_LENGTH = exports.MAX_SCENE_DELAY_MS = exports.MAX_SCENE_ITEMS = exports.MAX_SCENES = exports.SCENES_STORAGE_KEY = void 0;
+exports.refreshScenesPlacements = exports.fitsDragHint = exports.dragTargetIndex = exports.removeItemFromScenes = exports.removeScene = exports.sceneIconItems = exports.SCENE_ICON_PREVIEW_MAX = exports.existingSceneItemIds = exports.canSaveScene = exports.filterSceneItems = exports.moveSceneItem = exports.updateScene = exports.addScene = exports.parseStoredScenes = exports.sceneResultMessage = exports.runScene = exports.planSceneRun = exports.validateScene = exports.DEFAULT_SCENE_DELAY_MS = exports.SCENE_DELAY_CHOICES_MS = exports.MAX_SCENE_NAME_LENGTH = exports.MAX_SCENE_DELAY_MS = exports.MAX_SCENE_ITEMS = exports.MAX_SCENES = exports.SCENES_STORAGE_KEY = void 0;
 const gridLayout_1 = require("./gridLayout");
 const placements_1 = require("./placements");
 /**
@@ -240,3 +240,19 @@ const fitsDragHint = (layout) => {
     return stripWidth >= edgePadding + icons + hintWidth + edgePadding;
 };
 exports.fitsDragHint = fitsDragHint;
+/**
+ * Updates the remembered screen numbers and sizes of every scene from the PC's list. Returns the
+ * very same array when nothing changed, so nothing is saved for nothing.
+ */
+const refreshScenesPlacements = (scenes, pcId, screens) => {
+    let changed = false;
+    const next = scenes.map((scene) => {
+        const placements = (0, placements_1.refreshPlacements)(scene.placements, pcId, screens);
+        if (placements === scene.placements || !placements)
+            return scene;
+        changed = true;
+        return { ...scene, placements };
+    });
+    return changed ? next : scenes;
+};
+exports.refreshScenesPlacements = refreshScenesPlacements;

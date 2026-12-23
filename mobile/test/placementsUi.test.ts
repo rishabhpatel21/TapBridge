@@ -19,6 +19,7 @@ import {
   stripLabel,
   type ScenePlacements
 } from '../src/services/placements';
+import { refreshScenesPlacements, type Scene } from '../src/services/scenes';
 import { fitScreensWithMissing, showScreensButtonOrMissing } from '../src/services/screens';
 import type { Screen } from '../src/types/ws';
 
@@ -196,4 +197,39 @@ test('a scene run only waits for the apps that were sent with a place', () => {
     placeRunEntries(placements, 'other', order, { move: false }, connected, missing).size,
     0
   );
+});
+
+test('refreshing every scene gives one new list, or the same list when nothing changed', () => {
+  const placement = (screenId: string, number: number) => ({
+    screenId,
+    layout: 'keep' as const,
+    number,
+    width: 1920,
+    height: 1080
+  });
+  const scenes: Scene[] = [
+    {
+      id: 's1',
+      name: 'One',
+      itemIds: ['a'],
+      delayMs: 0,
+      placements: { pc: { a: placement(A, 2) } }
+    },
+    {
+      id: 's2',
+      name: 'Two',
+      itemIds: ['b'],
+      delayMs: 0,
+      placements: { pc: { b: placement(B, 1) } }
+    },
+    { id: 's3', name: 'Three', itemIds: ['c'], delayMs: 0 }
+  ];
+  const listed = [screen(A, 1), screen(B, 2)];
+  const next = refreshScenesPlacements(scenes, 'pc', listed);
+  assert.notEqual(next, scenes);
+  assert.equal(next[0].placements?.pc.a.number, 1);
+  assert.equal(next[1].placements?.pc.b.number, 2);
+  assert.equal(next[2], scenes[2]);
+  assert.equal(refreshScenesPlacements(next, 'pc', listed), next);
+  assert.equal(refreshScenesPlacements(scenes, 'other', listed), scenes);
 });

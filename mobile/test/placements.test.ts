@@ -261,10 +261,11 @@ test('manage keeps move and the controls state learns it and the place result', 
     type: 'place.result',
     payload: { id: 'a', ok: false, code: 'failed', message: 'x' }
   });
-  assert.equal(result.placeResult?.id, 'a');
+  assert.equal(result.placeResults[0].info.id, 'a');
   assert.equal(
-    reduceControlsMessage(off, { type: 'place.result', payload: { id: 'a' } as never }).placeResult,
-    null
+    reduceControlsMessage(off, { type: 'place.result', payload: { id: 'a' } as never }).placeResults
+      .length,
+    0
   );
 });
 
@@ -349,4 +350,31 @@ test('late, foreign and repeated results are ignored', () => {
   assert.equal(acceptPlaceResult(done, { id: 'a', ok: false, code: 'failed', message: 'x' }), null);
   assert.equal(placeResultsOpen(1_000, 16_000), true);
   assert.equal(placeResultsOpen(1_000, 16_001), false);
+});
+
+test('place results are kept as a short list with a growing number, none lost', () => {
+  let state = reduceControlsMessage(INITIAL_CONTROLS_STATE, {
+    type: 'place.result',
+    payload: { id: 'a', ok: true, message: 'Moved.' }
+  });
+  state = reduceControlsMessage(state, {
+    type: 'place.result',
+    payload: { id: 'b', ok: false, code: 'failed', message: 'x' }
+  });
+  assert.deepEqual(
+    state.placeResults.map((entry) => [entry.seq, entry.info.id]),
+    [
+      [1, 'a'],
+      [2, 'b']
+    ]
+  );
+  for (let i = 0; i < 40; i += 1) {
+    state = reduceControlsMessage(state, {
+      type: 'place.result',
+      payload: { id: `t${i}`, ok: true, message: 'Moved.' }
+    });
+  }
+  assert.equal(state.placeResults.length, 24);
+  assert.equal(state.placeResults[23].seq, 42);
+  assert.equal(state.placeResults[0].seq, 19);
 });

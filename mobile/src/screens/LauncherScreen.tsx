@@ -31,7 +31,6 @@ import {
   placeNotice,
   placeResultsOpen,
   placeRunEntries,
-  refreshPlacements,
   startPlaceRun,
   type PlaceRun,
   type PlacementLayout
@@ -77,6 +76,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     scenes,
     addScene,
     updateScene,
+    refreshPlacements,
     removeScene
   } = useLauncherItemsContext();
   const {
@@ -280,6 +280,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     lastLaunchAt: number;
   } | null>(null);
   const placeTokenRef = useRef(0);
+  const seenPlaceSeq = useRef(controls.placeResults[controls.placeResults.length - 1]?.seq ?? 0);
   const mainScreenNumber = () =>
     ((controls.runningScreens ?? []).find((screen) => screen.main) ?? controls.runningScreens?.[0])
       ?.number ?? 1;
@@ -300,7 +301,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     const pcId = activePc?.pcId ?? null;
     const manage = controls.runningManage;
     const screens = controls.runningScreens ?? [];
-    const missing = missingScreens([scene], pcId, screens.length > 0 ? screens : null);
+    const missing = missingScreens(scenes, pcId, screens.length > 0 ? screens : null);
     const entries = placeRunEntries(scene.placements, pcId, plan.run, manage, screens, missing);
     const token = (placeTokenRef.current += 1);
     placeRunRef.current =
@@ -324,16 +325,25 @@ const LauncherScreen = ({ navigation }: Props) => {
 
   // Results of the moves arrive after the launches. Late ones, and ones for another run, are ignored.
   useEffect(() => {
-    const result = controls.placeResult;
+    // Every answer that arrived since the last look, not only the newest one.
+    const fresh = controls.placeResults.filter((entry) => entry.seq > seenPlaceSeq.current);
+    if (fresh.length === 0) return;
+    seenPlaceSeq.current = fresh[fresh.length - 1].seq;
     const active = placeRunRef.current;
-    if (!result || !active || status !== 'connected') return;
+    if (!active || status !== 'connected') return;
     if (!placeResultsOpen(active.lastLaunchAt, Date.now())) return;
-    const next = acceptPlaceResult(active.run, result);
-    if (!next) return;
-    active.run = next;
-    if (active.base !== null) setActionNotice(placeNotice(active.base, next, mainScreenNumber()));
+    let changed = false;
+    for (const entry of fresh) {
+      const next = acceptPlaceResult(active.run, entry.info);
+      if (!next) continue;
+      active.run = next;
+      changed = true;
+    }
+    if (changed && active.base !== null) {
+      setActionNotice(placeNotice(active.base, active.run, mainScreenNumber()));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [controls.placeResult]);
+  }, [controls.placeResults]);
 
   useEffect(() => {
     if (status !== 'connected') placeRunRef.current = null;
@@ -344,17 +354,8 @@ const LauncherScreen = ({ navigation }: Props) => {
   useEffect(() => {
     const listed = controls.runningScreens;
     if (!pcIdNow || !listed || listed.length === 0) return;
-    for (const scene of scenes) {
-      const next = refreshPlacements(scene.placements, pcIdNow, listed);
-      if (next === scene.placements || !next) continue;
-      void updateScene(scene.id, {
-        name: scene.name,
-        itemIds: scene.itemIds,
-        delayMs: scene.delayMs,
-        placements: next
-      });
-    }
-  }, [controls.runningScreens, scenes, pcIdNow, updateScene]);
+    void refreshPlacements(pcIdNow, listed);
+  }, [controls.runningScreens, scenes, pcIdNow, refreshPlacements]);
 
   const openSceneEditor = (scene: Scene | null) => {
     setEditingScene(scene);

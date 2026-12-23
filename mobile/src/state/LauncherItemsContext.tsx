@@ -5,6 +5,7 @@ import { useLauncherGroups } from '../hooks/useLauncherGroups';
 import { GroupResult, reassignItemsFromGroup } from '../services/launcherGroups';
 import { useScenes } from '../hooks/useScenes';
 import type { Scene, SceneDraft, SceneResult } from '../services/scenes';
+import type { Screen } from '../types/ws';
 
 type LauncherItemsContextValue = {
   items: LauncherItem[];
@@ -23,6 +24,7 @@ type LauncherItemsContextValue = {
   scenes: Scene[];
   addScene: (draft: SceneDraft) => Promise<SceneResult>;
   updateScene: (id: string, draft: SceneDraft) => Promise<SceneResult>;
+  refreshPlacements: (pcId: string, screens: readonly Screen[]) => Promise<void>;
   removeScene: (id: string) => Promise<void>;
 };
 
@@ -32,7 +34,7 @@ export const LauncherItemsProvider = ({ children }: { children: React.ReactNode 
   const value = useLauncherItems();
   const groupState = useLauncherGroups();
   const { groups, addGroup, renameGroup, removeGroup, moveGroup } = groupState;
-  const { scenes, addScene, updateScene, removeScene, forgetItem } = useScenes();
+  const { scenes, addScene, updateScene, removeScene, forgetItem, refreshPlacements } = useScenes();
   const { items, reorderItems } = value;
 
   const removeItemAndScenes = useCallback(
@@ -70,6 +72,7 @@ export const LauncherItemsProvider = ({ children }: { children: React.ReactNode 
       scenes,
       addScene,
       updateScene,
+      refreshPlacements,
       removeScene,
       reorderItems: value.reorderItems
     }),
@@ -83,6 +86,7 @@ export const LauncherItemsProvider = ({ children }: { children: React.ReactNode 
       scenes,
       addScene,
       updateScene,
+      refreshPlacements,
       removeScene,
       removeItemAndScenes
     ]

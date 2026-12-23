@@ -44,9 +44,14 @@ export type ControlsState = {
   runningResult: RunningResult | null;
   /** The last time the PC could not read its open apps. Cleared by the next list. */
   runningError: string | null;
-  /** The PC's answer to the last launch with a screen. A new object each time. */
-  placeResult: PlaceResultInfo | null;
+  /** The PC's answers to launches with a screen, oldest first, the last 24. */
+  placeResults: PlaceResultEntry[];
 };
+
+export const MAX_PLACE_RESULTS = 24;
+
+/** `seq` grows with every answer, so a reader can tell which ones it has already handled. */
+export type PlaceResultEntry = { seq: number; info: PlaceResultInfo };
 
 export const INITIAL_CONTROLS_STATE: ControlsState = {
   enabled: null,
@@ -63,7 +68,7 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
   screensIdentifyResult: null,
   runningResult: null,
   runningError: null,
-  placeResult: null
+  placeResults: []
 };
 
 /** What a PC said about open apps belongs to that connection: forget it when it ends. */
@@ -144,7 +149,12 @@ export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage):
   }
   if (msg.type === 'place.result') {
     const result = parsePlaceResult(msg.payload);
-    return result ? { ...state, placeResult: result } : state;
+    if (!result) return state;
+    const seq = (state.placeResults[state.placeResults.length - 1]?.seq ?? 0) + 1;
+    return {
+      ...state,
+      placeResults: [...state.placeResults, { seq, info: result }].slice(-MAX_PLACE_RESULTS)
+    };
   }
   if (msg.type === 'running.result') {
     const result = parseRunningResult(msg.payload);
