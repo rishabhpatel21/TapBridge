@@ -1,7 +1,22 @@
 import React, { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming
+} from 'react-native-reanimated';
+import { FadeLift } from './FadeLift';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import {
+  EASE_OUT,
+  ITEM_IN_MS,
+  ITEM_LIFT_PX,
+  REFLOW_MS,
+  itemStaggerDelay,
+  motionDuration
+} from '../theme/motion';
 import {
   GridMetrics,
   gridHeight,
@@ -11,7 +26,6 @@ import {
   slotPosition
 } from '../services/gridLayout';
 
-const SETTLE_MS = 180;
 const DRAG_START_HOLD_MS = 150;
 const DRAG_SCALE = 1.06;
 
@@ -23,6 +37,8 @@ type CellProps = {
   metrics: GridMetrics;
   editing: boolean;
   dragging: boolean;
+  /** Wait before this tile fades in; only the first tiles of a first load wait. */
+  introDelay: number;
   onDragStart: (id: string) => void;
   onDragMove: (id: string, centerX: number, centerY: number) => void;
   onDragEnd: (id: string) => void;
@@ -35,11 +51,13 @@ const GridCell = ({
   metrics,
   editing,
   dragging,
+  introDelay,
   onDragStart,
   onDragMove,
   onDragEnd,
   children
 }: CellProps) => {
+  const reduceMotion = useReducedMotion();
   const start = slotPosition(index, metrics);
   const x = useSharedValue(start.x);
   const y = useSharedValue(start.y);
@@ -50,9 +68,14 @@ const GridCell = ({
   useEffect(() => {
     if (dragging) return;
     const target = slotPosition(index, metrics);
-    x.value = withTiming(target.x, { duration: SETTLE_MS });
-    y.value = withTiming(target.y, { duration: SETTLE_MS });
-  }, [index, metrics, dragging, x, y]);
+    // Add, remove, move, rotation and split screen all land here: the tile slides to its new slot.
+    const config = {
+      duration: motionDuration(REFLOW_MS, reduceMotion),
+      easing: Easing.bezier(...EASE_OUT)
+    };
+    x.value = withTiming(target.x, config);
+    y.value = withTiming(target.y, config);
+  }, [index, metrics, dragging, reduceMotion, x, y]);
 
   const pan = usePanGesture({
     enabled: editing,
@@ -88,7 +111,14 @@ const GridCell = ({
           style
         ]}
       >
-        {children}
+        <FadeLift
+          style={{ flex: 1 }}
+          delayMs={introDelay}
+          durationMs={ITEM_IN_MS}
+          lift={ITEM_LIFT_PX}
+        >
+          {children}
+        </FadeLift>
       </Animated.View>
     </GestureDetector>
   );
@@ -118,6 +148,12 @@ export function ReorderableGrid<T extends GridItem>({
   const orderRef = useRef(order);
   orderRef.current = order;
   const metrics = React.useMemo(() => gridMetrics(width, columns), [width, columns]);
+  const reduceMotion = useReducedMotion();
+  // Tiles of the first load come in one after the other; tiles added later just fade in.
+  const firstLoad = useRef(true);
+  useEffect(() => {
+    if (width > 0 && order.length > 0) firstLoad.current = false;
+  }, [width, order.length]);
 
   useEffect(() => {
     if (draggingId === null) setOrder(items);
@@ -158,6 +194,7 @@ export function ReorderableGrid<T extends GridItem>({
               metrics={metrics}
               editing={editing}
               dragging={draggingId === item.id}
+              introDelay={firstLoad.current ? itemStaggerDelay(index, reduceMotion) : 0}
               onDragStart={setDraggingId}
               onDragMove={handleDragMove}
               onDragEnd={handleDragEnd}

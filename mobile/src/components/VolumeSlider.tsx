@@ -1,5 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { CONTROL_MS, motionDuration, thumbScaleFor } from '../theme/motion';
 import { useTheme } from '../theme/ThemeContext';
 import { neuInsetEdge, neuShade } from '../theme/shadow';
 import {
@@ -142,6 +145,16 @@ export const VolumeSlider = ({
     [disabled, mixer]
   );
 
+  const reduceMotion = useReducedMotion();
+  const thumbScale = useSharedValue(1);
+  const dragging = dragLevel !== null;
+  useEffect(() => {
+    thumbScale.value = withTiming(thumbScaleFor(dragging), {
+      duration: motionDuration(CONTROL_MS, reduceMotion)
+    });
+  }, [dragging, reduceMotion, thumbScale]);
+  const thumbStyle = useAnimatedStyle(() => ({ transform: [{ scale: thumbScale.value }] }));
+
   const shown = dragLevel ?? value;
   const ratio = Math.min(1, Math.max(0, shown / max));
 
@@ -165,7 +178,9 @@ export const VolumeSlider = ({
           { width: `${ratio * 100}%` }
         ]}
       />
-      {mixer ? null : <View style={[styles.knob, { left: `${ratio * 100}%` }]} />}
+      {mixer ? null : (
+        <Animated.View style={[styles.knob, { left: `${ratio * 100}%` }, thumbStyle]} />
+      )}
     </View>
   );
 
@@ -192,11 +207,12 @@ export const VolumeSlider = ({
       {mixer ? (
         <View style={styles.mixerBody}>
           {track}
-          <View
+          <Animated.View
             style={[
               styles.mixerKnob,
               tone === 'muted' && styles.mixerMuted,
-              { left: `${ratio * 100}%` }
+              { left: `${ratio * 100}%` },
+              thumbStyle
             ]}
           />
         </View>

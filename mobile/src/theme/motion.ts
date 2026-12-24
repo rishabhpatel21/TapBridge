@@ -65,3 +65,74 @@ export const shakeOffsets = (reduceMotion: boolean): number[] => {
   swings.push(0);
   return swings;
 };
+
+/** Connection dot. */
+export const DOT_FADE_MS = 300;
+export const DOT_PULSE_MS = 1200;
+export const DOT_PULSE_SCALE_TO = 1.6;
+export const DOT_PULSE_OPACITY_TO = 0.35;
+
+export type DotMode = 'pulse' | 'solid' | 'lost';
+export type DotStatus = 'connected' | 'connecting' | 'disconnected' | 'error';
+
+/** Connecting pulses, connected is solid, anything that lost the PC fades to the danger colour. */
+export const dotModeFor = (status: DotStatus): DotMode =>
+  status === 'connecting' ? 'pulse' : status === 'connected' ? 'solid' : 'lost';
+
+/** LIVE and REC marks blink slowly; one blink is a fade out and back in. */
+export const BLINK_MS = 1600;
+export const BLINK_OPACITY_MIN = 0.35;
+
+/** The active pill of a tab bar or switch slides to the new option; its label colour fades. */
+export const TAB_SWITCH_MS = 220;
+
+/** Tiles and rows that come in one after the other on first load. */
+export const ITEM_STAGGER_MS = 30;
+export const ITEM_STAGGER_CAP = 12;
+export const ITEM_IN_MS = 220;
+export const ITEM_LIFT_PX = 10;
+
+/**
+ * Delay of tile `index` when a grid first shows. 30 ms each, and the 12th tile and every one
+ * after it share the same delay, so a long list is on screen in about 360 ms. 0 under reduced
+ * motion.
+ */
+export const itemStaggerDelay = (index: number, reduceMotion: boolean): number => {
+  if (reduceMotion || !Number.isFinite(index) || index < 0) return 0;
+  return Math.min(Math.floor(index), ITEM_STAGGER_CAP - 1) * ITEM_STAGGER_MS;
+};
+
+/** A tile re-flows to a new slot (add, remove, move, rotation, split screen). */
+export const REFLOW_MS = 220;
+
+/** Controls and OBS. */
+export const CONTROL_MS = 160;
+export const THUMB_SCALE_DRAG = 1.25;
+export const NOTICE_IN_MS = 200;
+export const NOTICE_LIFT_PX = 14;
+
+/** Lists, empty and error states, banners. */
+export const LIST_IN_MS = 200;
+export const LIST_LIFT_PX = 12;
+
+/** Stack screen changes: a slide between Connection and Launcher, a fade through in pairing. */
+export const SCREEN_SLIDE_MS = 280;
+export const SCREEN_FADE_MS = 280;
+
+/** Centred dialogs on tablets scale in from here. */
+export const DIALOG_SCALE_FROM = 0.92;
+
+/** Where a value between 0 and 1 sits for a toggle that is on or off. */
+export const toggleTarget = (on: boolean): 0 | 1 => (on ? 1 : 0);
+
+/** The thumb of a slider grows while a finger holds it. */
+export const thumbScaleFor = (dragging: boolean): number => (dragging ? THUMB_SCALE_DRAG : 1);
+
+/** Tablets show a sheet as a centred dialog that scales in; phones slide it up from the bottom. */
+export const modalPresentation = (
+  variant: 'sheet' | 'center',
+  tablet: boolean
+): 'sheet' | 'center' => (tablet ? 'center' : variant);
+
+/** 1 while a player is playing (the pause glyph shows), 0 while it is paused (the play glyph). */
+export const playPauseProgress = (showsPause: boolean): 0 | 1 => toggleTarget(showsPause);

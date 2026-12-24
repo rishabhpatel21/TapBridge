@@ -27,9 +27,13 @@ import { spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { neuShade } from '../theme/shadow';
 import { Ionicons } from '@expo/vector-icons';
+import { LottieMoment } from './LottieMoment';
 import { buildWebsiteIcon } from '../utils/website';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 import { scaled } from '../services/tileScale';
+
+/** The tick or cross drawn inside the result badge, in dp. */
+const RESULT_ART_PX = 22;
 
 const TILE_RADIUS = 14; // px
 const ICON_SIZE_PX = 24;
@@ -162,10 +166,17 @@ export const LauncherTile = ({
           accessibilityLabel={feedback === 'accepted' ? 'Launched' : 'Launch failed'}
           accessibilityLiveRegion="polite"
         >
-          <Ionicons
-            name={feedback === 'accepted' ? 'checkmark' : 'close'}
-            size={14}
-            color={feedback === 'accepted' ? colors.onAccent : colors.onDanger}
+          <LottieMoment
+            name={feedback === 'accepted' ? 'launch-success' : 'launch-failure'}
+            size={RESULT_ART_PX}
+            tints={{ accent: colors.onAccent, danger: colors.onDanger }}
+            fallback={
+              <Ionicons
+                name={feedback === 'accepted' ? 'checkmark' : 'close'}
+                size={14}
+                color={feedback === 'accepted' ? colors.onAccent : colors.onDanger}
+              />
+            }
           />
         </Animated.View>
       ) : null}

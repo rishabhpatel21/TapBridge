@@ -10,6 +10,11 @@ import { AddEditModal } from '../components/AddEditModal';
 import { AppPickerModal } from '../components/AppPickerModal';
 import { SkeletonGrid } from '../components/SkeletonGrid';
 import { StateView } from '../components/StateView';
+import Animated from 'react-native-reanimated';
+import { SlideBanner } from '../components/SlideBanner';
+import { StatusDot } from '../components/StatusDot';
+import { TabLabel } from '../components/TabLabel';
+import { useSlidingPill } from '../hooks/useSlidingPill';
 import { formatRelativeTime } from '../services/relativeTime';
 import { ControlsPanel, type ControlsRequest } from '../components/ControlsPanel';
 import type { ControlsSection } from '../components/SectionSwitch';
@@ -60,6 +65,9 @@ const AUTO_ADD_APPS = true;
 const defaultAutoIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5ff' };
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Launcher'>;
+
+/** Key of the Controls tab in the sliding pill; group ids never start with this. */
+const CONTROLS_TAB_KEY = '\u0000controls';
 
 const LauncherScreen = ({ navigation }: Props) => {
   const {
@@ -447,12 +455,6 @@ const LauncherScreen = ({ navigation }: Props) => {
     setShowModal(true);
   };
 
-  const statusDotColor =
-    status === 'connected'
-      ? colors.success
-      : status === 'connecting'
-        ? colors.warning
-        : colors.danger;
   const connectionLabel =
     connectionPhase === 'authenticated'
       ? 'authenticated'
@@ -466,6 +468,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     isRevoked || loading ? null : status === 'connecting' ? (
       <StateView
         icon="radio-outline"
+        art="empty-no-pc"
         title="Looking for your PC"
         busy
         body="Make sure TapBridge is open on your PC and both devices are on the same Wi-Fi."
@@ -480,6 +483,7 @@ const LauncherScreen = ({ navigation }: Props) => {
     ) : status === 'error' ? (
       <StateView
         icon="alert"
+        art="empty-offline"
         tone="danger"
         title="Connection lost"
         body={`We could not reach ${pcLabel}. Last seen ${formatRelativeTime(activePc?.lastConnectedAt)}.`}
@@ -488,6 +492,10 @@ const LauncherScreen = ({ navigation }: Props) => {
         secondary={{ label: 'Use another PC', onPress: () => navigation.replace('Connection') }}
       />
     ) : null;
+
+  const { onTabLayout, pillStyle } = useSlidingPill(
+    controlsOpen ? CONTROLS_TAB_KEY : activeCategory
+  );
 
   const topControls = searchOpen ? (
     <View style={[styles.searchField, landscape && styles.inHeader]}>
@@ -510,6 +518,7 @@ const LauncherScreen = ({ navigation }: Props) => {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.tabsContent}
       >
+        <Animated.View pointerEvents="none" style={[styles.tabPill, pillStyle]} />
         {groups.map(({ id, name: label }) => {
           const active = !controlsOpen && id === activeCategory;
           return (
@@ -520,21 +529,37 @@ const LauncherScreen = ({ navigation }: Props) => {
                 setControlsOpen(false);
                 setActiveCategory(id);
               }}
-              style={[styles.tab, active && styles.tabActive]}
+              style={styles.tab}
+              onLayout={onTabLayout(id)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
             >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+              <TabLabel
+                active={active}
+                inactiveColor={colors.textSecondary}
+                activeColor={colors.onAccent}
+                style={styles.tabText}
+              >
+                {label}
+              </TabLabel>
             </Pressable>
           );
         })}
         <Pressable
           onPress={openControls}
-          style={[styles.tab, controlsOpen && styles.tabActive]}
+          style={styles.tab}
+          onLayout={onTabLayout(CONTROLS_TAB_KEY)}
           accessibilityRole="tab"
           accessibilityState={{ selected: controlsOpen }}
         >
-          <Text style={[styles.tabText, controlsOpen && styles.tabTextActive]}>Controls</Text>
+          <TabLabel
+            active={controlsOpen}
+            inactiveColor={colors.textSecondary}
+            activeColor={colors.onAccent}
+            style={styles.tabText}
+          >
+            Controls
+          </TabLabel>
         </Pressable>
       </ScrollView>
       <Pressable
@@ -575,7 +600,7 @@ const LauncherScreen = ({ navigation }: Props) => {
             obsBadge.visible && landscape && styles.pcPillLandscapeWithBadge
           ]}
         >
-          <View style={[styles.pcDot, { backgroundColor: statusDotColor }]} />
+          <StatusDot status={status} />
           <View style={styles.pcText}>
             <Text style={styles.pcName} numberOfLines={1}>
               {activePc ? activePc.pcName : ip ? `Connected to ${ip}` : 'No PC selected'}
@@ -608,40 +633,42 @@ const LauncherScreen = ({ navigation }: Props) => {
         </Pressable>
       </View>
 
-      {isRevoked ? (
-        <View
-          style={[
-            styles.disconnectedBanner,
-            { borderColor: colors.danger, backgroundColor: 'rgba(255, 107, 107, 0.14)' }
-          ]}
-        >
-          <Text style={styles.disconnectedText}>
-            Access revoked by PC owner. Pair this device again to reconnect.
-          </Text>
-          <Text style={styles.disconnectedLink} onPress={() => navigation.replace('Connection')}>
-            Pair again
-          </Text>
-        </View>
-      ) : status !== 'connected' ? (
-        <View style={styles.disconnectedBanner}>
-          <Text style={styles.disconnectedText}>
-            {status === 'connecting'
-              ? 'Authenticating with PC...'
-              : 'You are offline. Showing last saved apps.'}
-          </Text>
-          <Text style={styles.disconnectedLink} onPress={connect}>
-            Reconnect
-          </Text>
-        </View>
-      ) : null}
+      <SlideBanner visible={isRevoked || status !== 'connected'}>
+        {isRevoked ? (
+          <View
+            style={[
+              styles.disconnectedBanner,
+              { borderColor: colors.danger, backgroundColor: 'rgba(255, 107, 107, 0.14)' }
+            ]}
+          >
+            <Text style={styles.disconnectedText}>
+              Access revoked by PC owner. Pair this device again to reconnect.
+            </Text>
+            <Text style={styles.disconnectedLink} onPress={() => navigation.replace('Connection')}>
+              Pair again
+            </Text>
+          </View>
+        ) : status !== 'connected' ? (
+          <View style={styles.disconnectedBanner}>
+            <Text style={styles.disconnectedText}>
+              {status === 'connecting'
+                ? 'Authenticating with PC...'
+                : 'You are offline. Showing last saved apps.'}
+            </Text>
+            <Text style={styles.disconnectedLink} onPress={connect}>
+              Reconnect
+            </Text>
+          </View>
+        ) : null}
+      </SlideBanner>
 
-      {(actionNotice || lastLaunchStatus?.outcome === 'failed') && (
+      <SlideBanner visible={Boolean(actionNotice) || lastLaunchStatus?.outcome === 'failed'}>
         <View style={[styles.disconnectedBanner, { borderColor: colors.danger }]}>
           <Text style={styles.disconnectedText}>
             {actionNotice ?? lastLaunchStatus?.message ?? 'Launch failed.'}
           </Text>
         </View>
-      )}
+      </SlideBanner>
 
       {stateView ? (
         stateView
@@ -993,15 +1020,16 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       paddingVertical: spacing.xs,
       borderRadius: radius.pill
     },
-    tabActive: {
+    tabPill: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 0,
+      borderRadius: radius.pill,
       backgroundColor: colors.accent
     },
     tabText: {
-      ...typography.label,
-      color: colors.textSecondary
-    },
-    tabTextActive: {
-      color: colors.onAccent
+      ...typography.label
     },
     pcPill: {
       flex: 1,
@@ -1014,11 +1042,6 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       minHeight: 44,
       borderRadius: radius.pill,
       ...neuRaisedStyle(colors)
-    },
-    pcDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4
     },
     pcText: { flex: 1, minWidth: 0 },
     // An inset badge sits in the pill, so the pill gives it room instead of its right padding.

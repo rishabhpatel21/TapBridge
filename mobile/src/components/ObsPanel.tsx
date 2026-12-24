@@ -26,6 +26,9 @@ import {
   type UnavailableIcon
 } from '../services/obsPanel';
 import { NeuView } from './NeuView';
+import { FadeThrough } from './FadeThrough';
+import { LottieMoment } from './LottieMoment';
+import { SlideBanner } from './SlideBanner';
 import { ObsConfirmSheet } from './ObsConfirmSheet';
 import { ObsAudioSheet } from './ObsAudioSheet';
 import { ObsOptionsSheet } from './ObsOptionsSheet';
@@ -100,31 +103,37 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
   const busy = (action: ObsAction) => isPending(ui, action, now);
 
   /** Errors stay at the top, where they always were. */
-  const errorNotice =
-    ui.notice?.kind === 'error' ? (
-      <View
-        style={[styles.notice, styles.noticeError]}
-        accessibilityLiveRegion="polite"
-        accessibilityRole="alert"
-      >
-        <Text style={[styles.noticeText, styles.noticeErrorText]}>{ui.notice.text}</Text>
-      </View>
-    ) : null;
+  const errorNotice = (
+    <SlideBanner visible={ui.notice?.kind === 'error'}>
+      {ui.notice?.kind === 'error' ? (
+        <View
+          style={[styles.notice, styles.noticeError]}
+          accessibilityLiveRegion="polite"
+          accessibilityRole="alert"
+        >
+          <Text style={[styles.noticeText, styles.noticeErrorText]}>{ui.notice.text}</Text>
+        </View>
+      ) : null}
+    </SlideBanner>
+  );
 
   /** Good news sits below the buttons, so it never pushes them down. */
-  const successNotice =
-    ui.notice && ui.notice.kind !== 'error' ? (
-      <View accessibilityLiveRegion="polite">
-        <NeuView radius={radius.pill} style={styles.pill}>
-          <View style={styles.pillBadge}>
-            <Ionicons name="checkmark" size={18} color={colors.onAccent} />
-          </View>
-          <Text style={styles.pillText} numberOfLines={1}>
-            {ui.notice.text}
-          </Text>
-        </NeuView>
-      </View>
-    ) : null;
+  const successNotice = (
+    <SlideBanner visible={Boolean(ui.notice) && ui.notice?.kind !== 'error'}>
+      {ui.notice && ui.notice.kind !== 'error' ? (
+        <View accessibilityLiveRegion="polite">
+          <NeuView radius={radius.pill} style={styles.pill}>
+            <View style={styles.pillBadge}>
+              <Ionicons name="checkmark" size={18} color={colors.onAccent} />
+            </View>
+            <Text style={styles.pillText} numberOfLines={1}>
+              {ui.notice.text}
+            </Text>
+          </NeuView>
+        </View>
+      ) : null}
+    </SlideBanner>
+  );
 
   const unavailableGlyph = (kind: UnavailableIcon) => {
     const color = colors.textSecondary;
@@ -161,7 +170,16 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
           style={[styles.unavailable, landscape && styles.unavailableRow]}
         >
           <NeuView variant="inset" radius={WELL_SIZE / 2} style={styles.well}>
-            {unavailableGlyph(unavailableIcon(view))}
+            {reason === 'not_running' ? (
+              <LottieMoment
+                name="empty-obs"
+                size={OBS_ART_SIZE}
+                tints={{ accent: colors.textSecondary, danger: colors.danger }}
+                fallback={unavailableGlyph(unavailableIcon(view))}
+              />
+            ) : (
+              unavailableGlyph(unavailableIcon(view))
+            )}
           </NeuView>
           <View style={[styles.unavailableText, landscape && styles.unavailableTextRow]}>
             <Text
@@ -258,19 +276,21 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
           accessibilityLabel={props.label}
           accessibilityState={{ selected: props.on, busy: pending, disabled: pending }}
         >
-          <Ionicons
-            name={props.icon}
-            size={28}
-            color={props.filled ? colors.onAccent : colors.danger}
-          />
-          <View style={styles.bigText}>
-            <Text style={[styles.bigTitle, { color: fg }]} numberOfLines={1}>
-              {props.title}
-            </Text>
-            <Text style={[styles.bigSub, { color: subColor }]} numberOfLines={1}>
-              {props.sub}
-            </Text>
-          </View>
+          <FadeThrough contentKey={props.on ? 'on' : 'off'} style={styles.bigInner}>
+            <Ionicons
+              name={props.icon}
+              size={28}
+              color={props.filled ? colors.onAccent : colors.danger}
+            />
+            <View style={styles.bigText}>
+              <Text style={[styles.bigTitle, { color: fg }]} numberOfLines={1}>
+                {props.title}
+              </Text>
+              <Text style={[styles.bigSub, { color: subColor }]} numberOfLines={1}>
+                {props.sub}
+              </Text>
+            </View>
+          </FadeThrough>
         </Pressable>
       </NeuView>
     );
@@ -531,6 +551,7 @@ export const ObsPanel = ({ switcher, landscape }: Props) => {
 };
 
 const WELL_SIZE = 56;
+const OBS_ART_SIZE = 44;
 
 const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
@@ -587,6 +608,7 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
       gap: spacing.sm,
       paddingHorizontal: spacing.md
     },
+    bigInner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     bigText: { flex: 1, gap: 2 },
     bigTitle: { ...typography.subtitle },
     bigSub: { ...typography.caption },

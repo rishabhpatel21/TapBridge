@@ -20,7 +20,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 import { useReducedMotion } from '../hooks/useReducedMotion';
-import { EASE_IN, EASE_OUT, ENTER_MS, EXIT_MS, motionDuration } from '../theme/motion';
+import {
+  DIALOG_SCALE_FROM,
+  EASE_IN,
+  EASE_OUT,
+  ENTER_MS,
+  EXIT_MS,
+  modalPresentation,
+  motionDuration
+} from '../theme/motion';
 
 export type AnimatedModalVariant = 'sheet' | 'center';
 
@@ -53,7 +61,7 @@ const CENTER_MAX_WIDTH_TABLET = 820;
 export const AnimatedModal = ({
   visible,
   onClose,
-  variant,
+  variant: requested,
   children,
   backdropColor = BACKDROP_DEFAULT,
   closeLabel = 'Close'
@@ -62,6 +70,9 @@ export const AnimatedModal = ({
   const { colors } = useTheme();
   const { tablet } = useScreenLayout();
   const insets = useSafeAreaInsets();
+  // On tablets a sheet is a centred dialog that scales in instead of rising from the bottom.
+  const variant = modalPresentation(requested, tablet);
+  const tabletSheet = tablet && requested === 'sheet';
   const reduceMotion = useReducedMotion();
   const progress = useSharedValue(0);
   const [mounted, setMounted] = useState(visible);
@@ -90,7 +101,15 @@ export const AnimatedModal = ({
   }));
   const centerStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
-    transform: [{ scale: interpolate(progress.value, [0, 1], [CENTER_SCALE_FROM, 1]) }]
+    transform: [
+      {
+        scale: interpolate(
+          progress.value,
+          [0, 1],
+          [tabletSheet ? DIALOG_SCALE_FROM : CENTER_SCALE_FROM, 1]
+        )
+      }
+    ]
   }));
   const contentStyle = variant === 'sheet' ? sheetStyle : centerStyle;
 
@@ -124,10 +143,11 @@ export const AnimatedModal = ({
             variant === 'sheet' ? styles.sheet : styles.center,
             // Tablets keep centred dialogs from stretching across a wide window.
             tablet && variant === 'center' && styles.centerTablet,
+            tabletSheet && styles.tabletSheetWidth,
             contentStyle
           ]}
         >
-          <View style={styles.body}>{children}</View>
+          <View style={[styles.body, tabletSheet && styles.tabletSheetBody]}>{children}</View>
           {variant === 'sheet' ? (
             // Fills the gesture bar or button bar area so the sheet reaches the screen edge.
             <View style={{ height: insets.bottom, backgroundColor: colors.panel }} />
@@ -147,5 +167,8 @@ const styles = StyleSheet.create({
   center: { maxHeight: '100%' },
   centerTablet: { width: '100%', maxWidth: CENTER_MAX_WIDTH_TABLET, alignSelf: 'center' },
   body: { flexShrink: 1 },
+  // A sheet shown as a dialog needs its bottom corners rounded too.
+  tabletSheetWidth: { maxWidth: SHEET_MAX_WIDTH },
+  tabletSheetBody: { borderRadius: 28, overflow: 'hidden' },
   centerLayout: { justifyContent: 'center', padding: CENTER_PADDING_PX }
 });

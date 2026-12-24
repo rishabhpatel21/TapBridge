@@ -2,6 +2,9 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
+import { FadeLift } from './FadeLift';
+import { LottieMoment } from './LottieMoment';
+import type { LottieName } from '../theme/lottie';
 import { IndeterminateBar } from './IndeterminateBar';
 import { useLogoEntrance } from '../hooks/useMotionStyles';
 import { useTheme } from '../theme/ThemeContext';
@@ -9,12 +12,16 @@ import { radius, spacing } from '../theme/spacing';
 import { typography } from '../theme/typography';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 
+const ART_SIZE = 84;
+
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 type Action = { label: string; onPress: () => void };
 
 type Props = {
   icon: IconName;
+  /** A small animation drawn in the disc; the icon shows when Lottie is not available. */
+  art?: LottieName;
   tone?: 'neutral' | 'danger';
   title: string;
   body: string;
@@ -28,6 +35,7 @@ type Props = {
 // Full-screen message used for searching, lost and failed connections.
 export const StateView = ({
   icon,
+  art,
   tone = 'neutral',
   title,
   body,
@@ -43,7 +51,7 @@ export const StateView = ({
   const { landscape, tablet, columnMaxWidth } = useScreenLayout();
 
   return (
-    <View
+    <FadeLift
       style={[
         styles.wrap,
         landscape && styles.wrapLandscape,
@@ -59,7 +67,18 @@ export const StateView = ({
             entrance
           ]}
         >
-          <Ionicons name={icon} size={44} color={danger ? colors.danger : colors.accent} />
+          {art ? (
+            <LottieMoment
+              name={art}
+              size={ART_SIZE}
+              tints={{ accent: colors.accent, danger: colors.danger }}
+              fallback={
+                <Ionicons name={icon} size={44} color={danger ? colors.danger : colors.accent} />
+              }
+            />
+          ) : (
+            <Ionicons name={icon} size={44} color={danger ? colors.danger : colors.accent} />
+          )}
         </Animated.View>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.body}>{body}</Text>
@@ -86,7 +105,7 @@ export const StateView = ({
           </Pressable>
         ) : null}
       </View>
-    </View>
+    </FadeLift>
   );
 };
 

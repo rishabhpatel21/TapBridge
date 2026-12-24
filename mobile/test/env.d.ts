@@ -56,7 +56,11 @@ declare module 'node:crypto' {
 declare var __dirname: string;
 
 declare module 'node:fs' {
-  const fs: { readFileSync(path: string, encoding: 'utf8'): string };
+  const fs: {
+    readFileSync(path: string, encoding: 'utf8'): string;
+    readdirSync(path: string): string[];
+    statSync(path: string): { size: number };
+  };
   export default fs;
 }
 

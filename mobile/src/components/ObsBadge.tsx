@@ -7,6 +7,7 @@ import { fontFamily } from '../theme/typography';
 import { BADGE_TICK_MS, badgeInfo, badgeLabel, hasBadge } from '../services/obsBadge';
 import type { ObsState } from '../services/obsState';
 import { useAppActive } from '../hooks/useAppActive';
+import { BlinkMark } from './BlinkMark';
 
 const BADGE_WIDTH = 104;
 const BADGE_HEIGHT = 44;
@@ -58,7 +59,7 @@ export const ObsBadge = ({ state, receivedAt, onPress }: Props) => {
     >
       {info.live !== null ? (
         <View style={styles.row}>
-          <View style={[styles.dot, { backgroundColor: colors.danger }]} />
+          <BlinkMark style={[styles.dot, { backgroundColor: colors.danger }]} />
           <Text style={[styles.text, { color: colors.danger }]} numberOfLines={1}>
             {info.live}
           </Text>
@@ -66,7 +67,7 @@ export const ObsBadge = ({ state, receivedAt, onPress }: Props) => {
       ) : null}
       {info.rec !== null ? (
         <View style={styles.row}>
-          <View style={[styles.square, { backgroundColor: colors.danger }]} />
+          <BlinkMark style={[styles.square, { backgroundColor: colors.danger }]} />
           <Text style={[styles.text, { color: colors.textPrimary }]} numberOfLines={1}>
             {info.rec}
           </Text>
