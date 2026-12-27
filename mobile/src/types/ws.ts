@@ -128,6 +128,8 @@ export type MediaPlayer = {
   app: string;
   title: string;
   artist: string;
+  /** Album title, or '' (an older PC does not send it). */
+  album?: string;
   state: MediaPlayState;
   /** Seconds into the track, or null when unknown. */
   positionSec: number | null;
