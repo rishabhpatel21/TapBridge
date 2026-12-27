@@ -75,6 +75,7 @@ import {
   isMediaCommand,
   isValidPlayerId
 } from './mediaSessions';
+import { createMediaPushHub } from './mediaPush';
 import { AuthMiddleware } from './authMiddleware';
 import { parseClientMessage } from './protocol';
 import { findRunningAppIds, type ProcessLister } from './runningApps';
@@ -512,6 +513,16 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
     createMediaControl({
       onFailure: (failure) => logger.warn('media', 'Media command failed', failure)
     });
+
+  // Pushes music changes to phones that subscribed; it reads the players only while one is.
+  const mediaPush = createMediaPushHub<WebSocket>({
+    list: () => mediaControl.list(),
+    isEnabled: () => isActionEnabled('media.play_pause', systemActionsConfig),
+    send: (socket, players) => {
+      if (socket.readyState !== WebSocket.OPEN || !authMiddleware.isAuthenticated(socket)) return;
+      sendMessage(socket, { type: 'media.players', payload: { players, push: true } });
+    }
+  });
 
   const windowPlacement =
     options.windowPlacement ??
@@ -1248,6 +1259,19 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
         return;
       }
 
+      if (message.type === 'media.subscribe' || message.type === 'media.unsubscribe') {
+        if (message.type === 'media.unsubscribe') {
+          mediaPush.unsubscribe(socket);
+          return;
+        }
+        if (!isActionEnabled('media.play_pause', systemActionsConfig)) {
+          sendError(socket, 'This action is turned off on the PC', 'action_disabled');
+          return;
+        }
+        mediaPush.subscribe(socket);
+        return;
+      }
+
       if (
         message.type === 'media.list' ||
         message.type === 'media.control' ||
@@ -1280,7 +1304,13 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
           sendError(socket, listed.message, listed.code);
           return;
         }
-        sendMessage(socket, { type: 'media.players', payload: { players: listed.value } });
+        // Tell the other subscribed phones at once, and keep covers out of this phone's reply
+        // when it is subscribed and already holds them.
+        mediaPush.offer(listed.value, socket);
+        sendMessage(socket, {
+          type: 'media.players',
+          payload: { players: mediaPush.prepareReply(socket, listed.value), push: true }
+        });
         return;
       }
 
@@ -1410,6 +1440,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
 
     socket.on('close', () => {
       obsVolumeQueues.get(socket)?.dispose();
+      mediaPush.unsubscribe(socket);
       pairingManager.handleSocketClosed(socket);
       const oldCtx = authMiddleware.getContext(socket);
       authMiddleware.unregisterConnection(socket);
@@ -1713,6 +1744,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       pairingManager.dispose();
       obsController.close();
       windowPlacement.dispose();
+      mediaPush.dispose();
       mediaControl.dispose?.();
       activityStore.flush();
       if (refreshTimer) {

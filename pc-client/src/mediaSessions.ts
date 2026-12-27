@@ -25,6 +25,11 @@ export type MediaPlayer = {
   durationSec: number | null;
   /** Small cover image as an https URL or a data: image, or '' when there is none. */
   artwork: string;
+  /**
+   * Set only on a push: a short id of the cover. When `artwork` is '' and this is set, the phone
+   * already holds that cover from an earlier message and keeps showing it.
+   */
+  artworkId?: string;
 };
 
 export type MediaResult<T> =
