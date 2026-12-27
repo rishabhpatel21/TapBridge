@@ -14,6 +14,7 @@ const player = (overrides: Partial<MediaPlayer> = {}): MediaPlayer => ({
   app: 'Spotify',
   title: 'Song',
   artist: 'Artist',
+  album: 'Album',
   state: 'playing',
   positionSec: 5,
   durationSec: 200,

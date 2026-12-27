@@ -19,6 +19,7 @@ const player = (overrides: Partial<MediaPlayer> = {}): MediaPlayer => ({
   app: 'Spotify',
   title: 'Song',
   artist: 'Artist',
+  album: 'Album',
   state: 'playing',
   positionSec: 10,
   durationSec: 200,
@@ -59,6 +60,7 @@ test('playersChanged sees track, state, cover, length and list changes', () => {
   const before = [player()];
   assert.equal(playersChanged(before, [player({ title: 'Other' })], 0), true);
   assert.equal(playersChanged(before, [player({ artist: 'Other' })], 0), true);
+  assert.equal(playersChanged(before, [player({ album: 'Other' })], 0), true);
   assert.equal(playersChanged(before, [player({ state: 'paused' })], 0), true);
   assert.equal(playersChanged(before, [player({ artwork: COVER_B })], 0), true);
   assert.equal(playersChanged(before, [player({ durationSec: 201 })], 0), true);

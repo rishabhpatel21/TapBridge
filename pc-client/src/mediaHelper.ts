@@ -97,6 +97,7 @@ function Read-Players {
         app = ''
         title = $props.Title
         artist = $props.Artist
+        album = $props.AlbumTitle
         state = $state
         positionSec = $pos
         durationSec = $dur

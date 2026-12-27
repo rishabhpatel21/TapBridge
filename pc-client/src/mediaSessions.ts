@@ -18,6 +18,8 @@ export type MediaPlayer = {
   app: string;
   title: string;
   artist: string;
+  /** Album title, or '' when the player does not report one. */
+  album: string;
   state: MediaPlayState;
   /** Seconds into the track, or null when the player does not report it. */
   positionSec: number | null;
@@ -124,6 +126,7 @@ export const normalizePlayers = (rows: unknown): MediaPlayer[] => {
       app: clip(entry.app) || friendlyAppName(entry.id),
       title: clip(entry.title),
       artist: clip(entry.artist),
+      album: clip(entry.album),
       state: toState(entry.state),
       positionSec: toSeconds(entry.positionSec, entry.positionUs),
       durationSec: toSeconds(entry.durationSec, entry.lengthUs),
@@ -171,17 +174,19 @@ const darwinListScript = (): string[] => {
     'set st to (player state as string)',
     'set ttl to ""',
     'set who to ""',
+    'set alb to ""',
     'set pos to 0',
     'set dur to 0',
     'set cover to ""',
     'if st is not "stopped" then',
     'set ttl to name of current track',
     'set who to artist of current track',
+    'set alb to album of current track',
     'set pos to round (player position)',
     `set dur to round (${durationExpr})`,
     ...coverLines,
     'end if',
-    `set out to out & "${id}" & tab & "${app}" & tab & ttl & tab & who & tab & st & tab & pos & tab & dur & tab & cover & linefeed`,
+    `set out to out & "${id}" & tab & "${app}" & tab & ttl & tab & who & tab & st & tab & pos & tab & dur & tab & cover & tab & alb & linefeed`,
     'end try',
     'end tell',
     'end if'
@@ -209,19 +214,20 @@ const DARWIN_CONTROL_VERBS: Readonly<Record<MediaCommand, string>> = {
 
 const asScriptArgs = (lines: string[]): string[] => lines.flatMap((line) => ['-e', line]);
 
-/** Rows are tab separated: id, app, title, artist, state, position, duration, artwork. */
+/** Rows are tab separated: id, app, title, artist, state, position, duration, artwork, album. */
 export const parseDarwinOutput = (output: string): MediaPlayer[] => {
   const rows: unknown[] = [];
   for (const line of output.split(/\r?\n/)) {
     const fields = line.split(FIELD_SEPARATOR);
     // A title holding a tab or line break splits into the wrong number of fields; drop that row.
-    if (fields.length !== 8 || !(fields[0] in DARWIN_PLAYERS)) continue;
-    const [id, app, title, artist, state, position, duration, artwork] = fields;
+    if (fields.length !== 9 || !(fields[0] in DARWIN_PLAYERS)) continue;
+    const [id, app, title, artist, state, position, duration, artwork, album] = fields;
     rows.push({
       id,
       app,
       title,
       artist,
+      album,
       state,
       positionSec: position,
       durationSec: duration,
@@ -239,7 +245,7 @@ export const buildListCommand = (platform: NodeJS.Platform): MediaCommandSpec | 
         '--all-players',
         'metadata',
         '--format',
-        '{"id":"{{playerName}}","app":"{{playerName}}","title":"{{markup_escape(title)}}","artist":"{{markup_escape(artist)}}","state":"{{status}}","positionUs":"{{position}}","lengthUs":"{{mpris:length}}","art":"{{mpris:artUrl}}"}'
+        '{"id":"{{playerName}}","app":"{{playerName}}","title":"{{markup_escape(title)}}","artist":"{{markup_escape(artist)}}","album":"{{markup_escape(album)}}","state":"{{status}}","positionUs":"{{position}}","lengthUs":"{{mpris:length}}","art":"{{mpris:artUrl}}"}'
       ]
     };
   }
