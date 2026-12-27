@@ -69,6 +69,9 @@ type ConnectionContextValue = {
   sendSystemAction: (action: SystemAction) => boolean;
   setVolumeLevel: (level: number) => boolean;
   requestMediaPlayers: () => boolean;
+  /** Ask the PC to push music changes; call only when `controls.mediaPush` is true. */
+  subscribeMedia: () => boolean;
+  unsubscribeMedia: () => boolean;
   controlMediaPlayer: (playerId: string, command: MediaCommand) => boolean;
   seekMediaPlayer: (playerId: string, positionSec: number) => boolean;
   /** 'poll' refreshes an answered state and is never held back. */
@@ -410,6 +413,9 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
 
   const requestMediaPlayers = useCallback(() => send({ type: 'media.list' }), [send]);
 
+  const subscribeMedia = useCallback(() => send({ type: 'media.subscribe' }), [send]);
+  const unsubscribeMedia = useCallback(() => send({ type: 'media.unsubscribe' }), [send]);
+
   const controlMediaPlayer = useCallback(
     (playerId: string, command: MediaCommand) =>
       send({ type: 'media.control', payload: { playerId, command } }),
@@ -609,6 +615,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       sendSystemAction,
       setVolumeLevel,
       requestMediaPlayers,
+      subscribeMedia,
+      unsubscribeMedia,
       controlMediaPlayer,
       seekMediaPlayer,
       requestObsState,
@@ -652,6 +660,8 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       sendSystemAction,
       setVolumeLevel,
       requestMediaPlayers,
+      subscribeMedia,
+      unsubscribeMedia,
       controlMediaPlayer,
       seekMediaPlayer,
       requestObsState,

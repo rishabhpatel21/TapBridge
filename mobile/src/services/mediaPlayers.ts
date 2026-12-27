@@ -7,6 +7,7 @@ const MAX_DURATION_SEC = 24 * 60 * 60;
 const MAX_ARTWORK_LENGTH = 200_000;
 const MAX_ARTWORK_URL_LENGTH = 400;
 const DATA_IMAGE_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const ARTWORK_ID_PATTERN = /^[0-9a-f]{16}$/;
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const MS_PER_SECOND = 1000;
@@ -49,11 +50,43 @@ export const parsePlayers = (value: unknown): MediaPlayer[] => {
         : 'unknown',
       positionSec: seconds(row.positionSec),
       durationSec: seconds(row.durationSec),
-      artwork: cleanArtwork(row.artwork)
+      artwork: cleanArtwork(row.artwork),
+      ...(typeof row.artworkId === 'string' && ARTWORK_ID_PATTERN.test(row.artworkId)
+        ? { artworkId: row.artworkId }
+        : {})
     });
     if (players.length >= MAX_PLAYERS) break;
   }
   return players;
+};
+
+/** Covers the phone holds, by player id, so a push that leaves the image out can reuse it. */
+export type ArtworkCache = Record<string, { id: string; artwork: string }>;
+
+/**
+ * Fills in the cover of players whose PC left it out because it was sent before. A row with an
+ * image refreshes the cache; a row with an id the cache does not hold stays without a cover (the
+ * next full list repairs it); a row with neither drops the entry. Players that left are forgotten.
+ */
+export const resolveArtwork = (
+  players: readonly MediaPlayer[],
+  cache: ArtworkCache
+): { players: MediaPlayer[]; cache: ArtworkCache } => {
+  const next: ArtworkCache = {};
+  const resolved = players.map((player) => {
+    const { artworkId, ...rest } = player;
+    if (rest.artwork) {
+      if (artworkId) next[player.id] = { id: artworkId, artwork: rest.artwork };
+      return rest;
+    }
+    const held = artworkId ? cache[player.id] : undefined;
+    if (held && held.id === artworkId) {
+      next[player.id] = held;
+      return { ...rest, artwork: held.artwork };
+    }
+    return rest;
+  });
+  return { players: resolved, cache: next };
 };
 
 /** The player the main button controls: the one playing, else the first. */
