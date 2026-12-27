@@ -32,6 +32,10 @@ import { ControlsSection, SectionSwitch } from './SectionSwitch';
 import { VolumeSlider } from './VolumeSlider';
 import { NeuView } from './NeuView';
 import { MediaProgress } from './MediaProgress';
+import { LyricsView } from './LyricsView';
+import { ToggleSwitch } from './ToggleSwitch';
+import { useLyrics, useLyricsEnabled } from '../hooks/useLyrics';
+import { trackForLyrics } from '../services/lyrics';
 import { PlayPauseMorph } from './PlayPauseMorph';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 
@@ -152,6 +156,13 @@ export const ControlsPanel = ({
   const main =
     (allSelected ? null : players.find((player) => player.id === selectedId)) ??
     currentPlayer(shownPlayers);
+  // Lyrics are looked up only for the song playing now, while this tab is open and the switch is on.
+  const [lyricsOn, setLyricsOn] = useLyricsEnabled();
+  const lyricsTrack =
+    lyricsOn && mediaOn && status === 'connected' && section === 'media' && main
+      ? trackForLyrics(main)
+      : null;
+  const lyrics = useLyrics(lyricsTrack);
   const mainCommand = (command: 'previous' | 'next' | 'play_pause') => () => {
     if (allSelected && command === 'play_pause') {
       setGuess(
@@ -220,6 +231,24 @@ export const ControlsPanel = ({
           player={main}
           onSeek={(positionSec) => seekMediaPlayer(main.id, positionSec)}
         />
+      ) : null}
+      {main && lyricsTrack && lyrics ? <LyricsView player={main} lines={lyrics} /> : null}
+      {main ? (
+        <Pressable
+          style={styles.lyricsRow}
+          onPress={() => setLyricsOn(!lyricsOn)}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: lyricsOn }}
+          accessibilityLabel="Synced lyrics"
+        >
+          <View style={styles.lyricsText}>
+            <Text style={styles.lyricsLabel}>Synced lyrics</Text>
+            <Text style={styles.lyricsNote}>
+              {lyricsOn ? 'Looks up the playing song on lrclib.net' : 'Off'}
+            </Text>
+          </View>
+          <ToggleSwitch on={lyricsOn} />
+        </Pressable>
       ) : null}
       <View style={styles.mediaRow}>
         {transportButton('play-skip-back', 'previous', 'Previous track')}
@@ -412,6 +441,10 @@ const createStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     stateLabel: { ...typography.caption, color: colors.accentStrong, letterSpacing: 1 },
     title: { ...typography.label, fontSize: 18, color: colors.textPrimary },
     artist: { ...typography.caption, color: colors.textSecondary },
+    lyricsRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    lyricsText: { flex: 1, gap: 2 },
+    lyricsLabel: { ...typography.label, color: colors.textPrimary },
+    lyricsNote: { ...typography.caption, color: colors.textSecondary },
     mediaRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 20 },
     roundButton: {
       width: TRANSPORT_SIZE,
