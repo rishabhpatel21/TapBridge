@@ -25,11 +25,7 @@ export const artworkIdOf = (artwork: string): string =>
     ? crypto.createHash('sha256').update(artwork).digest('hex').slice(0, ARTWORK_ID_LENGTH)
     : '';
 
-const samePosition = (
-  previous: MediaPlayer,
-  next: MediaPlayer,
-  elapsedMs: number
-): boolean => {
+const samePosition = (previous: MediaPlayer, next: MediaPlayer, elapsedMs: number): boolean => {
   if (previous.positionSec === null || next.positionSec === null) {
     return previous.positionSec === next.positionSec;
   }

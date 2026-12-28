@@ -52,7 +52,10 @@ test('playersChanged sees a seek, either way', () => {
 
 test('a paused player does not drift, so any move is a change', () => {
   const before = [player({ state: 'paused', positionSec: 10 })];
-  assert.equal(playersChanged(before, [player({ state: 'paused', positionSec: 10 })], 60_000), false);
+  assert.equal(
+    playersChanged(before, [player({ state: 'paused', positionSec: 10 })], 60_000),
+    false
+  );
   assert.equal(playersChanged(before, [player({ state: 'paused', positionSec: 20 })], 1000), true);
 });
 
