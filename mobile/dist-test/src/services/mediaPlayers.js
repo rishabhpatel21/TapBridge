@@ -47,6 +47,7 @@ const parsePlayers = (value) => {
             app: text(row.app) || 'Player',
             title: text(row.title),
             artist: text(row.artist),
+            ...(text(row.album) ? { album: text(row.album) } : {}),
             state: STATES.includes(row.state)
                 ? row.state
                 : 'unknown',

@@ -202,3 +202,11 @@ const COVER_ID = '0123456789abcdef';
     strict_1.default.equal(state.mediaPush, false);
     strict_1.default.equal(state.players?.[0].artwork, COVER);
 });
+(0, node_test_1.default)('parsePlayers keeps an album when the PC sends one and omits it otherwise', () => {
+    const [withAlbum, without] = (0, mediaPlayers_1.parsePlayers)([
+        { id: 'a', album: 'The Album' },
+        { id: 'b', album: 5 }
+    ]);
+    strict_1.default.equal(withAlbum.album, 'The Album');
+    strict_1.default.equal('album' in without, false);
+});

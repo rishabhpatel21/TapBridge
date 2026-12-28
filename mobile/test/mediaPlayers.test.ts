@@ -238,3 +238,12 @@ test('an older PC that sends no push flag leaves the phone polling', () => {
   assert.equal(state.mediaPush, false);
   assert.equal(state.players?.[0].artwork, COVER);
 });
+
+test('parsePlayers keeps an album when the PC sends one and omits it otherwise', () => {
+  const [withAlbum, without] = parsePlayers([
+    { id: 'a', album: 'The Album' },
+    { id: 'b', album: 5 }
+  ]);
+  assert.equal(withAlbum.album, 'The Album');
+  assert.equal('album' in without, false);
+});

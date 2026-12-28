@@ -45,6 +45,7 @@ export const parsePlayers = (value: unknown): MediaPlayer[] => {
       app: text(row.app) || 'Player',
       title: text(row.title),
       artist: text(row.artist),
+      ...(text(row.album) ? { album: text(row.album) } : {}),
       state: STATES.includes(row.state as MediaPlayState)
         ? (row.state as MediaPlayState)
         : 'unknown',

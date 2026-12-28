@@ -38,6 +38,7 @@ const samePlayer = (previous: MediaPlayer, next: MediaPlayer, elapsedMs: number)
   previous.app === next.app &&
   previous.title === next.title &&
   previous.artist === next.artist &&
+  previous.album === next.album &&
   previous.state === next.state &&
   previous.durationSec === next.durationSec &&
   previous.artwork === next.artwork &&

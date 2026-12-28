@@ -114,6 +114,22 @@ test('JSON from the Windows script parses as an array or a single object', () =>
   assert.deepEqual(parsePlayersJson('  '), []);
 });
 
+test('an album is kept, clipped and defaults to empty', () => {
+  const [withAlbum, without] = normalizePlayers([
+    { ...SPOTIFY, album: '  The   Album ' },
+    { ...CHROME, id: 'other.exe' }
+  ]);
+  assert.equal(withAlbum.album, 'The Album');
+  assert.equal(without.album, '');
+  assert.equal(normalizePlayers([{ ...SPOTIFY, album: 'x'.repeat(500) }])[0].album.length, 120);
+  assert.equal(normalizePlayers([{ ...SPOTIFY, album: 42 }])[0].album, '');
+});
+
+test('playerctl asks for the album', () => {
+  const spec = buildListCommand('linux');
+  assert.ok(spec?.args.some((arg) => arg.includes('{{markup_escape(album)}}')));
+});
+
 test('playerctl lines parse one player each and skip junk lines', () => {
   const out = `${JSON.stringify({ id: 'spotify', title: 'T', artist: 'A', state: 'Playing' })}\n{bad\n`;
   const players = parsePlayerLines(out);
@@ -369,11 +385,12 @@ test('macOS output rows become players and bad rows are dropped', () => {
       'playing',
       '42.5',
       '200',
-      'https://i.scdn.co/image/a'
+      'https://i.scdn.co/image/a',
+      'The Album'
     ].join('\t'),
-    ['music', 'Music', 'Other', 'Artist', 'paused', '3', '180', ''].join('\t'),
+    ['music', 'Music', 'Other', 'Artist', 'paused', '3', '180', '', ''].join('\t'),
     'not a row',
-    ['rogue', 'Rogue', 'x', 'y', 'playing', '1', '2', ''].join('\t')
+    ['rogue', 'Rogue', 'x', 'y', 'playing', '1', '2', '', ''].join('\t')
   ].join('\n');
   const players = parseDarwinOutput(output);
   assert.deepEqual(
@@ -384,6 +401,8 @@ test('macOS output rows become players and bad rows are dropped', () => {
     ]
   );
   assert.equal(players[0].artwork, 'https://i.scdn.co/image/a');
+  assert.equal(players[0].album, 'The Album');
+  assert.equal(players[1].album, '');
   assert.deepEqual(parseDarwinOutput(''), []);
 });
 
