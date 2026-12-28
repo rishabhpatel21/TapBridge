@@ -199,10 +199,7 @@ test('resolveArtwork does not reuse a cover held under a different id', () => {
 });
 
 test('resolveArtwork forgets covers of players that left or lost their cover', () => {
-  const held = resolveArtwork(
-    [player({ id: 'a', artwork: COVER, artworkId: COVER_ID })],
-    {}
-  ).cache;
+  const held = resolveArtwork([player({ id: 'a', artwork: COVER, artworkId: COVER_ID })], {}).cache;
   assert.deepEqual(resolveArtwork([], held).cache, {});
   assert.deepEqual(resolveArtwork([player({ id: 'a', artwork: '' })], held).cache, {});
 });
