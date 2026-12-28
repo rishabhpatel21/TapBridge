@@ -139,3 +139,66 @@ const player = (over) => ({
     strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(10, 200, 0), null);
     strict_1.default.equal((0, mediaPlayers_1.seekTargetSeconds)(NaN, 200, 300), null);
 });
+const COVER = 'data:image/png;base64,AAAA';
+const COVER_ID = '0123456789abcdef';
+(0, node_test_1.default)('parsePlayers keeps a well-formed cover id and drops a malformed one', () => {
+    const [good, bad, none] = (0, mediaPlayers_1.parsePlayers)([
+        { id: 'a', artworkId: COVER_ID },
+        { id: 'b', artworkId: 'not-an-id' },
+        { id: 'c' }
+    ]);
+    strict_1.default.equal(good.artworkId, COVER_ID);
+    strict_1.default.equal('artworkId' in bad, false);
+    strict_1.default.equal('artworkId' in none, false);
+});
+(0, node_test_1.default)('resolveArtwork stores a shipped cover and reuses it when the PC leaves it out', () => {
+    const first = (0, mediaPlayers_1.resolveArtwork)([player({ artwork: COVER, artworkId: COVER_ID })], {});
+    strict_1.default.equal(first.players[0].artwork, COVER);
+    strict_1.default.equal('artworkId' in first.players[0], false);
+    const second = (0, mediaPlayers_1.resolveArtwork)([player({ artwork: '', artworkId: COVER_ID })], first.cache);
+    strict_1.default.equal(second.players[0].artwork, COVER);
+    strict_1.default.deepEqual(second.cache, first.cache);
+});
+(0, node_test_1.default)('resolveArtwork does not reuse a cover held under a different id', () => {
+    const held = (0, mediaPlayers_1.resolveArtwork)([player({ artwork: COVER, artworkId: COVER_ID })], {}).cache;
+    const other = (0, mediaPlayers_1.resolveArtwork)([player({ artwork: '', artworkId: 'fedcba9876543210' })], held);
+    strict_1.default.equal(other.players[0].artwork, '');
+    strict_1.default.deepEqual(other.cache, {});
+});
+(0, node_test_1.default)('resolveArtwork forgets covers of players that left or lost their cover', () => {
+    const held = (0, mediaPlayers_1.resolveArtwork)([player({ id: 'a', artwork: COVER, artworkId: COVER_ID })], {}).cache;
+    strict_1.default.deepEqual((0, mediaPlayers_1.resolveArtwork)([], held).cache, {});
+    strict_1.default.deepEqual((0, mediaPlayers_1.resolveArtwork)([player({ id: 'a', artwork: '' })], held).cache, {});
+});
+(0, node_test_1.default)('resolveArtwork leaves a plain polled list, with full covers and no ids, as it is', () => {
+    const polled = (0, mediaPlayers_1.resolveArtwork)([player({ artwork: COVER })], {});
+    strict_1.default.equal(polled.players[0].artwork, COVER);
+    strict_1.default.deepEqual(polled.cache, {});
+});
+(0, node_test_1.default)('a pushed media.players list fills the cover from the last one and marks the PC as pushing', () => {
+    const full = (0, controlsState_1.reduceControlsMessage)(controlsState_1.INITIAL_CONTROLS_STATE, {
+        type: 'media.players',
+        payload: {
+            push: true,
+            players: [player({ state: 'playing', artwork: COVER, artworkId: COVER_ID })]
+        }
+    });
+    strict_1.default.equal(full.mediaPush, true);
+    const light = (0, controlsState_1.reduceControlsMessage)(full, {
+        type: 'media.players',
+        payload: {
+            push: true,
+            players: [player({ state: 'paused', artwork: '', artworkId: COVER_ID })]
+        }
+    });
+    strict_1.default.equal(light.players?.[0].state, 'paused');
+    strict_1.default.equal(light.players?.[0].artwork, COVER);
+});
+(0, node_test_1.default)('an older PC that sends no push flag leaves the phone polling', () => {
+    const state = (0, controlsState_1.reduceControlsMessage)(controlsState_1.INITIAL_CONTROLS_STATE, {
+        type: 'media.players',
+        payload: { players: [player({ artwork: COVER })] }
+    });
+    strict_1.default.equal(state.mediaPush, false);
+    strict_1.default.equal(state.players?.[0].artwork, COVER);
+});

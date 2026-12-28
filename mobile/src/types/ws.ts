@@ -135,6 +135,11 @@ export type MediaPlayer = {
   durationSec: number | null;
   /** https URL or small data: image, or '' when there is no cover. */
   artwork: string;
+  /**
+   * Set on a pushed list: a short id of the cover. An empty `artwork` with an id means the PC
+   * already sent that cover and the phone keeps showing the one it holds.
+   */
+  artworkId?: string;
 };
 
 export type MediaCommand = 'play_pause' | 'play' | 'pause' | 'next' | 'previous';
@@ -142,6 +147,10 @@ export type MediaCommand = 'play_pause' | 'play' | 'pause' | 'next' | 'previous'
 export type MediaListMessage = {
   type: 'media.list';
 };
+
+/** Ask the PC to push music changes. Only sent when the PC said it can (`push` on its list). */
+export type MediaSubscribeMessage = { type: 'media.subscribe' };
+export type MediaUnsubscribeMessage = { type: 'media.unsubscribe' };
 
 export type MediaControlMessage = {
   type: 'media.control';
@@ -219,6 +228,8 @@ export type ClientMessage =
   | MediaListMessage
   | MediaControlMessage
   | MediaSeekMessage
+  | MediaSubscribeMessage
+  | MediaUnsubscribeMessage
   | ObsStateMessage
   | ObsActionMessage
   | ObsVolumeMessage
@@ -322,7 +333,7 @@ export type ServerMessage =
   | { type: 'place.result'; payload: PlaceResult }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
-  | { type: 'media.players'; payload: { players: MediaPlayer[] } }
+  | { type: 'media.players'; payload: { players: MediaPlayer[]; push?: boolean } }
   | { type: 'obs.result'; payload: { action: ObsAction; ok: true } }
   | { type: 'obs.state'; payload: ObsState }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }

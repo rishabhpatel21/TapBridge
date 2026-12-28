@@ -220,6 +220,14 @@ export const parseClientMessage = (
     return { ok: true, message: { type: 'media.list' } };
   }
 
+  if (type === 'media.subscribe') {
+    return { ok: true, message: { type: 'media.subscribe' } };
+  }
+
+  if (type === 'media.unsubscribe') {
+    return { ok: true, message: { type: 'media.unsubscribe' } };
+  }
+
   if (type === 'media.control') {
     if (
       !isObject(value.payload) ||

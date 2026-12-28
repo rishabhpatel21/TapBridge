@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.allPlayersCommands = exports.progressRatio = exports.formatClock = exports.seekTargetSeconds = exports.interpolatePosition = exports.describeTrack = exports.withTogglePlayPause = exports.nextCommandFor = exports.playPauseIcon = exports.currentPlayer = exports.parsePlayers = exports.cleanArtwork = exports.ALL_PLAYERS_ID = void 0;
+exports.allPlayersCommands = exports.progressRatio = exports.formatClock = exports.seekTargetSeconds = exports.interpolatePosition = exports.describeTrack = exports.withTogglePlayPause = exports.nextCommandFor = exports.playPauseIcon = exports.currentPlayer = exports.resolveArtwork = exports.parsePlayers = exports.cleanArtwork = exports.ALL_PLAYERS_ID = void 0;
 const STATES = ['playing', 'paused', 'stopped', 'unknown'];
 const MAX_TEXT_LENGTH = 120;
 const MAX_PLAYERS = 12;
@@ -8,6 +8,7 @@ const MAX_DURATION_SEC = 24 * 60 * 60;
 const MAX_ARTWORK_LENGTH = 200_000;
 const MAX_ARTWORK_URL_LENGTH = 400;
 const DATA_IMAGE_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const ARTWORK_ID_PATTERN = /^[0-9a-f]{16}$/;
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const MS_PER_SECOND = 1000;
@@ -51,7 +52,10 @@ const parsePlayers = (value) => {
                 : 'unknown',
             positionSec: seconds(row.positionSec),
             durationSec: seconds(row.durationSec),
-            artwork: (0, exports.cleanArtwork)(row.artwork)
+            artwork: (0, exports.cleanArtwork)(row.artwork),
+            ...(typeof row.artworkId === 'string' && ARTWORK_ID_PATTERN.test(row.artworkId)
+                ? { artworkId: row.artworkId }
+                : {})
         });
         if (players.length >= MAX_PLAYERS)
             break;
@@ -59,6 +63,30 @@ const parsePlayers = (value) => {
     return players;
 };
 exports.parsePlayers = parsePlayers;
+/**
+ * Fills in the cover of players whose PC left it out because it was sent before. A row with an
+ * image refreshes the cache; a row with an id the cache does not hold stays without a cover (the
+ * next full list repairs it); a row with neither drops the entry. Players that left are forgotten.
+ */
+const resolveArtwork = (players, cache) => {
+    const next = {};
+    const resolved = players.map((player) => {
+        const { artworkId, ...rest } = player;
+        if (rest.artwork) {
+            if (artworkId)
+                next[player.id] = { id: artworkId, artwork: rest.artwork };
+            return rest;
+        }
+        const held = artworkId ? cache[player.id] : undefined;
+        if (held && held.id === artworkId) {
+            next[player.id] = held;
+            return { ...rest, artwork: held.artwork };
+        }
+        return rest;
+    });
+    return { players: resolved, cache: next };
+};
+exports.resolveArtwork = resolveArtwork;
 /** The player the main button controls: the one playing, else the first. */
 const currentPlayer = (players) => players?.find((player) => player.state === 'playing') ?? players?.[0] ?? null;
 exports.currentPlayer = currentPlayer;

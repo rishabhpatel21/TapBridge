@@ -12,6 +12,8 @@ exports.INITIAL_CONTROLS_STATE = {
     enabled: null,
     volume: null,
     players: null,
+    mediaPush: false,
+    mediaArtwork: {},
     error: null,
     obs: null,
     obsError: null,
@@ -116,7 +118,14 @@ const reduceControlsMessage = (state, msg) => {
         return { ...state, volume: parseReading(msg.payload), error: null };
     }
     if (msg.type === 'media.players') {
-        return { ...state, players: (0, mediaPlayers_1.parsePlayers)(msg.payload.players), error: null };
+        const resolved = (0, mediaPlayers_1.resolveArtwork)((0, mediaPlayers_1.parsePlayers)(msg.payload.players), state.mediaArtwork);
+        return {
+            ...state,
+            players: resolved.players,
+            mediaArtwork: resolved.cache,
+            mediaPush: state.mediaPush || msg.payload.push === true,
+            error: null
+        };
     }
     if (msg.type === 'obs.state') {
         return { ...state, obs: (0, obsState_1.parseObsState)(msg.payload), obsError: null, obsErrorInfo: null };

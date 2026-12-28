@@ -129,6 +129,8 @@ export type ClientMessage =
   | { type: 'media.list' }
   | { type: 'media.control'; payload: { playerId: string; command: MediaCommand } }
   | { type: 'media.seek'; payload: { playerId: string; positionSec: number } }
+  | { type: 'media.subscribe' }
+  | { type: 'media.unsubscribe' }
   | { type: 'obs.state'; payload?: { retry: true } }
   | { type: 'obs.action'; payload: { action: ObsAction; target?: string } }
   | { type: 'obs.volume'; payload: { input: string; db: number } };
@@ -244,7 +246,7 @@ export type ServerMessage =
     }
   | { type: 'system_actions'; payload: { actions: SystemAction[] } }
   | { type: 'volume.level'; payload: { level: number | null; muted: boolean | null } }
-  | { type: 'media.players'; payload: { players: MediaPlayer[] } }
+  | { type: 'media.players'; payload: { players: MediaPlayer[]; push?: true } }
   | { type: 'obs.result'; payload: { action: ObsAction; ok: true } }
   | { type: 'obs.state'; payload: ObsState }
   | { type: 'app_icons'; payload: { icons: { id: string; dataUri: string }[] } }

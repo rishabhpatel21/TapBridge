@@ -3,6 +3,7 @@ import test from 'node:test';
 import { INITIAL_CONTROLS_STATE, reduceControlsMessage } from '../src/services/controlsState';
 import {
   allPlayersCommands,
+  resolveArtwork,
   withTogglePlayPause,
   cleanArtwork,
   currentPlayer,
@@ -165,4 +166,75 @@ test('no seek target without a bar width, a length, or a real tap', () => {
   assert.equal(seekTargetSeconds(10, 200, null), null);
   assert.equal(seekTargetSeconds(10, 200, 0), null);
   assert.equal(seekTargetSeconds(NaN, 200, 300), null);
+});
+
+const COVER = 'data:image/png;base64,AAAA';
+const COVER_ID = '0123456789abcdef';
+
+test('parsePlayers keeps a well-formed cover id and drops a malformed one', () => {
+  const [good, bad, none] = parsePlayers([
+    { id: 'a', artworkId: COVER_ID },
+    { id: 'b', artworkId: 'not-an-id' },
+    { id: 'c' }
+  ]);
+  assert.equal(good.artworkId, COVER_ID);
+  assert.equal('artworkId' in bad, false);
+  assert.equal('artworkId' in none, false);
+});
+
+test('resolveArtwork stores a shipped cover and reuses it when the PC leaves it out', () => {
+  const first = resolveArtwork([player({ artwork: COVER, artworkId: COVER_ID })], {});
+  assert.equal(first.players[0].artwork, COVER);
+  assert.equal('artworkId' in first.players[0], false);
+  const second = resolveArtwork([player({ artwork: '', artworkId: COVER_ID })], first.cache);
+  assert.equal(second.players[0].artwork, COVER);
+  assert.deepEqual(second.cache, first.cache);
+});
+
+test('resolveArtwork does not reuse a cover held under a different id', () => {
+  const held = resolveArtwork([player({ artwork: COVER, artworkId: COVER_ID })], {}).cache;
+  const other = resolveArtwork([player({ artwork: '', artworkId: 'fedcba9876543210' })], held);
+  assert.equal(other.players[0].artwork, '');
+  assert.deepEqual(other.cache, {});
+});
+
+test('resolveArtwork forgets covers of players that left or lost their cover', () => {
+  const held = resolveArtwork([player({ id: 'a', artwork: COVER, artworkId: COVER_ID })], {}).cache;
+  assert.deepEqual(resolveArtwork([], held).cache, {});
+  assert.deepEqual(resolveArtwork([player({ id: 'a', artwork: '' })], held).cache, {});
+});
+
+test('resolveArtwork leaves a plain polled list, with full covers and no ids, as it is', () => {
+  const polled = resolveArtwork([player({ artwork: COVER })], {});
+  assert.equal(polled.players[0].artwork, COVER);
+  assert.deepEqual(polled.cache, {});
+});
+
+test('a pushed media.players list fills the cover from the last one and marks the PC as pushing', () => {
+  const full = reduceControlsMessage(INITIAL_CONTROLS_STATE, {
+    type: 'media.players',
+    payload: {
+      push: true,
+      players: [player({ state: 'playing', artwork: COVER, artworkId: COVER_ID })]
+    }
+  });
+  assert.equal(full.mediaPush, true);
+  const light = reduceControlsMessage(full, {
+    type: 'media.players',
+    payload: {
+      push: true,
+      players: [player({ state: 'paused', artwork: '', artworkId: COVER_ID })]
+    }
+  });
+  assert.equal(light.players?.[0].state, 'paused');
+  assert.equal(light.players?.[0].artwork, COVER);
+});
+
+test('an older PC that sends no push flag leaves the phone polling', () => {
+  const state = reduceControlsMessage(INITIAL_CONTROLS_STATE, {
+    type: 'media.players',
+    payload: { players: [player({ artwork: COVER })] }
+  });
+  assert.equal(state.mediaPush, false);
+  assert.equal(state.players?.[0].artwork, COVER);
 });

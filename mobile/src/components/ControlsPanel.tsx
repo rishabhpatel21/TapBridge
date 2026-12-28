@@ -42,6 +42,8 @@ export type ControlsRequest = { section: ControlsSection; nonce: number };
 
 const LANDSCAPE_MIN_WIDTH = 640;
 const MEDIA_POLL_INTERVAL_MS = 3000;
+/** While the PC pushes changes the poll is only a safety net against a missed message. */
+const MEDIA_PUSH_HEARTBEAT_MS = 15_000;
 
 const GROUP_OFF_COPY: Record<ControlGroup, string> = {
   media: 'Media controls are turned off on this PC.',
@@ -77,6 +79,8 @@ export const ControlsPanel = ({
     controls,
     requestControls,
     requestMediaPlayers,
+    subscribeMedia,
+    unsubscribeMedia,
     controlMediaPlayer,
     seekMediaPlayer,
     sendSystemAction,
@@ -105,11 +109,25 @@ export const ControlsPanel = ({
 
   const mediaOn = isGroupEnabled(controls.enabled, 'media');
 
+  const pushOn = controls.mediaPush;
+  // A PC that can push gets a subscription while the Media tab is open; one that cannot (an
+  // older PC app) is polled every few seconds as before.
+  useEffect(() => {
+    if (status !== 'connected' || !mediaOn || section !== 'media' || !pushOn) return undefined;
+    subscribeMedia();
+    return () => {
+      unsubscribeMedia();
+    };
+  }, [status, mediaOn, section, pushOn, subscribeMedia, unsubscribeMedia]);
+
   useEffect(() => {
     if (status !== 'connected' || !mediaOn || section !== 'media') return undefined;
-    const timer = setInterval(requestMediaPlayers, MEDIA_POLL_INTERVAL_MS);
+    const timer = setInterval(
+      requestMediaPlayers,
+      pushOn ? MEDIA_PUSH_HEARTBEAT_MS : MEDIA_POLL_INTERVAL_MS
+    );
     return () => clearInterval(timer);
-  }, [status, mediaOn, section, requestMediaPlayers]);
+  }, [status, mediaOn, section, pushOn, requestMediaPlayers]);
   const volumeOn = isGroupEnabled(controls.enabled, 'volume');
   const powerOn = isGroupEnabled(controls.enabled, 'power');
   const level = controls.volume?.level ?? null;

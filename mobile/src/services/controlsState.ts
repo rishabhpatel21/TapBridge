@@ -1,7 +1,7 @@
 import type { ServerMessage } from '../types/ws';
 import { SystemAction, parseEnabledActions } from './systemActions';
 import type { MediaPlayer } from '../types/ws';
-import { parsePlayers } from './mediaPlayers';
+import { ArtworkCache, parsePlayers, resolveArtwork } from './mediaPlayers';
 import type { RunningApp, RunningResult, Screen, ScreensIdentifyResult } from '../types/ws';
 import {
   RunningManage,
@@ -22,6 +22,10 @@ export type ControlsState = {
   volume: VolumeReading | null;
   /** Players the PC reports, or null until it has answered (or when it cannot report). */
   players: MediaPlayer[] | null;
+  /** True once the PC said it can push music changes. An older PC never does. */
+  mediaPush: boolean;
+  /** Covers already received, so a push without the image can reuse it. */
+  mediaArtwork: ArtworkCache;
   /** Last control-related error from the PC, shown as a short notice. */
   error: string | null;
   /** OBS on the PC, or null until the PC has answered. */
@@ -57,6 +61,8 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
   enabled: null,
   volume: null,
   players: null,
+  mediaPush: false,
+  mediaArtwork: {},
   error: null,
   obs: null,
   obsError: null,
@@ -170,7 +176,14 @@ export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage):
     return { ...state, volume: parseReading(msg.payload), error: null };
   }
   if (msg.type === 'media.players') {
-    return { ...state, players: parsePlayers(msg.payload.players), error: null };
+    const resolved = resolveArtwork(parsePlayers(msg.payload.players), state.mediaArtwork);
+    return {
+      ...state,
+      players: resolved.players,
+      mediaArtwork: resolved.cache,
+      mediaPush: state.mediaPush || msg.payload.push === true,
+      error: null
+    };
   }
   if (msg.type === 'obs.state') {
     return { ...state, obs: parseObsState(msg.payload), obsError: null, obsErrorInfo: null };
