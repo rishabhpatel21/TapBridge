@@ -27,9 +27,7 @@ export type LyricsTrack = {
 };
 
 export type LyricsResult =
-  | { kind: 'found'; lines: LyricLine[] }
-  | { kind: 'none' }
-  | { kind: 'failed' };
+  { kind: 'found'; lines: LyricLine[] } | { kind: 'none' } | { kind: 'failed' };
 
 /** Browsers play video titles, not songs: they are never looked up. */
 const BROWSER_APP = /^(chrome|chromium|edge|msedge|firefox|brave|opera|vivaldi|arc|safari|zen)\b/i;

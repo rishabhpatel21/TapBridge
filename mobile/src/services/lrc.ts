@@ -67,7 +67,10 @@ export const parseLrc = (input: unknown): LyricLine[] => {
 };
 
 /** Index of the line being sung at `positionSec`, or -1 before the first line. */
-export const currentLineIndex = (lines: readonly LyricLine[], positionSec: number | null): number => {
+export const currentLineIndex = (
+  lines: readonly LyricLine[],
+  positionSec: number | null
+): number => {
   if (positionSec === null || !Number.isFinite(positionSec) || lines.length === 0) return -1;
   let low = 0;
   let high = lines.length - 1;

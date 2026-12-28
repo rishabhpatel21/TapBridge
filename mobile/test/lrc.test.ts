@@ -71,10 +71,14 @@ test('parseLrc handles Windows line endings and keeps equal times in their order
 
 test('parseLrc is bounded: oversized input, too many lines, long lines, odd types', () => {
   assert.deepEqual(parseLrc('x'.repeat(MAX_LRC_CHARS + 1)), []);
-  const many = Array.from({ length: MAX_LYRIC_LINES + 50 }, (_, i) => `[00:${String(i % 60).padStart(2, '0')}.00] l`);
+  const many = Array.from(
+    { length: MAX_LYRIC_LINES + 50 },
+    (_, i) => `[00:${String(i % 60).padStart(2, '0')}.00] l`
+  );
   assert.equal(parseLrc(many.join('\n')).length, MAX_LYRIC_LINES);
   assert.equal(parseLrc(`[00:01.00] ${'w'.repeat(1000)}`)[0].text.length, MAX_LYRIC_LINE_LENGTH);
-  for (const odd of [null, undefined, 42, {}, ['[00:01.00] a']]) assert.deepEqual(parseLrc(odd), []);
+  for (const odd of [null, undefined, 42, {}, ['[00:01.00] a']])
+    assert.deepEqual(parseLrc(odd), []);
 });
 
 test('parseLrc does not trust a malformed tag', () => {
