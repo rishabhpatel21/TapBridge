@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.savedPcsStore = exports.createSavedPcsStore = exports.findSupersededPcs = exports.LEGACY_CONNECTION_STORAGE_KEY = exports.ACTIVE_PC_ID_STORAGE_KEY = exports.SAVED_PCS_STORAGE_KEY = void 0;
+exports.savedPcsStore = exports.createSavedPcsStore = exports.removeSupersededPcs = exports.findSupersededPcs = exports.LEGACY_CONNECTION_STORAGE_KEY = exports.ACTIVE_PC_ID_STORAGE_KEY = exports.SAVED_PCS_STORAGE_KEY = void 0;
 const secureCredentialStore_1 = require("./secureCredentialStore");
 const getDefaultAsyncStorage = () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -60,6 +60,23 @@ const sortPcs = (records) => [...records].sort((a, b) => (b.lastConnectedAt ?? b
  */
 const findSupersededPcs = (saved, paired) => saved.filter((item) => item.pcId !== paired.pcId && item.ip === paired.ip && item.port === paired.port);
 exports.findSupersededPcs = findSupersededPcs;
+/**
+ * Forgets each PC in turn. If one removal fails, the rest are skipped and the
+ * list is reloaded so it shows what was actually removed.
+ */
+const removeSupersededPcs = async (superseded, store = exports.savedPcsStore) => {
+    try {
+        let saved = [];
+        for (const item of superseded) {
+            saved = await store.forgetPc(item.pcId);
+        }
+        return { ok: true, saved };
+    }
+    catch {
+        return { ok: false, saved: await store.loadSavedPcs() };
+    }
+};
+exports.removeSupersededPcs = removeSupersededPcs;
 const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredentialStore_1.secureCredentialStore) => {
     const loadSavedPcs = async () => {
         try {

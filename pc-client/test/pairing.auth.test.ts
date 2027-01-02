@@ -1166,3 +1166,58 @@ test('pairing from a phone with a new fingerprint offers to replace a same-name 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('replacement candidates list the most recently used device first', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-order-'));
+  try {
+    const store = new SecureSecretStore({ dataDir: tmpDir, ephemeral: true });
+    const registry = new DeviceRegistry({ dataDir: tmpDir, secretStore: store, ephemeral: true });
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const created = registry.createDevice({
+        name: 'Pixel 8',
+        platform: 'android',
+        deviceFingerprint: `mob_${i}`
+      });
+      ids.push(created.device.deviceId);
+    }
+    // The fourth entry was used most recently; the rest never connected.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    registry.recordConnection(ids[3]);
+
+    const candidates = registry.findReplacementCandidates({
+      name: 'Pixel 8',
+      platform: 'android',
+      deviceFingerprint: 'mob_new'
+    });
+    assert.equal(candidates.length, 7);
+    assert.equal(candidates[0].deviceId, ids[3]);
+
+    // PairingManager keeps five, and the newest must be among them.
+    const pm = new PairingManager({ registry });
+    const session = pm.startSession({
+      ip: '127.0.0.1',
+      port: 5050,
+      tls: true,
+      pcId: 'pc_test',
+      pcName: 'TestPC',
+      certFingerprint: 'AA:BB',
+      spkiPin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      ttlMs: 30_000
+    });
+    const url = new URL(session.qrPayload!);
+    pm.submitRequest({
+      sessionId: url.searchParams.get('sid')!,
+      challenge: url.searchParams.get('chal')!,
+      protocolVersion: PROTOCOL_VERSION,
+      deviceName: 'Pixel 8',
+      devicePlatform: 'android',
+      deviceFingerprint: 'mob_new'
+    });
+    const offered = pm.getStatus().pendingRequest?.similarDevices ?? [];
+    assert.equal(offered.length, 5);
+    assert.equal(offered[0].deviceId, ids[3]);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -100,6 +100,7 @@ export class DeviceRegistry {
   /**
    * Existing entries that look like the same phone under a new fingerprint:
    * same platform and same name (case-insensitive), different fingerprint.
+   * Most recently used first, so the dialog's default is the phone's last entry.
    * The owner picks whether one of them is replaced.
    */
   findReplacementCandidates(input: {
@@ -116,7 +117,8 @@ export class DeviceRegistry {
           d.name.toLowerCase() === name &&
           d.deviceFingerprint !== fp
       )
-      .map((d) => ({ ...d }));
+      .map((d) => ({ ...d }))
+      .sort((a, b) => (b.lastConnectedAt ?? b.pairedAt) - (a.lastConnectedAt ?? a.pairedAt));
   }
 
   upsertDeviceForPairing(

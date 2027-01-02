@@ -80,6 +80,25 @@ export const findSupersededPcs = (
     (item) => item.pcId !== paired.pcId && item.ip === paired.ip && item.port === paired.port
   );
 
+/**
+ * Forgets each PC in turn. If one removal fails, the rest are skipped and the
+ * list is reloaded so it shows what was actually removed.
+ */
+export const removeSupersededPcs = async (
+  superseded: SavedPcRecord[],
+  store: Pick<ReturnType<typeof createSavedPcsStore>, 'forgetPc' | 'loadSavedPcs'> = savedPcsStore
+): Promise<{ ok: boolean; saved: SavedPcRecord[] }> => {
+  try {
+    let saved: SavedPcRecord[] = [];
+    for (const item of superseded) {
+      saved = await store.forgetPc(item.pcId);
+    }
+    return { ok: true, saved };
+  } catch {
+    return { ok: false, saved: await store.loadSavedPcs() };
+  }
+};
+
 export type LegacyMigrationResult = {
   migrated: boolean;
   legacyHost?: string;

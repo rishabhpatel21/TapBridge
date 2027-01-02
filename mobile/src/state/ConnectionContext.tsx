@@ -11,7 +11,12 @@ import { Alert, Platform } from 'react-native';
 import { StatusVariant } from '../components/StatusPill';
 import { ConnectionPhase, useWebSocketClient } from '../hooks/useWebSocketClient';
 import { PairingHandle, startPairingWithPc } from '../services/pairingService';
-import { LegacyMigrationResult, findSupersededPcs, savedPcsStore } from '../services/savedPcsStore';
+import {
+  LegacyMigrationResult,
+  findSupersededPcs,
+  removeSupersededPcs,
+  savedPcsStore
+} from '../services/savedPcsStore';
 import { getPinningRuntimeSupport } from '../services/secureWebSocket';
 import {
   LaunchOutcome,
@@ -515,11 +520,14 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
             style: 'destructive',
             onPress: () => {
               void (async () => {
-                let next = saved;
-                for (const item of superseded) {
-                  next = await savedPcsStore.forgetPc(item.pcId);
+                const result = await removeSupersededPcs(superseded);
+                setSavedPcs(result.saved);
+                if (!result.ok) {
+                  Alert.alert(
+                    'Cleanup did not finish',
+                    'Some old PC entries could not be removed. You can remove them from the PC list.'
+                  );
                 }
-                setSavedPcs(next);
               })();
             }
           }
