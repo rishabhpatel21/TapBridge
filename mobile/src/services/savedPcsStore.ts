@@ -178,14 +178,18 @@ export const createSavedPcsStore = (
     },
 
     async forgetPc(pcId: string): Promise<SavedPcRecord[]> {
-      // Read first: if the list cannot be read, nothing has been deleted yet.
+      // Change the list first. If it cannot be read or written, nothing else has
+      // been touched, so a failure means the PC is still fully saved.
       const existing = await loadSavedPcsForUpdate();
+      const saved = await persist(existing.filter((item) => item.pcId !== pcId));
+      // Cleanup after the PC is gone: a failure here leaves only an unused secret.
       await credStore.deletePcCredential(pcId);
-      const activeId = await this.getActivePcId();
-      if (activeId === pcId) {
-        await this.setActivePcId(null);
+      try {
+        if ((await this.getActivePcId()) === pcId) await this.setActivePcId(null);
+      } catch {
+        // The caller picks the next active PC.
       }
-      return persist(existing.filter((item) => item.pcId !== pcId));
+      return saved;
     },
 
     async migrateLegacyConnectionStorage(): Promise<LegacyMigrationResult> {

@@ -296,12 +296,14 @@ test('a failed read never lets a change overwrite the saved PCs', async () => {
   const memory = makeMemoryAsyncStorage();
   const writes: string[] = [];
   let failReads = false;
+  let failWrites = false;
   const storage: AsyncStorageBackend = {
     getItem: async (key) => {
       if (failReads) throw new Error('storage unavailable');
       return memory.getItem(key);
     },
     setItem: async (key, value) => {
+      if (failWrites) throw new Error('write failed');
       writes.push(key);
       return memory.setItem(key, value);
     },
@@ -349,7 +351,13 @@ test('a failed read never lets a change overwrite the saved PCs', async () => {
   assert.deepEqual(deleted, [], 'no credential was deleted');
   assert.deepEqual(await store.loadSavedPcs(), [], 'display falls back to an empty list');
 
+  // A failed write also leaves the PC and its credential untouched.
   failReads = false;
+  failWrites = true;
+  assert.equal(await failsWith(() => store.forgetPc('pc-1')), true);
+  assert.deepEqual(deleted, [], 'no credential was deleted after a failed write');
+  failWrites = false;
+
   assert.deepEqual((await store.loadSavedPcs()).map((item) => item.pcId).sort(), ['pc-1', 'pc-2']);
   const afterForget = await store.forgetPc('pc-1');
   assert.deepEqual(
