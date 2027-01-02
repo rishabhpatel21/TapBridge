@@ -16,7 +16,8 @@ contextBridge.exposeInMainWorld('tapbridge', {
   },
   startPairing: (ttlMs) => ipcRenderer.invoke('tapbridge:pairing-start', ttlMs),
   cancelPairing: (sessionId) => ipcRenderer.invoke('tapbridge:pairing-cancel', sessionId),
-  approvePairing: (sessionId) => ipcRenderer.invoke('tapbridge:pairing-approve', sessionId),
+  approvePairing: (sessionId, replaceDeviceId) =>
+    ipcRenderer.invoke('tapbridge:pairing-approve', sessionId, replaceDeviceId),
   rejectPairing: (sessionId) => ipcRenderer.invoke('tapbridge:pairing-reject', sessionId),
   renameDevice: (deviceId, name) => ipcRenderer.invoke('tapbridge:devices-rename', deviceId, name),
   revokeDevice: (deviceId) => ipcRenderer.invoke('tapbridge:devices-revoke', deviceId),

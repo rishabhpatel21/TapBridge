@@ -34,7 +34,18 @@ export type PendingPairingRequest = {
   expiresAt: number;
   remoteIp?: string;
   rePairingStatus?: 'active' | 'revoked';
+  /** Existing entries with the same name and platform but another fingerprint. */
+  similarDevices?: SimilarDevice[];
 };
+
+export type SimilarDevice = {
+  deviceId: string;
+  name: string;
+  lastConnectedAt: number | null;
+  pairedAt: number;
+};
+
+const MAX_SIMILAR_DEVICES = 5;
 
 export type PublicPairingStatus = {
   state: PairingState;
@@ -375,6 +386,21 @@ export class PairingManager {
   ): { ok: true; status: PublicPairingStatus } {
     const cleanFingerprint = sanitizeDisplay(input.deviceFingerprint, 'unknown', 128);
     const existingMatch = this.registry.findByFingerprint(cleanFingerprint);
+    const similarDevices = existingMatch
+      ? []
+      : this.registry
+          .findReplacementCandidates({
+            name: sanitizeDisplay(input.deviceName, 'Mobile Device'),
+            platform: input.devicePlatform,
+            deviceFingerprint: cleanFingerprint
+          })
+          .slice(0, MAX_SIMILAR_DEVICES)
+          .map((d) => ({
+            deviceId: d.deviceId,
+            name: d.name,
+            lastConnectedAt: d.lastConnectedAt,
+            pairedAt: d.pairedAt
+          }));
 
     session.challengeUsed = true;
     session.state = 'pending_approval';
@@ -387,7 +413,8 @@ export class PairingManager {
       requestedAt: Date.now(),
       expiresAt: session.expiresAt,
       remoteIp: input.remoteIp,
-      rePairingStatus: existingMatch ? (existingMatch.revoked ? 'revoked' : 'active') : undefined
+      rePairingStatus: existingMatch ? (existingMatch.revoked ? 'revoked' : 'active') : undefined,
+      similarDevices: similarDevices.length > 0 ? similarDevices : undefined
     };
 
     const status = this.toPublicStatus(session);
@@ -395,7 +422,10 @@ export class PairingManager {
     return { ok: true, status };
   }
 
-  approveSession(sessionId: string):
+  approveSession(
+    sessionId: string,
+    replaceDeviceId?: string
+  ):
     | {
         ok: true;
         device: PairedDeviceRecord;
@@ -420,15 +450,30 @@ export class PairingManager {
       };
     }
 
+    // Only entries offered to the owner for this request can be replaced.
+    if (
+      replaceDeviceId &&
+      !session.pendingRequest.similarDevices?.some((d) => d.deviceId === replaceDeviceId)
+    ) {
+      return {
+        ok: false,
+        code: 'invalid_replace_target',
+        message: 'That device cannot be replaced by this pairing request'
+      };
+    }
+
     this.clearTimer(session);
     session.state = 'approved';
 
-    const { device, credential, replacedPrevious } = this.registry.upsertDeviceForPairing({
-      name: session.pendingRequest.deviceName,
-      platform: session.pendingRequest.devicePlatform,
-      deviceFingerprint: session.pendingRequest.deviceFingerprint,
-      ip: session.pendingRequest.remoteIp
-    });
+    const { device, credential, replacedPrevious } = this.registry.upsertDeviceForPairing(
+      {
+        name: session.pendingRequest.deviceName,
+        platform: session.pendingRequest.devicePlatform,
+        deviceFingerprint: session.pendingRequest.deviceFingerprint,
+        ip: session.pendingRequest.remoteIp
+      },
+      replaceDeviceId
+    );
 
     const socket = session.socket;
     session.socket = undefined;

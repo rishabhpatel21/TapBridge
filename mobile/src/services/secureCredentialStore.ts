@@ -21,6 +21,27 @@ const defaultBackend: SecureStoreBackend = {
 const safeKey = (prefix: string, pcId: string) =>
   `${prefix}_${pcId.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 
+// Cryptographically secure bytes only: expo-crypto, else the platform CSPRNG.
+// Never Math.random, because this ID identifies the phone to the PC.
+const secureRandomBytes = (size: number): Uint8Array => {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const expoCrypto = require('expo-crypto') as {
+      getRandomBytes?: (size: number) => Uint8Array;
+    };
+    if (typeof expoCrypto.getRandomBytes === 'function') return expoCrypto.getRandomBytes(size);
+  } catch {
+    // fall through to the platform CSPRNG
+  }
+  const platform = (
+    globalThis as { crypto?: { getRandomValues?: (array: Uint8Array) => Uint8Array } }
+  ).crypto;
+  if (typeof platform?.getRandomValues === 'function') {
+    return platform.getRandomValues(new Uint8Array(size));
+  }
+  throw new Error('Secure random source is unavailable');
+};
+
 export type StoredPcSecrets = {
   credential: string;
   pinFormat: 'spki-sha256';
@@ -82,45 +103,21 @@ export const createSecureCredentialStore = (backend: SecureStoreBackend = defaul
     }
   },
 
+  /**
+   * Stable per-install ID the PC uses to recognise this phone when it pairs
+   * again. Throws when it cannot be read or saved: a throwaway ID would make
+   * the PC list this phone as a new device on every pairing.
+   */
   async getOrCreateDeviceFingerprint(): Promise<string> {
     const key = 'tapbridge_mobile_fp_v1';
-    try {
-      const existing = await backend.getItemAsync(key);
-      if (existing && existing.length >= 16) return existing;
-    } catch {
-      // fall through
-    }
-    let hex = '';
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const expoCrypto = require('expo-crypto') as {
-        getRandomBytes?: (size: number) => Uint8Array;
-      };
-      if (typeof expoCrypto.getRandomBytes === 'function') {
-        const buf = expoCrypto.getRandomBytes(16);
-        hex = Array.from(buf)
-          .map((b) => b.toString(16).padStart(2, '0'))
-          .join('');
-      }
-    } catch {
-      // fall through
-    }
-    if (!hex) {
-      hex = new Array(16)
-        .fill(0)
-        .map(() =>
-          Math.floor(Math.random() * 256)
-            .toString(16)
-            .padStart(2, '0')
-        )
-        .join('');
-    }
+    const existing = await backend.getItemAsync(key);
+    if (existing && existing.length >= 16) return existing;
+
+    const hex = Array.from(secureRandomBytes(16))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
     const fp = `mob_${hex}`;
-    try {
-      await backend.setItemAsync(key, fp);
-    } catch {
-      // ephemeral fallback if SecureStore unavailable
-    }
+    await backend.setItemAsync(key, fp);
     return fp;
   }
 });

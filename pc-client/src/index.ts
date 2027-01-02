@@ -1492,7 +1492,7 @@ export const createTapBridgeServer = (options: TapBridgeServerOptions = {}) => {
       }
 
       case 'pairing.approve': {
-        const approved = pairingManager.approveSession(req.sessionId);
+        const approved = pairingManager.approveSession(req.sessionId, req.replaceDeviceId);
         if (!approved.ok) {
           return { ok: false, error: approved.message };
         }

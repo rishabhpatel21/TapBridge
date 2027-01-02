@@ -768,6 +768,7 @@ const renderState = (state) => {
       repairNote.style.display = 'none';
       repairNote.textContent = '';
     }
+    renderReplaceChoices(req);
     approvalModal.classList.add('visible');
   } else {
     approvalModal.classList.remove('visible');
@@ -776,6 +777,39 @@ const renderState = (state) => {
     el('btn-reject-pairing').disabled = false;
     el('approve-feedback').textContent = '';
   }
+};
+
+// Offers to replace an existing entry when the phone looks like one already paired.
+// Rebuilt only when the request changes so the owner's selection survives state updates.
+let replaceChoicesFor = null;
+const renderReplaceChoices = (req) => {
+  const wrap = el('approve-replace');
+  const select = el('approve-replace-select');
+  const similar = req.similarDevices || [];
+  if (similar.length === 0) {
+    wrap.style.display = 'none';
+    replaceChoicesFor = null;
+    return;
+  }
+  wrap.style.display = 'block';
+  if (replaceChoicesFor === req.sessionId) return;
+  replaceChoicesFor = req.sessionId;
+  select.textContent = '';
+  const addOption = (value, label) => {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    select.appendChild(opt);
+  };
+  similar.forEach((d) => {
+    const seen = d.lastConnectedAt
+      ? `last connected ${formatTime(d.lastConnectedAt)}`
+      : 'never connected';
+    addOption(d.deviceId, `Replace "${d.name}" (${seen})`);
+  });
+  addOption('', 'Add as a new device');
+  // Phones often share a generic name such as "iPhone", so replacing is a choice, not a default.
+  select.value = '';
 };
 
 // Navigation & Events
@@ -812,7 +846,9 @@ el('btn-approve-pairing').addEventListener('click', async () => {
   approvalBusy = true;
   el('btn-approve-pairing').disabled = true;
   el('btn-reject-pairing').disabled = true;
-  const res = await window.tapbridge.approvePairing(sid);
+  const replaceId =
+    el('approve-replace').style.display === 'none' ? '' : el('approve-replace-select').value;
+  const res = await window.tapbridge.approvePairing(sid, replaceId || undefined);
   if (!res.ok) {
     el('approve-feedback').textContent = res.error || 'Approval failed';
     approvalBusy = false;

@@ -30,6 +30,12 @@ export type PairingSnapshot = {
     expiresAt: number;
     remoteIp?: string;
     rePairingStatus?: 'active' | 'revoked';
+    similarDevices?: Array<{
+      deviceId: string;
+      name: string;
+      lastConnectedAt: number | null;
+      pairedAt: number;
+    }>;
   };
   message?: string;
 };

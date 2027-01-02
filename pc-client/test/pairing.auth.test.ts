@@ -1084,3 +1084,140 @@ test('Pairing with a typed code over wss:// ends in owner approval and a device 
     await server.close();
   }
 });
+
+test('pairing from a phone with a new fingerprint offers to replace a same-name device', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-replace-'));
+  try {
+    const store = new SecureSecretStore({ dataDir: tmpDir, ephemeral: true });
+    const registry = new DeviceRegistry({ dataDir: tmpDir, secretStore: store, ephemeral: true });
+    const pm = new PairingManager({ registry });
+    const old = registry.createDevice({
+      name: 'Pixel 8',
+      platform: 'android',
+      deviceFingerprint: 'mob_old'
+    });
+    const other = registry.createDevice({
+      name: 'Galaxy',
+      platform: 'android',
+      deviceFingerprint: 'mob_other'
+    });
+
+    const request = (fingerprint: string, name = 'pixel 8') => {
+      const session = pm.startSession({
+        ip: '127.0.0.1',
+        port: 5050,
+        tls: true,
+        pcId: 'pc_test',
+        pcName: 'TestPC',
+        certFingerprint: 'AA:BB',
+        spkiPin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+        ttlMs: 30_000
+      });
+      const url = new URL(session.qrPayload!);
+      const res = pm.submitRequest({
+        sessionId: url.searchParams.get('sid')!,
+        challenge: url.searchParams.get('chal')!,
+        protocolVersion: PROTOCOL_VERSION,
+        deviceName: name,
+        devicePlatform: 'android',
+        deviceFingerprint: fingerprint
+      });
+      assert.equal(res.ok, true);
+      return session.sessionId;
+    };
+
+    // Only the same name and platform is offered, never other devices.
+    const sid1 = request('mob_new');
+    const offered = pm.getStatus().pendingRequest?.similarDevices;
+    assert.deepEqual(
+      offered?.map((d) => d.deviceId),
+      [old.device.deviceId]
+    );
+
+    // A device the owner was not offered cannot be replaced.
+    const badTarget = pm.approveSession(sid1, other.device.deviceId);
+    assert.equal(badTarget.ok, false);
+    assert.equal(registry.listDevices().length, 2);
+
+    // Replacing keeps the entry, swaps the fingerprint and issues a new credential.
+    const replaced = pm.approveSession(sid1, old.device.deviceId);
+    assert.equal(replaced.ok, true);
+    if (replaced.ok) {
+      assert.equal(replaced.replacedPrevious, true);
+      assert.equal(replaced.device.deviceId, old.device.deviceId);
+      assert.equal(replaced.device.deviceFingerprint, 'mob_new');
+      assert.equal(replaced.device.credentialVersion, 2);
+    }
+    assert.equal(registry.listDevices().length, 2);
+    assert.equal(registry.findByFingerprint('mob_old'), undefined);
+
+    // Approving without a choice still adds a new device.
+    const sid2 = request('mob_third', 'Galaxy');
+    assert.equal(pm.getStatus().pendingRequest?.similarDevices?.length, 1);
+    const added = pm.approveSession(sid2);
+    assert.equal(added.ok, true);
+    assert.equal(registry.listDevices().length, 3);
+
+    // A known fingerprint reuses its entry and offers nothing else.
+    request('mob_new');
+    assert.equal(pm.getStatus().pendingRequest?.rePairingStatus, 'active');
+    assert.equal(pm.getStatus().pendingRequest?.similarDevices, undefined);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('replacement candidates list the most recently used device first', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tapbridge-order-'));
+  try {
+    const store = new SecureSecretStore({ dataDir: tmpDir, ephemeral: true });
+    const registry = new DeviceRegistry({ dataDir: tmpDir, secretStore: store, ephemeral: true });
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const created = registry.createDevice({
+        name: 'Pixel 8',
+        platform: 'android',
+        deviceFingerprint: `mob_${i}`
+      });
+      ids.push(created.device.deviceId);
+    }
+    // The fourth entry was used most recently; the rest never connected.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    registry.recordConnection(ids[3]);
+
+    const candidates = registry.findReplacementCandidates({
+      name: 'Pixel 8',
+      platform: 'android',
+      deviceFingerprint: 'mob_new'
+    });
+    assert.equal(candidates.length, 7);
+    assert.equal(candidates[0].deviceId, ids[3]);
+
+    // PairingManager keeps five, and the newest must be among them.
+    const pm = new PairingManager({ registry });
+    const session = pm.startSession({
+      ip: '127.0.0.1',
+      port: 5050,
+      tls: true,
+      pcId: 'pc_test',
+      pcName: 'TestPC',
+      certFingerprint: 'AA:BB',
+      spkiPin: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      ttlMs: 30_000
+    });
+    const url = new URL(session.qrPayload!);
+    pm.submitRequest({
+      sessionId: url.searchParams.get('sid')!,
+      challenge: url.searchParams.get('chal')!,
+      protocolVersion: PROTOCOL_VERSION,
+      deviceName: 'Pixel 8',
+      devicePlatform: 'android',
+      deviceFingerprint: 'mob_new'
+    });
+    const offered = pm.getStatus().pendingRequest?.similarDevices ?? [];
+    assert.equal(offered.length, 5);
+    assert.equal(offered[0].deviceId, ids[3]);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
