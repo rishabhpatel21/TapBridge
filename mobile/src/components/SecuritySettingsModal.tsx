@@ -19,7 +19,7 @@ type Props = {
   onClose: () => void;
   onRepair: () => void;
   onRename: (pcId: string, name: string) => Promise<void>;
-  onForget: (pcId: string) => Promise<void>;
+  onForget: (pcId: string) => Promise<boolean>;
 };
 
 export const SecuritySettingsModal = ({
@@ -255,7 +255,9 @@ export const SecuritySettingsModal = ({
                     <Pressable
                       style={styles.dangerSolidBtn}
                       onPress={() => {
-                        void onForget(pc.pcId).then(handleClose);
+                        void onForget(pc.pcId).then((removed) => {
+                          if (removed) handleClose();
+                        });
                       }}
                     >
                       <Text style={styles.dangerSolidText}>Confirm forget</Text>

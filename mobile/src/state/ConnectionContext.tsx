@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState
 } from 'react';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { StatusVariant } from '../components/StatusPill';
 import { ConnectionPhase, useWebSocketClient } from '../hooks/useWebSocketClient';
 import { PairingHandle, startPairingWithPc } from '../services/pairingService';
@@ -60,7 +60,8 @@ type ConnectionContextValue = {
   pairNewPc: (qr: PairingQrPayload, code?: string) => Promise<SavedPcRecord | null>;
   cancelPairing: () => void;
   dismissPairing: () => void;
-  forgetPc: (pcId: string) => Promise<void>;
+  /** Resolves true when the PC was removed, false when the saved list could not be changed. */
+  forgetPc: (pcId: string) => Promise<boolean>;
   renamePc: (pcId: string, pcName: string) => Promise<void>;
   dismissLegacyNotice: () => void;
   send: (message: ClientMessage) => boolean;
@@ -316,7 +317,10 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
           ...(info.verifiedTls ? { lastVerifiedAt: now } : {}),
           credentialVersion: info.credentialVersion
         })
-        .then((updated) => setSavedPcs(updated));
+        .then((updated) => setSavedPcs(updated))
+        .catch(() => {
+          // Connection details are refreshed on the next connect; a failed save is not fatal.
+        });
     },
     []
   );
@@ -555,12 +559,18 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   }, []);
 
   const forgetPc = useCallback(
-    async (pcId: string) => {
+    async (pcId: string): Promise<boolean> => {
+      let next: SavedPcRecord[];
+      try {
+        next = await savedPcsStore.forgetPc(pcId);
+      } catch {
+        Alert.alert('Could not remove PC', 'Saved PCs could not be read. Nothing was removed.');
+        return false;
+      }
       if (activePcId === pcId) {
         wsDisconnect();
         resetAppsState();
       }
-      const next = await savedPcsStore.forgetPc(pcId);
       setSavedPcs(next);
       if (activePcId === pcId) {
         const nextId = next[0]?.pcId ?? null;
@@ -568,6 +578,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
         await savedPcsStore.setActivePcId(nextId);
         setIsRevoked(false);
       }
+      return true;
     },
     [activePcId, wsDisconnect, resetAppsState]
   );
@@ -575,8 +586,12 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
   const renamePc = useCallback(async (pcId: string, pcName: string) => {
     const trimmed = pcName.trim();
     if (!trimmed) return;
-    const next = await savedPcsStore.updateSavedPc(pcId, { pcName: trimmed });
-    setSavedPcs(next);
+    try {
+      const next = await savedPcsStore.updateSavedPc(pcId, { pcName: trimmed });
+      setSavedPcs(next);
+    } catch {
+      Alert.alert('Could not rename PC', 'Saved PCs could not be read. Nothing was changed.');
+    }
   }, []);
 
   const dismissLegacyNotice = useCallback(() => {

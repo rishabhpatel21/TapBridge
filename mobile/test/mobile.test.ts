@@ -292,6 +292,73 @@ test('secureCredentialStore handles v3 SPKI save/read/delete, legacy unpinned de
   });
 });
 
+test('a failed read never lets a change overwrite the saved PCs', async () => {
+  const memory = makeMemoryAsyncStorage();
+  const writes: string[] = [];
+  let failReads = false;
+  const storage: AsyncStorageBackend = {
+    getItem: async (key) => {
+      if (failReads) throw new Error('storage unavailable');
+      return memory.getItem(key);
+    },
+    setItem: async (key, value) => {
+      writes.push(key);
+      return memory.setItem(key, value);
+    },
+    removeItem: (key) => memory.removeItem(key)
+  };
+  const deleted: string[] = [];
+  const store = createSavedPcsStore(storage, {
+    deletePcCredential: async (pcId: string) => {
+      deleted.push(pcId);
+    }
+  });
+  const record = (pcId: string) => ({
+    pcId,
+    pcName: pcId,
+    ip: '192.168.1.15',
+    port: 5050,
+    useTls: true,
+    pinFormat: 'spki-sha256' as const,
+    spkiPin: SAMPLE_SPKI_PIN,
+    certFingerprint: 'AA:BB',
+    deviceId: 'dev-1',
+    pairedAt: 1,
+    lastConnectedAt: null,
+    lastVerifiedAt: null,
+    credentialVersion: 1
+  });
+  await store.savePcRecord(record('pc-1'));
+  await store.savePcRecord(record('pc-2'));
+  const writesBefore = writes.length;
+
+  failReads = true;
+  const failsWith = async (run: () => Promise<unknown>) => {
+    try {
+      await run();
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  assert.equal(await failsWith(() => store.savePcRecord(record('pc-3'))), true);
+  assert.equal(await failsWith(() => store.updateSavedPc('pc-1', { pcName: 'New' })), true);
+  assert.equal(await failsWith(() => store.removeSavedPcRecord('pc-1')), true);
+  assert.equal(await failsWith(() => store.forgetPc('pc-1')), true);
+  assert.equal(writes.length, writesBefore, 'nothing was written');
+  assert.deepEqual(deleted, [], 'no credential was deleted');
+  assert.deepEqual(await store.loadSavedPcs(), [], 'display falls back to an empty list');
+
+  failReads = false;
+  assert.deepEqual((await store.loadSavedPcs()).map((item) => item.pcId).sort(), ['pc-1', 'pc-2']);
+  const afterForget = await store.forgetPc('pc-1');
+  assert.deepEqual(
+    afterForget.map((item) => item.pcId),
+    ['pc-2']
+  );
+  assert.deepEqual(deleted, ['pc-1']);
+});
+
 test('savedPcsStore purges legacy token storage and separates secrets from AsyncStorage', async () => {
   const asyncBackend = makeMemoryAsyncStorage();
   const credBackend = makeMemorySecureStore();

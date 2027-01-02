@@ -888,8 +888,9 @@ const LauncherScreen = ({ navigation }: Props) => {
         }}
         onRename={renamePc}
         onForget={async (pcId) => {
-          await forgetPc(pcId);
-          navigation.replace('Connection');
+          const removed = await forgetPc(pcId);
+          if (removed) navigation.replace('Connection');
+          return removed;
         }}
       />
     </LinearGradient>

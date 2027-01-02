@@ -77,10 +77,9 @@ export const createSavedPcsStore = (
   storage: AsyncStorageBackend = defaultBackend,
   credStore: Pick<typeof secureCredentialStore, 'deletePcCredential'> = secureCredentialStore
 ) => {
-  const loadSavedPcs = async (): Promise<SavedPcRecord[]> => {
+  const parseSavedPcs = (raw: string | null): SavedPcRecord[] => {
+    if (!raw) return [];
     try {
-      const raw = await storage.getItem(SAVED_PCS_STORAGE_KEY);
-      if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
       const cleaned = parsed
@@ -88,9 +87,24 @@ export const createSavedPcsStore = (
         .filter((item): item is SavedPcRecord => Boolean(item));
       return sortPcs(cleaned);
     } catch {
+      // Unreadable stored text is treated as empty so it can be replaced.
       return [];
     }
   };
+
+  // For display: a failed read shows an empty list.
+  const loadSavedPcs = async (): Promise<SavedPcRecord[]> => {
+    try {
+      return parseSavedPcs(await storage.getItem(SAVED_PCS_STORAGE_KEY));
+    } catch {
+      return [];
+    }
+  };
+
+  // For changes: a failed read rejects, so an empty list is never written back
+  // over records that are still stored.
+  const loadSavedPcsForUpdate = async (): Promise<SavedPcRecord[]> =>
+    parseSavedPcs(await storage.getItem(SAVED_PCS_STORAGE_KEY));
 
   const persist = async (records: SavedPcRecord[]): Promise<SavedPcRecord[]> => {
     const sorted = sortPcs(
@@ -104,7 +118,7 @@ export const createSavedPcsStore = (
     loadSavedPcs,
 
     async savePcRecord(record: SavedPcRecord): Promise<SavedPcRecord[]> {
-      const existing = await loadSavedPcs();
+      const existing = await loadSavedPcsForUpdate();
       const filtered = existing.filter((item) => item.pcId !== record.pcId);
       return persist([record, ...filtered]);
     },
@@ -128,7 +142,7 @@ export const createSavedPcsStore = (
         >
       >
     ): Promise<SavedPcRecord[]> {
-      const existing = await loadSavedPcs();
+      const existing = await loadSavedPcsForUpdate();
       const updated = existing.map((item) =>
         item.pcId === pcId
           ? {
@@ -141,7 +155,7 @@ export const createSavedPcsStore = (
     },
 
     async removeSavedPcRecord(pcId: string): Promise<SavedPcRecord[]> {
-      const existing = await loadSavedPcs();
+      const existing = await loadSavedPcsForUpdate();
       const filtered = existing.filter((item) => item.pcId !== pcId);
       return persist(filtered);
     },
@@ -164,12 +178,14 @@ export const createSavedPcsStore = (
     },
 
     async forgetPc(pcId: string): Promise<SavedPcRecord[]> {
+      // Read first: if the list cannot be read, nothing has been deleted yet.
+      const existing = await loadSavedPcsForUpdate();
       await credStore.deletePcCredential(pcId);
       const activeId = await this.getActivePcId();
       if (activeId === pcId) {
         await this.setActivePcId(null);
       }
-      return this.removeSavedPcRecord(pcId);
+      return persist(existing.filter((item) => item.pcId !== pcId));
     },
 
     async migrateLegacyConnectionStorage(): Promise<LegacyMigrationResult> {
