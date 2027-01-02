@@ -134,6 +134,10 @@ const LauncherScreen = ({ navigation }: Props) => {
   const [showRunning, setShowRunning] = useState(false);
   const [editingItem, setEditingItem] = useState<LauncherItem | undefined>(undefined);
   const [actionNotice, setActionNotice] = useState<LauncherNotice | null>(null);
+  const noticeIdRef = useRef(0);
+  // Every notice gets its own id, so one with the same words and tone as the last still gets a timer.
+  const showNotice = (text: string, tone: NoticeTone) =>
+    setActionNotice({ id: (noticeIdRef.current += 1), text, tone });
   const [dismissedStatus, setDismissedStatus] = useState<typeof lastLaunchStatus>(null);
   const { colors, scheme, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -287,7 +291,7 @@ const LauncherScreen = ({ navigation }: Props) => {
   const banner: LauncherNotice | null =
     actionNotice ??
     (failedStatusShown
-      ? { text: lastLaunchStatus?.message ?? 'Launch failed.', tone: 'error' }
+      ? { id: 0, text: lastLaunchStatus?.message ?? 'Launch failed.', tone: 'error' }
       : null);
   const dismissBanner = () => {
     setActionNotice(null);
@@ -299,21 +303,15 @@ const LauncherScreen = ({ navigation }: Props) => {
     const timer = setTimeout(dismissBanner, noticeDurationMs(banner.tone));
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [banner?.text, banner?.tone]);
+  }, [banner?.id, banner?.text, banner?.tone, failedStatusShown ? lastLaunchStatus : null]);
 
   const handleLaunch = (item: LauncherItem) => {
     if (isRevoked) {
-      setActionNotice({
-        text: 'Access revoked by PC owner. Pair this device again to reconnect.',
-        tone: 'error'
-      });
+      showNotice('Access revoked by PC owner. Pair this device again to reconnect.', 'error');
       return;
     }
     if (status !== 'connected') {
-      setActionNotice({
-        text: 'Not authenticated with PC yet. Reconnect from the Connection screen.',
-        tone: 'error'
-      });
+      showNotice('Not authenticated with PC yet. Reconnect from the Connection screen.', 'error');
       return;
     }
     setActionNotice(null);
@@ -351,10 +349,14 @@ const LauncherScreen = ({ navigation }: Props) => {
     token: number;
     run: PlaceRun;
     base: string | null;
+    /** How the scene's launches went, kept apart from the banner so dismissing it changes nothing. */
+    launchTone: NoticeTone;
     lastLaunchAt: number;
   } | null>(null);
   const placeTokenRef = useRef(0);
   const seenPlaceSeq = useRef(controls.placeResults[controls.placeResults.length - 1]?.seq ?? 0);
+  const placeTone = (launchTone: NoticeTone, run: PlaceRun) =>
+    withMoveProblems(launchTone, placeNoticeParts(run, mainScreenNumber()).length);
   const mainScreenNumber = () =>
     ((controls.runningScreens ?? []).find((screen) => screen.main) ?? controls.runningScreens?.[0])
       ?.number ?? 1;
@@ -362,17 +364,11 @@ const LauncherScreen = ({ navigation }: Props) => {
   const handleRunScene = async (scene: Scene) => {
     if (runningSceneId) return;
     if (isRevoked) {
-      setActionNotice({
-        text: 'Access revoked by PC owner. Pair this device again to reconnect.',
-        tone: 'error'
-      });
+      showNotice('Access revoked by PC owner. Pair this device again to reconnect.', 'error');
       return;
     }
     if (status !== 'connected') {
-      setActionNotice({
-        text: 'Not authenticated with PC yet. Reconnect from the Connection screen.',
-        tone: 'error'
-      });
+      showNotice('Not authenticated with PC yet. Reconnect from the Connection screen.', 'error');
       return;
     }
     setRunningSceneId(scene.id);
@@ -386,7 +382,13 @@ const LauncherScreen = ({ navigation }: Props) => {
     const token = (placeTokenRef.current += 1);
     placeRunRef.current =
       entries.size > 0
-        ? { token, run: startPlaceRun(entries), base: null, lastLaunchAt: Date.now() }
+        ? {
+            token,
+            run: startPlaceRun(entries),
+            base: null,
+            launchTone: 'success',
+            lastLaunchAt: Date.now()
+          }
         : null;
     const result = await runScene(
       plan,
@@ -400,10 +402,12 @@ const LauncherScreen = ({ navigation }: Props) => {
     const base = sceneResultMessage(result, items, scene.itemIds.length);
     const active = placeRunRef.current?.token === token ? placeRunRef.current : null;
     if (active) active.base = base;
-    setActionNotice({
-      text: active ? placeNotice(base, active.run, mainScreenNumber()) : base,
-      tone: sceneNoticeTone(result, scene.itemIds.length)
-    });
+    const launchTone = sceneNoticeTone(result, scene.itemIds.length);
+    if (active) active.launchTone = launchTone;
+    showNotice(
+      active ? placeNotice(base, active.run, mainScreenNumber()) : base,
+      active ? placeTone(launchTone, active.run) : launchTone
+    );
   };
 
   // Results of the moves arrive after the launches. Late ones, and ones for another run, are ignored.
@@ -423,12 +427,10 @@ const LauncherScreen = ({ navigation }: Props) => {
       changed = true;
     }
     if (changed && active.base !== null) {
-      const base = active.base;
-      const moveProblems = placeNoticeParts(active.run, mainScreenNumber()).length;
-      setActionNotice((current) => ({
-        text: placeNotice(base, active.run, mainScreenNumber()),
-        tone: withMoveProblems(current?.tone ?? 'success', moveProblems)
-      }));
+      showNotice(
+        placeNotice(active.base, active.run, mainScreenNumber()),
+        placeTone(active.launchTone, active.run)
+      );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controls.placeResults]);

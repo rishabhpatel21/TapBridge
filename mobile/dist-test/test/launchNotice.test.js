@@ -26,3 +26,11 @@ const launchNotice_1 = require("../src/services/launchNotice");
     strict_1.default.equal((0, launchNotice_1.noticeDurationMs)('error'), launchNotice_1.PROBLEM_NOTICE_MS);
     strict_1.default.ok(launchNotice_1.SUCCESS_NOTICE_MS < launchNotice_1.PROBLEM_NOTICE_MS);
 });
+(0, node_test_1.default)('a scene warning stays a warning when later window moves all succeed', () => {
+    const launchTone = (0, launchNotice_1.sceneNoticeTone)({ launched: ['a'], failed: [] }, 2);
+    strict_1.default.equal((0, launchNotice_1.withMoveProblems)(launchTone, 0), 'warning');
+});
+(0, node_test_1.default)('a clean scene becomes a warning as soon as a window move fails', () => {
+    const launchTone = (0, launchNotice_1.sceneNoticeTone)({ launched: ['a', 'b'], failed: [] }, 2);
+    strict_1.default.equal((0, launchNotice_1.withMoveProblems)(launchTone, 1), 'warning');
+});

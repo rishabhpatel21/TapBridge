@@ -32,3 +32,13 @@ test('success clears sooner than warnings and errors', () => {
   assert.equal(noticeDurationMs('error'), PROBLEM_NOTICE_MS);
   assert.ok(SUCCESS_NOTICE_MS < PROBLEM_NOTICE_MS);
 });
+
+test('a scene warning stays a warning when later window moves all succeed', () => {
+  const launchTone = sceneNoticeTone({ launched: ['a'], failed: [] }, 2);
+  assert.equal(withMoveProblems(launchTone, 0), 'warning');
+});
+
+test('a clean scene becomes a warning as soon as a window move fails', () => {
+  const launchTone = sceneNoticeTone({ launched: ['a', 'b'], failed: [] }, 2);
+  assert.equal(withMoveProblems(launchTone, 1), 'warning');
+});

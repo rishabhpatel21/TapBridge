@@ -1,7 +1,8 @@
 /** How a banner under the launcher header is worded and coloured, and how long it stays. */
 export type NoticeTone = 'success' | 'warning' | 'error';
 
-export type LauncherNotice = { text: string; tone: NoticeTone };
+/** `id` is new for every notice shown, so a repeat of the same words is still a new notice. */
+export type LauncherNotice = { id: number; text: string; tone: NoticeTone };
 
 export const SUCCESS_NOTICE_MS = 4_000;
 export const PROBLEM_NOTICE_MS = 8_000;
