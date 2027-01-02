@@ -564,7 +564,10 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       try {
         next = await savedPcsStore.forgetPc(pcId);
       } catch {
-        Alert.alert('Could not remove PC', 'Saved PCs could not be read. Nothing was removed.');
+        Alert.alert(
+          'Could not remove PC',
+          'Saved PCs could not be read or updated. Nothing was removed.'
+        );
         return false;
       }
       if (activePcId === pcId) {
