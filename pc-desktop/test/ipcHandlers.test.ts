@@ -499,3 +499,17 @@ test('settings-update forwards the Close apps switch and rejects a non-boolean o
   assert.equal(bad.ok, false);
   assert.equal(requests.length, 1);
 });
+
+test('pairing approve passes a validated replace target and drops a bad one', async () => {
+  const { handlers, requests } = setup();
+  const target = 'dev_0123456789abcdef';
+  await handlers['tapbridge:pairing-approve'](SESSION_ID, target);
+  assert.equal(requests.at(-1)?.replaceDeviceId, target);
+
+  const before = requests.length;
+  const bad = (await handlers['tapbridge:pairing-approve'](SESSION_ID, 'x; rm -rf /')) as {
+    ok: boolean;
+  };
+  assert.equal(bad.ok, false);
+  assert.equal(requests.length, before);
+});

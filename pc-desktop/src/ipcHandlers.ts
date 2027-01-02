@@ -134,15 +134,23 @@ export const createIpcHandlers = (deps: IpcHandlerDeps): Record<string, IpcHandl
 
   const pairingDecision =
     (action: 'pairing.approve' | 'pairing.reject') =>
-    async (sessionId?: unknown): Promise<unknown> => {
+    async (sessionId?: unknown, replaceDeviceId?: unknown): Promise<unknown> => {
       let sid: string;
+      let replaceId: string | undefined;
       try {
         sid = validateSessionId(sessionId);
+        if (action === 'pairing.approve' && replaceDeviceId !== undefined && replaceDeviceId !== null) {
+          replaceId = validateDeviceId(replaceDeviceId);
+        }
       } catch (err) {
         return { ok: false, error: errorMessage(err, 'Invalid session ID') };
       }
       return deps.pairingGuard.runOnce(sid, () =>
-        deps.sendControlRequest({ action, sessionId: sid })
+        deps.sendControlRequest(
+          replaceId
+            ? { action, sessionId: sid, replaceDeviceId: replaceId }
+            : { action, sessionId: sid }
+        )
       );
     };
 

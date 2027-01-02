@@ -97,12 +97,37 @@ export class DeviceRegistry {
     return found ? { ...found } : undefined;
   }
 
-  upsertDeviceForPairing(input: {
+  /**
+   * Existing entries that look like the same phone under a new fingerprint:
+   * same platform and same name (case-insensitive), different fingerprint.
+   * The owner picks whether one of them is replaced.
+   */
+  findReplacementCandidates(input: {
     name: string;
     platform: DevicePlatform;
     deviceFingerprint: string;
-    ip?: string;
-  }): {
+  }): PairedDeviceRecord[] {
+    const name = sanitizeName(input.name).toLowerCase();
+    const fp = input.deviceFingerprint.trim();
+    return this.devices
+      .filter(
+        (d) =>
+          d.platform === input.platform &&
+          d.name.toLowerCase() === name &&
+          d.deviceFingerprint !== fp
+      )
+      .map((d) => ({ ...d }));
+  }
+
+  upsertDeviceForPairing(
+    input: {
+      name: string;
+      platform: DevicePlatform;
+      deviceFingerprint: string;
+      ip?: string;
+    },
+    replaceDeviceId?: string
+  ): {
     device: PairedDeviceRecord;
     credential: string;
     replacedPrevious: boolean;
@@ -143,6 +168,26 @@ export class DeviceRegistry {
           previousWasRevoked
         };
       }
+    }
+
+    const replaceIdx = replaceDeviceId
+      ? this.devices.findIndex((d) => d.deviceId === replaceDeviceId)
+      : -1;
+    if (replaceIdx >= 0 && fp && fp !== 'unknown') {
+      const existing = this.devices[replaceIdx];
+      const previousWasRevoked = existing.revoked;
+      const credential = crypto.randomBytes(32).toString('base64url');
+      existing.name = sanitizeName(input.name);
+      existing.platform = input.platform;
+      existing.deviceFingerprint = fp;
+      existing.pairedAt = Date.now();
+      existing.revoked = false;
+      existing.revokedAt = null;
+      existing.credentialVersion += 1;
+      if (input.ip) existing.lastIp = input.ip;
+      this.secretStore.setSecret(`${SECRET_PREFIX}${existing.deviceId}`, credential);
+      this.save();
+      return { device: { ...existing }, credential, replacedPrevious: true, previousWasRevoked };
     }
 
     const created = this.createDevice(input);

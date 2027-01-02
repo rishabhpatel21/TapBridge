@@ -292,7 +292,7 @@ export type ControlRequest =
   | { requestId: string; action: 'state.get' }
   | { requestId: string; action: 'pairing.start'; ttlMs?: number }
   | { requestId: string; action: 'pairing.cancel'; sessionId?: string }
-  | { requestId: string; action: 'pairing.approve'; sessionId: string }
+  | { requestId: string; action: 'pairing.approve'; sessionId: string; replaceDeviceId?: string }
   | { requestId: string; action: 'pairing.reject'; sessionId: string }
   | { requestId: string; action: 'devices.list' }
   | { requestId: string; action: 'devices.rename'; deviceId: string; name: string }
