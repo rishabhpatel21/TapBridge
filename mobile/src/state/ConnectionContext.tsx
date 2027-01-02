@@ -578,7 +578,11 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       if (activePcId === pcId) {
         const nextId = next[0]?.pcId ?? null;
         setActivePcId(nextId);
-        await savedPcsStore.setActivePcId(nextId);
+        try {
+          await savedPcsStore.setActivePcId(nextId);
+        } catch {
+          // The PC is already removed; a stale active id is corrected on next load.
+        }
         setIsRevoked(false);
       }
       return true;
@@ -593,7 +597,10 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       const next = await savedPcsStore.updateSavedPc(pcId, { pcName: trimmed });
       setSavedPcs(next);
     } catch {
-      Alert.alert('Could not rename PC', 'Saved PCs could not be read. Nothing was changed.');
+      Alert.alert(
+        'Could not rename PC',
+        'Saved PCs could not be read or updated. Nothing was changed.'
+      );
     }
   }, []);
 
