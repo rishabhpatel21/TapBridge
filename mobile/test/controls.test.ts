@@ -103,3 +103,31 @@ test('a slider position can be turned into a finer scale than 100', () => {
   assert.equal(levelFromPosition(1, 3, 1000), 333);
   assert.equal(levelFromPosition(100, 200), 50);
 });
+
+test('launch answers with a request id are kept in order, other answers are not', () => {
+  let state = INITIAL_CONTROLS_STATE;
+  state = reduceControlsMessage(state, {
+    type: 'status',
+    payload: { ok: true, launchStatus: 'accepted', requestId: 'r1' }
+  });
+  state = reduceControlsMessage(state, {
+    type: 'status',
+    payload: { ok: true, launchStatus: 'accepted' }
+  });
+  state = reduceControlsMessage(state, {
+    type: 'status',
+    payload: { ok: true, launchStatus: 'unknown', requestId: 'r2' }
+  });
+  state = reduceControlsMessage(state, {
+    type: 'error',
+    payload: { code: 'launcher_rejected', message: 'No', requestId: 'r3' }
+  });
+  state = reduceControlsMessage(state, { type: 'error', payload: { message: 'no id' } });
+  assert.deepEqual(
+    state.launchAnswers.map((entry) => [entry.seq, entry.requestId, entry.outcome]),
+    [
+      [1, 'r1', 'accepted'],
+      [2, 'r3', 'failed']
+    ]
+  );
+});

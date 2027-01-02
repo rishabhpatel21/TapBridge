@@ -91,3 +91,27 @@ const systemActions_1 = require("../src/services/systemActions");
     strict_1.default.equal((0, volumeSlider_1.levelFromPosition)(1, 3, 1000), 333);
     strict_1.default.equal((0, volumeSlider_1.levelFromPosition)(100, 200), 50);
 });
+(0, node_test_1.default)('launch answers with a request id are kept in order, other answers are not', () => {
+    let state = controlsState_1.INITIAL_CONTROLS_STATE;
+    state = (0, controlsState_1.reduceControlsMessage)(state, {
+        type: 'status',
+        payload: { ok: true, launchStatus: 'accepted', requestId: 'r1' }
+    });
+    state = (0, controlsState_1.reduceControlsMessage)(state, {
+        type: 'status',
+        payload: { ok: true, launchStatus: 'accepted' }
+    });
+    state = (0, controlsState_1.reduceControlsMessage)(state, {
+        type: 'status',
+        payload: { ok: true, launchStatus: 'unknown', requestId: 'r2' }
+    });
+    state = (0, controlsState_1.reduceControlsMessage)(state, {
+        type: 'error',
+        payload: { code: 'launcher_rejected', message: 'No', requestId: 'r3' }
+    });
+    state = (0, controlsState_1.reduceControlsMessage)(state, { type: 'error', payload: { message: 'no id' } });
+    strict_1.default.deepEqual(state.launchAnswers.map((entry) => [entry.seq, entry.requestId, entry.outcome]), [
+        [1, 'r1', 'accepted'],
+        [2, 'r3', 'failed']
+    ]);
+});
