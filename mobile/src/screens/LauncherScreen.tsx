@@ -19,6 +19,7 @@ import { formatRelativeTime } from '../services/relativeTime';
 import {
   LauncherNotice,
   NoticeTone,
+  dismissTarget,
   noticeDurationMs,
   sceneNoticeTone,
   withMoveProblems
@@ -296,7 +297,7 @@ const LauncherScreen = ({ navigation }: Props) => {
   // Dismiss only what the banner shows. A failed launch hidden behind a notice is still unseen, so it
   // appears once the notice clears.
   const dismissBanner = () => {
-    if (actionNotice) setActionNotice(null);
+    if (dismissTarget(Boolean(actionNotice)) === 'notice') setActionNotice(null);
     else setDismissedStatus(lastLaunchStatus);
   };
   // Every banner clears itself. A new or updated message gets a fresh timer.
@@ -421,18 +422,17 @@ const LauncherScreen = ({ navigation }: Props) => {
     const active = placeRunRef.current;
     if (!active || status !== 'connected') return;
     if (!placeResultsOpen(active.lastLaunchAt, Date.now())) return;
-    let changed = false;
+    const noticeText = () =>
+      active.base === null ? null : placeNotice(active.base, active.run, mainScreenNumber());
+    const before = noticeText();
     for (const entry of fresh) {
       const next = acceptPlaceResult(active.run, entry.info);
-      if (!next) continue;
-      active.run = next;
-      changed = true;
+      if (next) active.run = next;
     }
-    if (changed && active.base !== null) {
-      showNotice(
-        placeNotice(active.base, active.run, mainScreenNumber()),
-        placeTone(active.launchTone, active.run)
-      );
+    // A result that adds nothing to the text must not bring back a notice that was closed.
+    const after = noticeText();
+    if (after !== null && after !== before) {
+      showNotice(after, placeTone(active.launchTone, active.run));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controls.placeResults]);

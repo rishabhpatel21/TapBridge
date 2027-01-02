@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PROBLEM_NOTICE_MS,
+  dismissTarget,
   SUCCESS_NOTICE_MS,
   noticeDurationMs,
   sceneNoticeTone,
@@ -41,4 +42,12 @@ test('a scene warning stays a warning when later window moves all succeed', () =
 test('a clean scene becomes a warning as soon as a window move fails', () => {
   const launchTone = sceneNoticeTone({ launched: ['a', 'b'], failed: [] }, 2);
   assert.equal(withMoveProblems(launchTone, 1), 'warning');
+});
+
+test('closing the banner closes a notice first, so a failed launch behind it stays unseen', () => {
+  assert.equal(dismissTarget(true), 'notice');
+});
+
+test('closing the banner dismisses the failed launch status only when it is what shows', () => {
+  assert.equal(dismissTarget(false), 'status');
 });

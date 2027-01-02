@@ -34,3 +34,9 @@ const launchNotice_1 = require("../src/services/launchNotice");
     const launchTone = (0, launchNotice_1.sceneNoticeTone)({ launched: ['a', 'b'], failed: [] }, 2);
     strict_1.default.equal((0, launchNotice_1.withMoveProblems)(launchTone, 1), 'warning');
 });
+(0, node_test_1.default)('closing the banner closes a notice first, so a failed launch behind it stays unseen', () => {
+    strict_1.default.equal((0, launchNotice_1.dismissTarget)(true), 'notice');
+});
+(0, node_test_1.default)('closing the banner dismisses the failed launch status only when it is what shows', () => {
+    strict_1.default.equal((0, launchNotice_1.dismissTarget)(false), 'status');
+});

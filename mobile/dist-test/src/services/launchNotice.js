@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.withMoveProblems = exports.sceneNoticeTone = exports.noticeDurationMs = exports.PROBLEM_NOTICE_MS = exports.SUCCESS_NOTICE_MS = void 0;
+exports.dismissTarget = exports.withMoveProblems = exports.sceneNoticeTone = exports.noticeDurationMs = exports.PROBLEM_NOTICE_MS = exports.SUCCESS_NOTICE_MS = void 0;
 exports.SUCCESS_NOTICE_MS = 4_000;
 exports.PROBLEM_NOTICE_MS = 8_000;
 /** Success clears quickly. Warnings and errors stay longer so they can be read. */
@@ -12,3 +12,7 @@ exports.sceneNoticeTone = sceneNoticeTone;
 /** A scene that launched cleanly but could not place every window is still worth a second look. */
 const withMoveProblems = (tone, moveProblems) => tone === 'success' && moveProblems > 0 ? 'warning' : tone;
 exports.withMoveProblems = withMoveProblems;
+/** A notice covers a failed launch status, so closing the banner closes the notice first. The
+ * status is dismissed only when it is what the banner shows. */
+const dismissTarget = (hasNotice) => hasNotice ? 'notice' : 'status';
+exports.dismissTarget = dismissTarget;

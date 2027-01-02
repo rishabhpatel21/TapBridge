@@ -21,3 +21,8 @@ export const sceneNoticeTone = (
 /** A scene that launched cleanly but could not place every window is still worth a second look. */
 export const withMoveProblems = (tone: NoticeTone, moveProblems: number): NoticeTone =>
   tone === 'success' && moveProblems > 0 ? 'warning' : tone;
+
+/** A notice covers a failed launch status, so closing the banner closes the notice first. The
+ * status is dismissed only when it is what the banner shows. */
+export const dismissTarget = (hasNotice: boolean): 'notice' | 'status' =>
+  hasNotice ? 'notice' : 'status';
