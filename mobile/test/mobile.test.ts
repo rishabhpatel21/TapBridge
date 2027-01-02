@@ -292,6 +292,35 @@ test('secureCredentialStore handles v3 SPKI save/read/delete, legacy unpinned de
   });
 });
 
+const failsToLoad = async (store: ReturnType<typeof createSecureCredentialStore>) => {
+  try {
+    await store.getOrCreateDeviceFingerprint();
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+test('device fingerprint is stable and fails instead of returning a throwaway ID', async () => {
+  const backend = makeMemorySecureStore();
+  const store = createSecureCredentialStore(backend);
+  const first = await store.getOrCreateDeviceFingerprint();
+  assert.match(first, /^mob_[0-9a-f]{32}$/);
+  assert.equal(await store.getOrCreateDeviceFingerprint(), first);
+
+  const unreadable = createSecureCredentialStore(makeMemorySecureStore({ throwOnRead: true }));
+  assert.equal(await failsToLoad(unreadable), true);
+
+  const base = makeMemorySecureStore();
+  const unwritable = createSecureCredentialStore({
+    ...base,
+    setItemAsync: async () => {
+      throw new Error('Keychain write failed');
+    }
+  });
+  assert.equal(await failsToLoad(unwritable), true);
+});
+
 test('savedPcsStore purges legacy token storage and separates secrets from AsyncStorage', async () => {
   const asyncBackend = makeMemoryAsyncStorage();
   const credBackend = makeMemorySecureStore();

@@ -237,6 +237,32 @@ class MockSecureSocket {
         reason: 'unavailable'
     });
 });
+const failsToLoad = async (store) => {
+    try {
+        await store.getOrCreateDeviceFingerprint();
+        return false;
+    }
+    catch {
+        return true;
+    }
+};
+(0, node_test_1.default)('device fingerprint is stable and fails instead of returning a throwaway ID', async () => {
+    const backend = makeMemorySecureStore();
+    const store = (0, secureCredentialStore_1.createSecureCredentialStore)(backend);
+    const first = await store.getOrCreateDeviceFingerprint();
+    strict_1.default.match(first, /^mob_[0-9a-f]{32}$/);
+    strict_1.default.equal(await store.getOrCreateDeviceFingerprint(), first);
+    const unreadable = (0, secureCredentialStore_1.createSecureCredentialStore)(makeMemorySecureStore({ throwOnRead: true }));
+    strict_1.default.equal(await failsToLoad(unreadable), true);
+    const base = makeMemorySecureStore();
+    const unwritable = (0, secureCredentialStore_1.createSecureCredentialStore)({
+        ...base,
+        setItemAsync: async () => {
+            throw new Error('Keychain write failed');
+        }
+    });
+    strict_1.default.equal(await failsToLoad(unwritable), true);
+});
 (0, node_test_1.default)('savedPcsStore purges legacy token storage and separates secrets from AsyncStorage', async () => {
     const asyncBackend = makeMemoryAsyncStorage();
     const credBackend = makeMemorySecureStore();
