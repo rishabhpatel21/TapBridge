@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  PROBLEM_NOTICE_MS,
+  SUCCESS_NOTICE_MS,
+  noticeDurationMs,
+  sceneNoticeTone,
+  withMoveProblems
+} from '../src/services/launchNotice';
+
+test('a scene where every tile launched is a success', () => {
+  assert.equal(sceneNoticeTone({ launched: ['a', 'b', 'c', 'd', 'e'], failed: [] }, 5), 'success');
+});
+
+test('a scene with a failed tile is a warning', () => {
+  assert.equal(sceneNoticeTone({ launched: ['a'], failed: ['b'] }, 2), 'warning');
+});
+
+test('a scene with a removed tile is a warning even though nothing failed', () => {
+  assert.equal(sceneNoticeTone({ launched: ['a', 'b'], failed: [] }, 3), 'warning');
+});
+
+test('window move problems turn a success into a warning and leave other tones alone', () => {
+  assert.equal(withMoveProblems('success', 0), 'success');
+  assert.equal(withMoveProblems('success', 2), 'warning');
+  assert.equal(withMoveProblems('error', 1), 'error');
+});
+
+test('success clears sooner than warnings and errors', () => {
+  assert.equal(noticeDurationMs('success'), SUCCESS_NOTICE_MS);
+  assert.equal(noticeDurationMs('warning'), PROBLEM_NOTICE_MS);
+  assert.equal(noticeDurationMs('error'), PROBLEM_NOTICE_MS);
+  assert.ok(SUCCESS_NOTICE_MS < PROBLEM_NOTICE_MS);
+});

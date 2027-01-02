@@ -16,6 +16,13 @@ import { StatusDot } from '../components/StatusDot';
 import { TabLabel } from '../components/TabLabel';
 import { useSlidingPill } from '../hooks/useSlidingPill';
 import { formatRelativeTime } from '../services/relativeTime';
+import {
+  LauncherNotice,
+  NoticeTone,
+  noticeDurationMs,
+  sceneNoticeTone,
+  withMoveProblems
+} from '../services/launchNotice';
 import { ControlsPanel, type ControlsRequest } from '../components/ControlsPanel';
 import type { ControlsSection } from '../components/SectionSwitch';
 import { ObsBadge } from '../components/ObsBadge';
@@ -34,6 +41,7 @@ import {
   launchPlace,
   missingScreens,
   placeNotice,
+  placeNoticeParts,
   placeResultsOpen,
   placeRunEntries,
   startPlaceRun,
@@ -52,6 +60,7 @@ import {
   searchItems
 } from '../services/launcherCategories';
 import { useTheme } from '../theme/ThemeContext';
+import type { ThemeColors } from '../theme/colors';
 import { useScreenLayout } from '../hooks/useScreenLayout';
 import { PHONE_MARGIN } from '../services/screenLayout';
 import { radius, spacing } from '../theme/spacing';
@@ -65,6 +74,12 @@ const AUTO_ADD_APPS = true;
 const defaultAutoIcon: IconSpec = { set: 'Ionicons', name: 'apps', color: '#7fe5ff' };
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Launcher'>;
+
+/** Only a problem gets the red outline; a clean scene run does not. */
+const noticeColor = (tone: NoticeTone | undefined, colors: ThemeColors): string => {
+  if (tone === 'error') return colors.danger;
+  return tone === 'success' ? colors.success : colors.warning;
+};
 
 /** Key of the Controls tab in the sliding pill; group ids never start with this. */
 const CONTROLS_TAB_KEY = '\u0000controls';
@@ -118,7 +133,8 @@ const LauncherScreen = ({ navigation }: Props) => {
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [showRunning, setShowRunning] = useState(false);
   const [editingItem, setEditingItem] = useState<LauncherItem | undefined>(undefined);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<LauncherNotice | null>(null);
+  const [dismissedStatus, setDismissedStatus] = useState<typeof lastLaunchStatus>(null);
   const { colors, scheme, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { landscape, columns, insetLeft, insetRight, insetTop, tablet, railWidth, margin } =
@@ -266,13 +282,38 @@ const LauncherScreen = ({ navigation }: Props) => {
   }, [lastLaunchStatus, launchTracker]);
   const clearLaunchFeedback = useCallback(() => setLaunchFeedback(null), []);
 
+  const failedStatusShown =
+    lastLaunchStatus?.outcome === 'failed' && lastLaunchStatus !== dismissedStatus;
+  const banner: LauncherNotice | null =
+    actionNotice ??
+    (failedStatusShown
+      ? { text: lastLaunchStatus?.message ?? 'Launch failed.', tone: 'error' }
+      : null);
+  const dismissBanner = () => {
+    setActionNotice(null);
+    setDismissedStatus(lastLaunchStatus);
+  };
+  // Every banner clears itself. A new or updated message gets a fresh timer.
+  useEffect(() => {
+    if (!banner) return;
+    const timer = setTimeout(dismissBanner, noticeDurationMs(banner.tone));
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [banner?.text, banner?.tone]);
+
   const handleLaunch = (item: LauncherItem) => {
     if (isRevoked) {
-      setActionNotice('Access revoked by PC owner. Pair this device again to reconnect.');
+      setActionNotice({
+        text: 'Access revoked by PC owner. Pair this device again to reconnect.',
+        tone: 'error'
+      });
       return;
     }
     if (status !== 'connected') {
-      setActionNotice('Not authenticated with PC yet. Reconnect from the Connection screen.');
+      setActionNotice({
+        text: 'Not authenticated with PC yet. Reconnect from the Connection screen.',
+        tone: 'error'
+      });
       return;
     }
     setActionNotice(null);
@@ -321,11 +362,17 @@ const LauncherScreen = ({ navigation }: Props) => {
   const handleRunScene = async (scene: Scene) => {
     if (runningSceneId) return;
     if (isRevoked) {
-      setActionNotice('Access revoked by PC owner. Pair this device again to reconnect.');
+      setActionNotice({
+        text: 'Access revoked by PC owner. Pair this device again to reconnect.',
+        tone: 'error'
+      });
       return;
     }
     if (status !== 'connected') {
-      setActionNotice('Not authenticated with PC yet. Reconnect from the Connection screen.');
+      setActionNotice({
+        text: 'Not authenticated with PC yet. Reconnect from the Connection screen.',
+        tone: 'error'
+      });
       return;
     }
     setRunningSceneId(scene.id);
@@ -353,7 +400,10 @@ const LauncherScreen = ({ navigation }: Props) => {
     const base = sceneResultMessage(result, items, scene.itemIds.length);
     const active = placeRunRef.current?.token === token ? placeRunRef.current : null;
     if (active) active.base = base;
-    setActionNotice(active ? placeNotice(base, active.run, mainScreenNumber()) : base);
+    setActionNotice({
+      text: active ? placeNotice(base, active.run, mainScreenNumber()) : base,
+      tone: sceneNoticeTone(result, scene.itemIds.length)
+    });
   };
 
   // Results of the moves arrive after the launches. Late ones, and ones for another run, are ignored.
@@ -373,7 +423,12 @@ const LauncherScreen = ({ navigation }: Props) => {
       changed = true;
     }
     if (changed && active.base !== null) {
-      setActionNotice(placeNotice(active.base, active.run, mainScreenNumber()));
+      const base = active.base;
+      const moveProblems = placeNoticeParts(active.run, mainScreenNumber()).length;
+      setActionNotice((current) => ({
+        text: placeNotice(base, active.run, mainScreenNumber()),
+        tone: withMoveProblems(current?.tone ?? 'success', moveProblems)
+      }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controls.placeResults]);
@@ -662,11 +717,19 @@ const LauncherScreen = ({ navigation }: Props) => {
         ) : null}
       </SlideBanner>
 
-      <SlideBanner visible={Boolean(actionNotice) || lastLaunchStatus?.outcome === 'failed'}>
-        <View style={[styles.disconnectedBanner, { borderColor: colors.danger }]}>
-          <Text style={styles.disconnectedText}>
-            {actionNotice ?? lastLaunchStatus?.message ?? 'Launch failed.'}
-          </Text>
+      <SlideBanner visible={Boolean(banner)}>
+        <View
+          style={[styles.disconnectedBanner, { borderColor: noticeColor(banner?.tone, colors) }]}
+        >
+          <Text style={styles.disconnectedText}>{banner?.text}</Text>
+          <Pressable
+            onPress={dismissBanner}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss message"
+            hitSlop={spacing.md}
+          >
+            <Ionicons name="close" size={18} color={colors.textSecondary} />
+          </Pressable>
         </View>
       </SlideBanner>
 
