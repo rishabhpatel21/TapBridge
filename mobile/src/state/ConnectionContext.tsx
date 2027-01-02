@@ -11,7 +11,12 @@ import { Alert, Platform } from 'react-native';
 import { StatusVariant } from '../components/StatusPill';
 import { ConnectionPhase, useWebSocketClient } from '../hooks/useWebSocketClient';
 import { PairingHandle, startPairingWithPc } from '../services/pairingService';
-import { LegacyMigrationResult, savedPcsStore } from '../services/savedPcsStore';
+import {
+  LegacyMigrationResult,
+  findSupersededPcs,
+  removeSupersededPcs,
+  savedPcsStore
+} from '../services/savedPcsStore';
 import { getPinningRuntimeSupport } from '../services/secureWebSocket';
 import {
   LaunchOutcome,
@@ -504,6 +509,38 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
     resetAppsState();
   }, [wsDisconnect, resetAppsState]);
 
+  const offerToRemoveSupersededPcs = useCallback(
+    (saved: SavedPcRecord[], paired: SavedPcRecord) => {
+      const superseded = findSupersededPcs(saved, paired);
+      if (superseded.length === 0) return;
+      const names = superseded.map((item) => `"${item.pcName}"`).join(', ');
+      Alert.alert(
+        'Replace the old PC entry?',
+        `${names} uses the same address as "${paired.pcName}" and may be the same PC after a reset. Remove the old entry to avoid a duplicate?`,
+        [
+          { text: 'Keep both', style: 'cancel' },
+          {
+            text: 'Remove old',
+            style: 'destructive',
+            onPress: () => {
+              void (async () => {
+                const result = await removeSupersededPcs(saved, superseded);
+                setSavedPcs(result.saved);
+                if (!result.ok) {
+                  Alert.alert(
+                    'Cleanup did not finish',
+                    'Some old PC entries could not be removed. You can remove them from the PC list.'
+                  );
+                }
+              })();
+            }
+          }
+        ]
+      );
+    },
+    []
+  );
+
   const pairNewPc = useCallback(
     async (qr: PairingQrPayload, code?: string): Promise<SavedPcRecord | null> => {
       pairingHandleRef.current?.cancel();
@@ -540,9 +577,10 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
       setActivePcId(result.pcRecord.pcId);
       await savedPcsStore.setActivePcId(result.pcRecord.pcId);
       wsConnect(result.pcRecord);
+      offerToRemoveSupersededPcs(refreshed, result.pcRecord);
       return result.pcRecord;
     },
-    [resetAppsState, wsConnect]
+    [resetAppsState, wsConnect, offerToRemoveSupersededPcs]
   );
 
   const cancelPairing = useCallback(() => {

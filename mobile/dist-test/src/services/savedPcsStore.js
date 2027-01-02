@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.savedPcsStore = exports.createSavedPcsStore = exports.LEGACY_CONNECTION_STORAGE_KEY = exports.ACTIVE_PC_ID_STORAGE_KEY = exports.SAVED_PCS_STORAGE_KEY = void 0;
+exports.savedPcsStore = exports.createSavedPcsStore = exports.removeSupersededPcs = exports.findSupersededPcs = exports.LEGACY_CONNECTION_STORAGE_KEY = exports.ACTIVE_PC_ID_STORAGE_KEY = exports.SAVED_PCS_STORAGE_KEY = void 0;
 const secureCredentialStore_1 = require("./secureCredentialStore");
 const getDefaultAsyncStorage = () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -53,6 +53,33 @@ const sanitizeRecord = (raw) => {
     };
 };
 const sortPcs = (records) => [...records].sort((a, b) => (b.lastConnectedAt ?? b.pairedAt) - (a.lastConnectedAt ?? a.pairedAt));
+/**
+ * Saved PCs that a fresh pairing probably replaces: a different PC ID at the
+ * same address, which happens when the PC's identity was reset. The user
+ * decides whether to remove them.
+ */
+const findSupersededPcs = (saved, paired) => saved.filter((item) => item.pcId !== paired.pcId && item.ip === paired.ip && item.port === paired.port);
+exports.findSupersededPcs = findSupersededPcs;
+/**
+ * Forgets each PC in turn. If one removal fails, the rest are skipped. The
+ * returned list is the current one minus what was really removed, so it never
+ * depends on a storage read that could fail too.
+ */
+const removeSupersededPcs = async (current, superseded, store = exports.savedPcsStore) => {
+    const removed = new Set();
+    const remaining = () => current.filter((item) => !removed.has(item.pcId));
+    for (const item of superseded) {
+        try {
+            await store.forgetPc(item.pcId);
+        }
+        catch {
+            return { ok: false, saved: remaining() };
+        }
+        removed.add(item.pcId);
+    }
+    return { ok: true, saved: remaining() };
+};
+exports.removeSupersededPcs = removeSupersededPcs;
 const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredentialStore_1.secureCredentialStore) => {
     const parseSavedPcs = (raw) => {
         if (!raw)

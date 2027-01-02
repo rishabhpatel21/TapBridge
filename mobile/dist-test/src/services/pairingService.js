@@ -48,6 +48,22 @@ const startPairingWithPc = (options, deps = {}) => {
         cleanup();
         resolveOuter(result);
     };
+    // Fails the pairing when this phone's stable ID cannot be read or saved, so
+    // the PC never records a throwaway ID as a new device.
+    const loadDeviceFingerprint = async () => {
+        try {
+            return await credStore.getOrCreateDeviceFingerprint();
+        }
+        catch {
+            // A cancelled or finished attempt must not report a late failure.
+            if (cancelled || settled)
+                return null;
+            const message = "Could not read this phone's secure storage, so pairing was stopped. Restart the app and try again.";
+            notify('failed', message);
+            finish({ ok: false, step: 'failed', message });
+            return null;
+        }
+    };
     const promise = new Promise((resolve) => {
         resolveOuter = resolve;
         notify('validating_pc', `Validating pairing details for ${qr.pcName}...`);
@@ -164,7 +180,9 @@ const startPairingWithPc = (options, deps = {}) => {
                     if (!pairingRequestSent) {
                         pairingRequestSent = true;
                         notify('requesting_approval', `Sending pairing request to ${qr.pcName}...`);
-                        const deviceFingerprint = await credStore.getOrCreateDeviceFingerprint();
+                        const deviceFingerprint = await loadDeviceFingerprint();
+                        if (!deviceFingerprint)
+                            return;
                         if (cancelled || settled || !client)
                             return;
                         const sent = client.send(JSON.stringify({
@@ -191,7 +209,9 @@ const startPairingWithPc = (options, deps = {}) => {
                         return;
                     qr = { ...qr, sessionId: msg.payload.sessionId };
                     notify('requesting_approval', `Sending pairing request to ${qr.pcName}...`);
-                    const deviceFingerprint = await credStore.getOrCreateDeviceFingerprint();
+                    const deviceFingerprint = await loadDeviceFingerprint();
+                    if (!deviceFingerprint)
+                        return;
                     if (cancelled || settled || !client)
                         return;
                     const proof = (0, codePairing_1.computeCodeProof)({

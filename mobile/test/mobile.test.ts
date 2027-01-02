@@ -11,7 +11,9 @@ import {
 import {
   AsyncStorageBackend,
   createSavedPcsStore,
+  findSupersededPcs,
   LEGACY_CONNECTION_STORAGE_KEY,
+  removeSupersededPcs,
   SAVED_PCS_STORAGE_KEY
 } from '../src/services/savedPcsStore';
 import { startPairingWithPc } from '../src/services/pairingService';
@@ -365,6 +367,160 @@ test('a failed read never lets a change overwrite the saved PCs', async () => {
     ['pc-2']
   );
   assert.deepEqual(deleted, ['pc-1']);
+});
+
+const failsToLoad = async (store: ReturnType<typeof createSecureCredentialStore>) => {
+  try {
+    await store.getOrCreateDeviceFingerprint();
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+test('device fingerprint is stable and fails instead of returning a throwaway ID', async () => {
+  const backend = makeMemorySecureStore();
+  const store = createSecureCredentialStore(backend);
+  const first = await store.getOrCreateDeviceFingerprint();
+  assert.match(first, /^mob_[0-9a-f]{32}$/);
+  assert.equal(await store.getOrCreateDeviceFingerprint(), first);
+
+  const unreadable = createSecureCredentialStore(makeMemorySecureStore({ throwOnRead: true }));
+  assert.equal(await failsToLoad(unreadable), true);
+
+  const base = makeMemorySecureStore();
+  const unwritable = createSecureCredentialStore({
+    ...base,
+    setItemAsync: async () => {
+      throw new Error('Keychain write failed');
+    }
+  });
+  assert.equal(await failsToLoad(unwritable), true);
+});
+
+test('findSupersededPcs flags only other PC IDs at the same address', () => {
+  const rec = (pcId: string, ip: string, port: number) => ({
+    pcId,
+    pcName: pcId,
+    ip,
+    port,
+    useTls: true,
+    pinFormat: 'spki-sha256' as const,
+    spkiPin: SAMPLE_SPKI_PIN,
+    certFingerprint: 'AA:BB',
+    deviceId: 'dev-1',
+    pairedAt: 1,
+    lastConnectedAt: null,
+    lastVerifiedAt: null,
+    credentialVersion: 1
+  });
+  const saved = [
+    rec('pc-new', '192.168.1.15', 5050),
+    rec('pc-old', '192.168.1.15', 5050),
+    rec('pc-port', '192.168.1.15', 6060),
+    rec('pc-other', '192.168.1.99', 5050)
+  ];
+  const found = findSupersededPcs(saved, { pcId: 'pc-new', ip: '192.168.1.15', port: 5050 });
+  assert.deepEqual(
+    found.map((item) => item.pcId),
+    ['pc-old']
+  );
+  assert.deepEqual(findSupersededPcs([], { pcId: 'pc-new', ip: '1.1.1.1', port: 1 }), []);
+});
+
+test('removeSupersededPcs keeps what was not removed when a removal fails', async () => {
+  const rec = (pcId: string) => ({
+    pcId,
+    pcName: pcId,
+    ip: '192.168.1.15',
+    port: 5050,
+    useTls: true,
+    pinFormat: 'spki-sha256' as const,
+    spkiPin: SAMPLE_SPKI_PIN,
+    certFingerprint: 'AA:BB',
+    deviceId: 'dev-1',
+    pairedAt: 1,
+    lastConnectedAt: null,
+    lastVerifiedAt: null,
+    credentialVersion: 1
+  });
+  const current = [rec('pc-new'), rec('pc-old-1'), rec('pc-old-2')];
+  const store = {
+    forgetPc: async (pcId: string) => {
+      if (pcId === 'pc-old-2') throw new Error('storage failed');
+      return current.filter((item) => item.pcId !== pcId);
+    }
+  };
+  const failed = await removeSupersededPcs(current, [rec('pc-old-1'), rec('pc-old-2')], store);
+  assert.equal(failed.ok, false);
+  assert.deepEqual(
+    failed.saved.map((item) => item.pcId),
+    ['pc-new', 'pc-old-2']
+  );
+
+  const done = await removeSupersededPcs(
+    [rec('pc-new'), rec('pc-old-1')],
+    [rec('pc-old-1')],
+    store
+  );
+  assert.equal(done.ok, true);
+  assert.deepEqual(
+    done.saved.map((item) => item.pcId),
+    ['pc-new']
+  );
+});
+
+test('cancelling while the device ID loads does not report a late failure', async () => {
+  const memory = createSecureCredentialStore(makeMemorySecureStore());
+  const credStore = {
+    savePcCredential: memory.savePcCredential,
+    getOrCreateDeviceFingerprint: async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      throw new Error('Keychain locked');
+    }
+  };
+  const pcStore = createSavedPcsStore(makeMemoryAsyncStorage(), memory);
+  const socket = new MockSecureSocket();
+  const steps: PairingProgressStep[] = [];
+  const handle = startPairingWithPc(
+    {
+      qr: codeModeQr(),
+      code: 'K7M39QXP',
+      deviceName: 'Pixel',
+      devicePlatform: 'android',
+      onStep: (s) => steps.push(s)
+    },
+    {
+      probePin: async () => ({ ok: true, spkiPin: SAMPLE_SPKI_PIN }),
+      createSocket: () => socket,
+      credStore,
+      pcStore
+    }
+  );
+  await new Promise((r) => setTimeout(r, 5));
+  socket.emitOpen();
+  socket.emitMessage({
+    type: 'connection.status',
+    payload: {
+      state: 'connected',
+      pcId: 'pc-learned',
+      pcName: 'Studio Desktop',
+      certFingerprint: 'AA:BB',
+      spkiPin: SAMPLE_SPKI_PIN,
+      pinFormat: 'spki-sha256',
+      protocolVersion: 3,
+      transport: 'wss'
+    }
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  socket.emitMessage({
+    type: 'pairing.code_params',
+    payload: { sessionId: 'sess-code', salt: '00112233445566778899aabbccddeeff', iterations: 20 }
+  });
+  await new Promise((r) => setTimeout(r, 5));
+  handle.cancel();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(steps.includes('failed'), false);
 });
 
 test('savedPcsStore purges legacy token storage and separates secrets from AsyncStorage', async () => {
