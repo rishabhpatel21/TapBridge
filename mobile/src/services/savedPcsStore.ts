@@ -67,6 +67,19 @@ const sortPcs = (records: SavedPcRecord[]): SavedPcRecord[] =>
     (a, b) => (b.lastConnectedAt ?? b.pairedAt) - (a.lastConnectedAt ?? a.pairedAt)
   );
 
+/**
+ * Saved PCs that a fresh pairing probably replaces: a different PC ID at the
+ * same address, which happens when the PC's identity was reset. The user
+ * decides whether to remove them.
+ */
+export const findSupersededPcs = (
+  saved: SavedPcRecord[],
+  paired: Pick<SavedPcRecord, 'pcId' | 'ip' | 'port'>
+): SavedPcRecord[] =>
+  saved.filter(
+    (item) => item.pcId !== paired.pcId && item.ip === paired.ip && item.port === paired.port
+  );
+
 export type LegacyMigrationResult = {
   migrated: boolean;
   legacyHost?: string;

@@ -11,6 +11,7 @@ import {
 import {
   AsyncStorageBackend,
   createSavedPcsStore,
+  findSupersededPcs,
   LEGACY_CONNECTION_STORAGE_KEY,
   SAVED_PCS_STORAGE_KEY
 } from '../src/services/savedPcsStore';
@@ -319,6 +320,36 @@ test('device fingerprint is stable and fails instead of returning a throwaway ID
     }
   });
   assert.equal(await failsToLoad(unwritable), true);
+});
+
+test('findSupersededPcs flags only other PC IDs at the same address', () => {
+  const rec = (pcId: string, ip: string, port: number) => ({
+    pcId,
+    pcName: pcId,
+    ip,
+    port,
+    useTls: true,
+    pinFormat: 'spki-sha256' as const,
+    spkiPin: SAMPLE_SPKI_PIN,
+    certFingerprint: 'AA:BB',
+    deviceId: 'dev-1',
+    pairedAt: 1,
+    lastConnectedAt: null,
+    lastVerifiedAt: null,
+    credentialVersion: 1
+  });
+  const saved = [
+    rec('pc-new', '192.168.1.15', 5050),
+    rec('pc-old', '192.168.1.15', 5050),
+    rec('pc-port', '192.168.1.15', 6060),
+    rec('pc-other', '192.168.1.99', 5050)
+  ];
+  const found = findSupersededPcs(saved, { pcId: 'pc-new', ip: '192.168.1.15', port: 5050 });
+  assert.deepEqual(
+    found.map((item) => item.pcId),
+    ['pc-old']
+  );
+  assert.deepEqual(findSupersededPcs([], { pcId: 'pc-new', ip: '1.1.1.1', port: 1 }), []);
 });
 
 test('savedPcsStore purges legacy token storage and separates secrets from AsyncStorage', async () => {

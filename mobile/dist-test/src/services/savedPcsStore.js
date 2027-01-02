@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.savedPcsStore = exports.createSavedPcsStore = exports.LEGACY_CONNECTION_STORAGE_KEY = exports.ACTIVE_PC_ID_STORAGE_KEY = exports.SAVED_PCS_STORAGE_KEY = void 0;
+exports.savedPcsStore = exports.createSavedPcsStore = exports.findSupersededPcs = exports.LEGACY_CONNECTION_STORAGE_KEY = exports.ACTIVE_PC_ID_STORAGE_KEY = exports.SAVED_PCS_STORAGE_KEY = void 0;
 const secureCredentialStore_1 = require("./secureCredentialStore");
 const getDefaultAsyncStorage = () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -53,6 +53,13 @@ const sanitizeRecord = (raw) => {
     };
 };
 const sortPcs = (records) => [...records].sort((a, b) => (b.lastConnectedAt ?? b.pairedAt) - (a.lastConnectedAt ?? a.pairedAt));
+/**
+ * Saved PCs that a fresh pairing probably replaces: a different PC ID at the
+ * same address, which happens when the PC's identity was reset. The user
+ * decides whether to remove them.
+ */
+const findSupersededPcs = (saved, paired) => saved.filter((item) => item.pcId !== paired.pcId && item.ip === paired.ip && item.port === paired.port);
+exports.findSupersededPcs = findSupersededPcs;
 const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredentialStore_1.secureCredentialStore) => {
     const loadSavedPcs = async () => {
         try {

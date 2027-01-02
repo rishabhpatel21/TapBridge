@@ -263,6 +263,32 @@ const failsToLoad = async (store) => {
     });
     strict_1.default.equal(await failsToLoad(unwritable), true);
 });
+(0, node_test_1.default)('findSupersededPcs flags only other PC IDs at the same address', () => {
+    const rec = (pcId, ip, port) => ({
+        pcId,
+        pcName: pcId,
+        ip,
+        port,
+        useTls: true,
+        pinFormat: 'spki-sha256',
+        spkiPin: SAMPLE_SPKI_PIN,
+        certFingerprint: 'AA:BB',
+        deviceId: 'dev-1',
+        pairedAt: 1,
+        lastConnectedAt: null,
+        lastVerifiedAt: null,
+        credentialVersion: 1
+    });
+    const saved = [
+        rec('pc-new', '192.168.1.15', 5050),
+        rec('pc-old', '192.168.1.15', 5050),
+        rec('pc-port', '192.168.1.15', 6060),
+        rec('pc-other', '192.168.1.99', 5050)
+    ];
+    const found = (0, savedPcsStore_1.findSupersededPcs)(saved, { pcId: 'pc-new', ip: '192.168.1.15', port: 5050 });
+    strict_1.default.deepEqual(found.map((item) => item.pcId), ['pc-old']);
+    strict_1.default.deepEqual((0, savedPcsStore_1.findSupersededPcs)([], { pcId: 'pc-new', ip: '1.1.1.1', port: 1 }), []);
+});
 (0, node_test_1.default)('savedPcsStore purges legacy token storage and separates secrets from AsyncStorage', async () => {
     const asyncBackend = makeMemoryAsyncStorage();
     const credBackend = makeMemorySecureStore();
