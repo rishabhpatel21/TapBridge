@@ -81,11 +81,10 @@ const removeSupersededPcs = async (current, superseded, store = exports.savedPcs
 };
 exports.removeSupersededPcs = removeSupersededPcs;
 const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredentialStore_1.secureCredentialStore) => {
-    const loadSavedPcs = async () => {
+    const parseSavedPcs = (raw) => {
+        if (!raw)
+            return [];
         try {
-            const raw = await storage.getItem(exports.SAVED_PCS_STORAGE_KEY);
-            if (!raw)
-                return [];
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed))
                 return [];
@@ -95,9 +94,22 @@ const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredent
             return sortPcs(cleaned);
         }
         catch {
+            // Unreadable stored text is treated as empty so it can be replaced.
             return [];
         }
     };
+    // For display: a failed read shows an empty list.
+    const loadSavedPcs = async () => {
+        try {
+            return parseSavedPcs(await storage.getItem(exports.SAVED_PCS_STORAGE_KEY));
+        }
+        catch {
+            return [];
+        }
+    };
+    // For changes: a failed read rejects, so an empty list is never written back
+    // over records that are still stored.
+    const loadSavedPcsForUpdate = async () => parseSavedPcs(await storage.getItem(exports.SAVED_PCS_STORAGE_KEY));
     const persist = async (records) => {
         const sorted = sortPcs(records.map(sanitizeRecord).filter((item) => Boolean(item)));
         await storage.setItem(exports.SAVED_PCS_STORAGE_KEY, JSON.stringify(sorted));
@@ -106,12 +118,12 @@ const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredent
     return {
         loadSavedPcs,
         async savePcRecord(record) {
-            const existing = await loadSavedPcs();
+            const existing = await loadSavedPcsForUpdate();
             const filtered = existing.filter((item) => item.pcId !== record.pcId);
             return persist([record, ...filtered]);
         },
         async updateSavedPc(pcId, patch) {
-            const existing = await loadSavedPcs();
+            const existing = await loadSavedPcsForUpdate();
             const updated = existing.map((item) => item.pcId === pcId
                 ? {
                     ...item,
@@ -121,7 +133,7 @@ const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredent
             return persist(updated);
         },
         async removeSavedPcRecord(pcId) {
-            const existing = await loadSavedPcs();
+            const existing = await loadSavedPcsForUpdate();
             const filtered = existing.filter((item) => item.pcId !== pcId);
             return persist(filtered);
         },
@@ -142,12 +154,20 @@ const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredent
             await storage.setItem(exports.ACTIVE_PC_ID_STORAGE_KEY, pcId);
         },
         async forgetPc(pcId) {
+            // Change the list first. If it cannot be read or written, nothing else has
+            // been touched, so a failure means the PC is still fully saved.
+            const existing = await loadSavedPcsForUpdate();
+            const saved = await persist(existing.filter((item) => item.pcId !== pcId));
+            // Cleanup after the PC is gone: a failure here leaves only an unused secret.
             await credStore.deletePcCredential(pcId);
-            const activeId = await this.getActivePcId();
-            if (activeId === pcId) {
-                await this.setActivePcId(null);
+            try {
+                if ((await this.getActivePcId()) === pcId)
+                    await this.setActivePcId(null);
             }
-            return this.removeSavedPcRecord(pcId);
+            catch {
+                // The caller picks the next active PC.
+            }
+            return saved;
         },
         async migrateLegacyConnectionStorage() {
             try {

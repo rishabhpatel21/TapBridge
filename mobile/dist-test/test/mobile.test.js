@@ -237,6 +237,77 @@ class MockSecureSocket {
         reason: 'unavailable'
     });
 });
+(0, node_test_1.default)('a failed read never lets a change overwrite the saved PCs', async () => {
+    const memory = makeMemoryAsyncStorage();
+    const writes = [];
+    let failReads = false;
+    let failWrites = false;
+    const storage = {
+        getItem: async (key) => {
+            if (failReads)
+                throw new Error('storage unavailable');
+            return memory.getItem(key);
+        },
+        setItem: async (key, value) => {
+            if (failWrites)
+                throw new Error('write failed');
+            writes.push(key);
+            return memory.setItem(key, value);
+        },
+        removeItem: (key) => memory.removeItem(key)
+    };
+    const deleted = [];
+    const store = (0, savedPcsStore_1.createSavedPcsStore)(storage, {
+        deletePcCredential: async (pcId) => {
+            deleted.push(pcId);
+        }
+    });
+    const record = (pcId) => ({
+        pcId,
+        pcName: pcId,
+        ip: '192.168.1.15',
+        port: 5050,
+        useTls: true,
+        pinFormat: 'spki-sha256',
+        spkiPin: SAMPLE_SPKI_PIN,
+        certFingerprint: 'AA:BB',
+        deviceId: 'dev-1',
+        pairedAt: 1,
+        lastConnectedAt: null,
+        lastVerifiedAt: null,
+        credentialVersion: 1
+    });
+    await store.savePcRecord(record('pc-1'));
+    await store.savePcRecord(record('pc-2'));
+    const writesBefore = writes.length;
+    failReads = true;
+    const failsWith = async (run) => {
+        try {
+            await run();
+            return false;
+        }
+        catch {
+            return true;
+        }
+    };
+    strict_1.default.equal(await failsWith(() => store.savePcRecord(record('pc-3'))), true);
+    strict_1.default.equal(await failsWith(() => store.updateSavedPc('pc-1', { pcName: 'New' })), true);
+    strict_1.default.equal(await failsWith(() => store.removeSavedPcRecord('pc-1')), true);
+    strict_1.default.equal(await failsWith(() => store.forgetPc('pc-1')), true);
+    strict_1.default.equal(writes.length, writesBefore, 'nothing was written');
+    strict_1.default.deepEqual(deleted, [], 'no credential was deleted');
+    strict_1.default.deepEqual(await store.loadSavedPcs(), [], 'display falls back to an empty list');
+    // A failed write also leaves the PC and its credential untouched.
+    failReads = false;
+    failWrites = true;
+    strict_1.default.equal(await failsWith(() => store.forgetPc('pc-1')), true);
+    strict_1.default.deepEqual(deleted, [], 'no credential was deleted after a failed write');
+    failWrites = false;
+    strict_1.default.deepEqual((await store.loadSavedPcs()).map((item) => item.pcId).sort(), ['pc-1', 'pc-2']);
+    const afterForget = await store.forgetPc('pc-1');
+    strict_1.default.deepEqual(afterForget.map((item) => item.pcId), ['pc-2']);
+    strict_1.default.deepEqual(deleted, ['pc-1']);
+});
 const failsToLoad = async (store) => {
     try {
         await store.getOrCreateDeviceFingerprint();
