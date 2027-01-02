@@ -6,6 +6,7 @@ const mediaPlayers_1 = require("./mediaPlayers");
 const runningApps_1 = require("./runningApps");
 const screens_1 = require("./screens");
 const placements_1 = require("./placements");
+const sceneAnswers_1 = require("./sceneAnswers");
 const obsState_1 = require("./obsState");
 exports.MAX_PLACE_RESULTS = 24;
 exports.INITIAL_CONTROLS_STATE = {
@@ -25,7 +26,8 @@ exports.INITIAL_CONTROLS_STATE = {
     screensIdentifyResult: null,
     runningResult: null,
     runningError: null,
-    placeResults: []
+    placeResults: [],
+    launchAnswers: []
 };
 /** What a PC said about open apps belongs to that connection: forget it when it ends. */
 const dropRunningState = (state) => state.runningManage === null &&
@@ -93,6 +95,22 @@ const reduceControlsMessage = (state, msg) => {
     if (msg.type === 'screens.identify.result') {
         const result = (0, screens_1.parseIdentifyResult)(msg.payload);
         return result ? { ...state, screensIdentifyResult: result } : state;
+    }
+    if (msg.type === 'status') {
+        const { requestId, launchStatus } = msg.payload;
+        if (!requestId || (launchStatus !== 'accepted' && launchStatus !== 'failed'))
+            return state;
+        return {
+            ...state,
+            launchAnswers: (0, sceneAnswers_1.addLaunchAnswer)(state.launchAnswers, requestId, launchStatus)
+        };
+    }
+    // Only an error for one of our launches carries a request id; other errors are handled below.
+    if (msg.type === 'error' && msg.payload.requestId) {
+        return {
+            ...state,
+            launchAnswers: (0, sceneAnswers_1.addLaunchAnswer)(state.launchAnswers, msg.payload.requestId, 'failed')
+        };
     }
     if (msg.type === 'place.result') {
         const result = (0, placements_1.parsePlaceResult)(msg.payload);

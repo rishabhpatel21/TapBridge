@@ -12,6 +12,7 @@ import {
 } from './runningApps';
 import { parseIdentifyResult, parseScreens } from './screens';
 import { PlaceResultInfo, parsePlaceResult } from './placements';
+import { LaunchAnswerEntry, addLaunchAnswer } from './sceneAnswers';
 import { ObsAction, ObsState, isObsErrorCode, parseObsState } from './obsState';
 
 export type VolumeReading = { level: number | null; muted: boolean | null };
@@ -50,6 +51,8 @@ export type ControlsState = {
   runningError: string | null;
   /** The PC's answers to launches with a screen, oldest first, the last 24. */
   placeResults: PlaceResultEntry[];
+  /** The PC's answers to launches that carried a request id, oldest first. */
+  launchAnswers: LaunchAnswerEntry[];
 };
 
 export const MAX_PLACE_RESULTS = 24;
@@ -74,7 +77,8 @@ export const INITIAL_CONTROLS_STATE: ControlsState = {
   screensIdentifyResult: null,
   runningResult: null,
   runningError: null,
-  placeResults: []
+  placeResults: [],
+  launchAnswers: []
 };
 
 /** What a PC said about open apps belongs to that connection: forget it when it ends. */
@@ -152,6 +156,21 @@ export const reduceControlsMessage = (state: ControlsState, msg: ServerMessage):
   if (msg.type === 'screens.identify.result') {
     const result = parseIdentifyResult(msg.payload);
     return result ? { ...state, screensIdentifyResult: result } : state;
+  }
+  if (msg.type === 'status') {
+    const { requestId, launchStatus } = msg.payload;
+    if (!requestId || (launchStatus !== 'accepted' && launchStatus !== 'failed')) return state;
+    return {
+      ...state,
+      launchAnswers: addLaunchAnswer(state.launchAnswers, requestId, launchStatus)
+    };
+  }
+  // Only an error for one of our launches carries a request id; other errors are handled below.
+  if (msg.type === 'error' && msg.payload.requestId) {
+    return {
+      ...state,
+      launchAnswers: addLaunchAnswer(state.launchAnswers, msg.payload.requestId, 'failed')
+    };
   }
   if (msg.type === 'place.result') {
     const result = parsePlaceResult(msg.payload);

@@ -16,6 +16,7 @@ import { StatusDot } from '../components/StatusDot';
 import { TabLabel } from '../components/TabLabel';
 import { useSlidingPill } from '../hooks/useSlidingPill';
 import { formatRelativeTime } from '../services/relativeTime';
+import { applyRefusals, refusedTileIds } from '../services/sceneAnswers';
 import {
   LauncherNotice,
   NoticeTone,
@@ -36,7 +37,13 @@ import { groupIdsByItem, resolveTargetGroup } from '../services/appPickerGroups'
 import { ManageGroupsModal } from '../components/ManageGroupsModal';
 import { SceneTiles } from '../components/SceneTiles';
 import { SceneEditorModal } from '../components/SceneEditorModal';
-import { Scene, planSceneRun, runScene, sceneResultMessage } from '../services/scenes';
+import {
+  Scene,
+  SceneRunResult,
+  planSceneRun,
+  runScene,
+  sceneResultMessage
+} from '../services/scenes';
 import {
   acceptPlaceResult,
   launchPlace,
@@ -330,13 +337,19 @@ const LauncherScreen = ({ navigation }: Props) => {
     });
   };
 
-  const sendLaunch = (item: LauncherItem, place?: { screenId: string; layout: PlacementLayout }) =>
-    Promise.resolve(
+  const sendLaunch = (
+    item: LauncherItem,
+    place?: { screenId: string; layout: PlacementLayout },
+    onRequestId?: (requestId: string) => void
+  ) => {
+    // Scene launches show no tile feedback; an empty tile id keeps their answers apart.
+    const requestId = launchTracker.begin('');
+    onRequestId?.(requestId);
+    return Promise.resolve(
       send({
         type: 'launch',
         payload: {
-          // Scene launches show no tile feedback; an empty tile id keeps their answers apart.
-          requestId: launchTracker.begin(''),
+          requestId,
           id: item.id,
           name: item.name,
           kind: item.kind,
@@ -345,6 +358,7 @@ const LauncherScreen = ({ navigation }: Props) => {
         }
       })
     );
+  };
 
   // What the PC says about moving the windows of the scene that just ran. Results are added to the
   // notice for a while after the last launch; a new run or a lost connection ends them.
@@ -357,6 +371,17 @@ const LauncherScreen = ({ navigation }: Props) => {
     lastLaunchAt: number;
   } | null>(null);
   const placeTokenRef = useRef(0);
+  // The scene that ran last: which request belongs to which tile, and which tiles the PC refused.
+  const sceneRunRef = useRef<{
+    token: number;
+    requestItems: Map<string, string>;
+    /** Set once every launch is sent; the notice is built from it. */
+    summary: { result: SceneRunResult; total: number } | null;
+  } | null>(null);
+  // The newest answers, for a scene run that started under an older render.
+  const launchAnswersRef = useRef(controls.launchAnswers);
+  launchAnswersRef.current = controls.launchAnswers;
+  const seenLaunchSeq = useRef(controls.launchAnswers[controls.launchAnswers.length - 1]?.seq ?? 0);
   const seenPlaceSeq = useRef(controls.placeResults[controls.placeResults.length - 1]?.seq ?? 0);
   const placeTone = (launchTone: NoticeTone, run: PlaceRun) =>
     withMoveProblems(launchTone, placeNoticeParts(run, mainScreenNumber()).length);
@@ -393,25 +418,55 @@ const LauncherScreen = ({ navigation }: Props) => {
             lastLaunchAt: Date.now()
           }
         : null;
+    const requestItems = new Map<string, string>();
+    sceneRunRef.current = { token, requestItems, summary: null };
     const result = await runScene(
       plan,
       (item) => {
         if (placeRunRef.current?.token === token) placeRunRef.current.lastLaunchAt = Date.now();
-        return sendLaunch(item, launchPlace(scene.placements, pcId, item.id, manage));
+        return sendLaunch(item, launchPlace(scene.placements, pcId, item.id, manage), (requestId) =>
+          requestItems.set(requestId, item.id)
+        );
       },
       (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))
     );
     setRunningSceneId(null);
-    const base = sceneResultMessage(result, items, scene.itemIds.length);
-    const active = placeRunRef.current?.token === token ? placeRunRef.current : null;
-    if (active) active.base = base;
-    const launchTone = sceneNoticeTone(result, scene.itemIds.length);
-    if (active) active.launchTone = launchTone;
+    const run = sceneRunRef.current;
+    if (run?.token !== token) return;
+    run.summary = { result, total: scene.itemIds.length };
+    showSceneNotice(run);
+  };
+
+  // The scene notice, counting tiles the PC refused as failed. Built again when a refusal arrives
+  // after the summary was first shown.
+  const showSceneNotice = (run: NonNullable<typeof sceneRunRef.current>) => {
+    if (!run.summary) return;
+    const refused = refusedTileIds(launchAnswersRef.current, run.requestItems);
+    const result = applyRefusals(run.summary.result, refused);
+    const base = sceneResultMessage(result, items, run.summary.total);
+    const launchTone = sceneNoticeTone(result, run.summary.total);
+    const active = placeRunRef.current?.token === run.token ? placeRunRef.current : null;
+    if (active) {
+      active.base = base;
+      active.launchTone = launchTone;
+    }
     showNotice(
       active ? placeNotice(base, active.run, mainScreenNumber()) : base,
       active ? placeTone(launchTone, active.run) : launchTone
     );
   };
+
+  // A refusal can arrive while the scene is still running or just after its notice was shown.
+  useEffect(() => {
+    const fresh = controls.launchAnswers.filter((entry) => entry.seq > seenLaunchSeq.current);
+    if (fresh.length === 0) return;
+    seenLaunchSeq.current = fresh[fresh.length - 1].seq;
+    const run = sceneRunRef.current;
+    if (!run?.summary) return;
+    if (refusedTileIds(fresh, run.requestItems).size === 0) return;
+    showSceneNotice(run);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controls.launchAnswers]);
 
   // Results of the moves arrive after the launches. Late ones, and ones for another run, are ignored.
   useEffect(() => {
