@@ -293,9 +293,11 @@ const LauncherScreen = ({ navigation }: Props) => {
     (failedStatusShown
       ? { id: 0, text: lastLaunchStatus?.message ?? 'Launch failed.', tone: 'error' }
       : null);
+  // Dismiss only what the banner shows. A failed launch hidden behind a notice is still unseen, so it
+  // appears once the notice clears.
   const dismissBanner = () => {
-    setActionNotice(null);
-    setDismissedStatus(lastLaunchStatus);
+    if (actionNotice) setActionNotice(null);
+    else setDismissedStatus(lastLaunchStatus);
   };
   // Every banner clears itself. A new or updated message gets a fresh timer.
   useEffect(() => {
