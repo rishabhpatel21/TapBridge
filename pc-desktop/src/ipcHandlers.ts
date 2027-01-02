@@ -139,7 +139,11 @@ export const createIpcHandlers = (deps: IpcHandlerDeps): Record<string, IpcHandl
       let replaceId: string | undefined;
       try {
         sid = validateSessionId(sessionId);
-        if (action === 'pairing.approve' && replaceDeviceId !== undefined && replaceDeviceId !== null) {
+        if (
+          action === 'pairing.approve' &&
+          replaceDeviceId !== undefined &&
+          replaceDeviceId !== null
+        ) {
           replaceId = validateDeviceId(replaceDeviceId);
         }
       } catch (err) {

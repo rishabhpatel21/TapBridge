@@ -55,7 +55,7 @@ const startPairingWithPc = (options, deps = {}) => {
             return await credStore.getOrCreateDeviceFingerprint();
         }
         catch {
-            const message = 'Could not read this phone\'s secure storage, so pairing was stopped. Restart the app and try again.';
+            const message = "Could not read this phone's secure storage, so pairing was stopped. Restart the app and try again.";
             notify('failed', message);
             finish({ ok: false, step: 'failed', message });
             return null;

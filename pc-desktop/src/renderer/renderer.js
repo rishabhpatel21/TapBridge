@@ -802,7 +802,9 @@ const renderReplaceChoices = (req) => {
     select.appendChild(opt);
   };
   similar.forEach((d) => {
-    const seen = d.lastConnectedAt ? `last connected ${formatTime(d.lastConnectedAt)}` : 'never connected';
+    const seen = d.lastConnectedAt
+      ? `last connected ${formatTime(d.lastConnectedAt)}`
+      : 'never connected';
     addOption(d.deviceId, `Replace "${d.name}" (${seen})`);
   });
   addOption('', 'Add as a new device');
@@ -842,7 +844,8 @@ el('btn-approve-pairing').addEventListener('click', async () => {
   approvalBusy = true;
   el('btn-approve-pairing').disabled = true;
   el('btn-reject-pairing').disabled = true;
-  const replaceId = el('approve-replace').style.display === 'none' ? '' : el('approve-replace-select').value;
+  const replaceId =
+    el('approve-replace').style.display === 'none' ? '' : el('approve-replace-select').value;
   const res = await window.tapbridge.approvePairing(sid, replaceId || undefined);
   if (!res.ok) {
     el('approve-feedback').textContent = res.error || 'Approval failed';
