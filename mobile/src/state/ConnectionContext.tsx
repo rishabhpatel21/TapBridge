@@ -520,7 +520,7 @@ export const ConnectionProvider = ({ children }: { children: React.ReactNode }) 
             style: 'destructive',
             onPress: () => {
               void (async () => {
-                const result = await removeSupersededPcs(superseded);
+                const result = await removeSupersededPcs(saved, superseded);
                 setSavedPcs(result.saved);
                 if (!result.ok) {
                   Alert.alert(

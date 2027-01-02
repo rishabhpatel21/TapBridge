@@ -289,7 +289,7 @@ const failsToLoad = async (store) => {
     strict_1.default.deepEqual(found.map((item) => item.pcId), ['pc-old']);
     strict_1.default.deepEqual((0, savedPcsStore_1.findSupersededPcs)([], { pcId: 'pc-new', ip: '1.1.1.1', port: 1 }), []);
 });
-(0, node_test_1.default)('removeSupersededPcs reloads the list when a later removal fails', async () => {
+(0, node_test_1.default)('removeSupersededPcs keeps what was not removed when a removal fails', async () => {
     const rec = (pcId) => ({
         pcId,
         pcName: pcId,
@@ -305,21 +305,18 @@ const failsToLoad = async (store) => {
         lastVerifiedAt: null,
         credentialVersion: 1
     });
-    let stored = [rec('pc-new'), rec('pc-old-1'), rec('pc-old-2')];
+    const current = [rec('pc-new'), rec('pc-old-1'), rec('pc-old-2')];
     const store = {
         forgetPc: async (pcId) => {
             if (pcId === 'pc-old-2')
                 throw new Error('storage failed');
-            stored = stored.filter((item) => item.pcId !== pcId);
-            return stored;
-        },
-        loadSavedPcs: async () => stored
+            return current.filter((item) => item.pcId !== pcId);
+        }
     };
-    const failed = await (0, savedPcsStore_1.removeSupersededPcs)([rec('pc-old-1'), rec('pc-old-2')], store);
+    const failed = await (0, savedPcsStore_1.removeSupersededPcs)(current, [rec('pc-old-1'), rec('pc-old-2')], store);
     strict_1.default.equal(failed.ok, false);
     strict_1.default.deepEqual(failed.saved.map((item) => item.pcId), ['pc-new', 'pc-old-2']);
-    stored = [rec('pc-new'), rec('pc-old-1')];
-    const done = await (0, savedPcsStore_1.removeSupersededPcs)([rec('pc-old-1')], store);
+    const done = await (0, savedPcsStore_1.removeSupersededPcs)([rec('pc-new'), rec('pc-old-1')], [rec('pc-old-1')], store);
     strict_1.default.equal(done.ok, true);
     strict_1.default.deepEqual(done.saved.map((item) => item.pcId), ['pc-new']);
 });

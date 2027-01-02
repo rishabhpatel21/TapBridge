@@ -808,6 +808,8 @@ const renderReplaceChoices = (req) => {
     addOption(d.deviceId, `Replace "${d.name}" (${seen})`);
   });
   addOption('', 'Add as a new device');
+  // Phones often share a generic name such as "iPhone", so replacing is a choice, not a default.
+  select.value = '';
 };
 
 // Navigation & Events

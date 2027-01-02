@@ -81,22 +81,26 @@ export const findSupersededPcs = (
   );
 
 /**
- * Forgets each PC in turn. If one removal fails, the rest are skipped and the
- * list is reloaded so it shows what was actually removed.
+ * Forgets each PC in turn. If one removal fails, the rest are skipped. The
+ * returned list is the current one minus what was really removed, so it never
+ * depends on a storage read that could fail too.
  */
 export const removeSupersededPcs = async (
+  current: SavedPcRecord[],
   superseded: SavedPcRecord[],
-  store: Pick<ReturnType<typeof createSavedPcsStore>, 'forgetPc' | 'loadSavedPcs'> = savedPcsStore
+  store: Pick<ReturnType<typeof createSavedPcsStore>, 'forgetPc'> = savedPcsStore
 ): Promise<{ ok: boolean; saved: SavedPcRecord[] }> => {
-  try {
-    let saved: SavedPcRecord[] = [];
-    for (const item of superseded) {
-      saved = await store.forgetPc(item.pcId);
+  const removed = new Set<string>();
+  const remaining = () => current.filter((item) => !removed.has(item.pcId));
+  for (const item of superseded) {
+    try {
+      await store.forgetPc(item.pcId);
+    } catch {
+      return { ok: false, saved: remaining() };
     }
-    return { ok: true, saved };
-  } catch {
-    return { ok: false, saved: await store.loadSavedPcs() };
+    removed.add(item.pcId);
   }
+  return { ok: true, saved: remaining() };
 };
 
 export type LegacyMigrationResult = {

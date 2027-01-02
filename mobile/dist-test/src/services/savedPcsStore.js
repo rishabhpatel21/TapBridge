@@ -61,20 +61,23 @@ const sortPcs = (records) => [...records].sort((a, b) => (b.lastConnectedAt ?? b
 const findSupersededPcs = (saved, paired) => saved.filter((item) => item.pcId !== paired.pcId && item.ip === paired.ip && item.port === paired.port);
 exports.findSupersededPcs = findSupersededPcs;
 /**
- * Forgets each PC in turn. If one removal fails, the rest are skipped and the
- * list is reloaded so it shows what was actually removed.
+ * Forgets each PC in turn. If one removal fails, the rest are skipped. The
+ * returned list is the current one minus what was really removed, so it never
+ * depends on a storage read that could fail too.
  */
-const removeSupersededPcs = async (superseded, store = exports.savedPcsStore) => {
-    try {
-        let saved = [];
-        for (const item of superseded) {
-            saved = await store.forgetPc(item.pcId);
+const removeSupersededPcs = async (current, superseded, store = exports.savedPcsStore) => {
+    const removed = new Set();
+    const remaining = () => current.filter((item) => !removed.has(item.pcId));
+    for (const item of superseded) {
+        try {
+            await store.forgetPc(item.pcId);
         }
-        return { ok: true, saved };
+        catch {
+            return { ok: false, saved: remaining() };
+        }
+        removed.add(item.pcId);
     }
-    catch {
-        return { ok: false, saved: await store.loadSavedPcs() };
-    }
+    return { ok: true, saved: remaining() };
 };
 exports.removeSupersededPcs = removeSupersededPcs;
 const createSavedPcsStore = (storage = defaultBackend, credStore = secureCredentialStore_1.secureCredentialStore) => {
